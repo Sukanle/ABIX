@@ -1,0 +1,3 @@
+[submodule "MICS"]
+	path = mics
+	url = git@github.com:Sukanle/MICS.git
