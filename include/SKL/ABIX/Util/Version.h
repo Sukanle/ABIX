@@ -87,7 +87,7 @@
 // `u16` counter is no longer read or written. Bump the patch when the container
 // layout changes without breaking the project version contract.
 #define SKL_ABIX_FORMAT_VERSION_MAJOR 0
-#define SKL_ABIX_FORMAT_VERSION_MINOR 4
+#define SKL_ABIX_FORMAT_VERSION_MINOR 5
 #define SKL_ABIX_FORMAT_VERSION_PATCH 0
 
 #define SKL_ABIX_FORMAT_VERSION \

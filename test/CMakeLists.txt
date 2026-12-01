@@ -127,6 +127,28 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 add_test(NAME abix-module-abi-c COMMAND module_abi_c_test)
 
+# String encoding is a C ABI contract: the negative cases must be written in C,
+# because a C++ text<E> only proves the C++ wrapper.
+add_executable(string_encoding_c_test std/string_encoding_test.c)
+target_include_directories(string_encoding_c_test PRIVATE ${SKL_ABIX_INC_DIR})
+set_target_properties(
+    string_encoding_c_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin C_STANDARD 11 C_STANDARD_REQUIRED
+                                      ON)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(string_encoding_c_test PRIVATE -pedantic-errors)
+endif()
+add_test(NAME abix-string-encoding-c COMMAND string_encoding_c_test)
+
+add_executable(string_typed_test std/string_typed_test.cpp)
+target_include_directories(string_typed_test PRIVATE ${SKL_ABIX_INC_DIR})
+set_target_properties(
+    string_typed_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin CXX_STANDARD 17 CXX_STANDARD_REQUIRED
+                                 ON)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(string_typed_test PRIVATE -pedantic-errors)
+endif()
+add_test(NAME abix-string-typed COMMAND string_typed_test)
+
 add_executable(logging_single_thread_test logging/logging_single_thread_test.cpp)
 abi_configure_test_target(logging_single_thread_test)
 

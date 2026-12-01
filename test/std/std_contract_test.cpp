@@ -55,7 +55,7 @@ constexpr std::size_t string_encoding_offset() noexcept {
     return align_up(string_len_offset() + sizeof(std::uint64_t), alignof(std::uint32_t));
 }
 
-constexpr std::size_t string_reserved_offset() noexcept { return string_encoding_offset() + sizeof(std::uint32_t); }
+constexpr std::size_t string_flags_offset() noexcept { return string_encoding_offset() + sizeof(std::uint32_t); }
 
 constexpr std::size_t string_align() noexcept {
     const std::size_t pointer = alignof(void *);
@@ -64,7 +64,7 @@ constexpr std::size_t string_align() noexcept {
 }
 
 constexpr std::size_t string_size() noexcept {
-    return align_up(string_reserved_offset() + sizeof(std::uint32_t), string_align());
+    return align_up(string_flags_offset() + sizeof(std::uint32_t), string_align());
 }
 
 template<class T>
@@ -77,7 +77,7 @@ constexpr bool result_header_valid(const abix_std::abix_result<T> &value) noexce
     return value.reserved == 0;
 }
 
-constexpr bool string_header_valid(const abix_str_utf8 &value) noexcept { return value.reserved == 0; }
+constexpr bool string_header_valid(const abix_str_utf8 &value) noexcept { return value.flags == 0; }
 
 // The v0.3.x optional bytes: one-byte discriminant, then an int32 payload at
 // offset 4 (with implicit padding). Keeping the exact layout here makes the
@@ -161,7 +161,7 @@ TEST_CASE("std_contract.string_and_span_layout_audit", "[std][contract]") {
     static_assert(offsetof(string_utf8, data) == 0);
     static_assert(offsetof(string_utf8, len) == string_len_offset());
     static_assert(offsetof(string_utf8, encoding) == string_encoding_offset());
-    static_assert(offsetof(string_utf8, reserved) == string_reserved_offset());
+    static_assert(offsetof(string_utf8, flags) == string_flags_offset());
     static_assert(sizeof(string_utf8) == string_size());
     static_assert(alignof(string_utf8) == string_align());
 
@@ -170,7 +170,7 @@ TEST_CASE("std_contract.string_and_span_layout_audit", "[std][contract]") {
     static_assert(sizeof(span_i32) == align_up(string_len_offset() + sizeof(std::uint64_t), string_align()));
 
     CHECK(sizeof(string_utf8) == string_size());
-    CHECK(offsetof(string_utf8, reserved) == string_encoding_offset() + 4);
+    CHECK(offsetof(string_utf8, flags) == string_encoding_offset() + 4);
     CHECK(sizeof(span_i32) == 16);
 }
 
@@ -342,7 +342,7 @@ TEST_CASE("std_contract.result_invalid_reserved_is_rejected", "[std][contract]")
     CHECK(result_header_valid(unknown_status));
 }
 
-TEST_CASE("std_contract.string_reserved_is_rejected", "[std][contract]") {
+TEST_CASE("std_contract.string_flags_is_rejected", "[std][contract]") {
     const char text[] = "hi";
     const abix_str_utf8 valid{text, 2, static_cast<std::uint32_t>(abix_std::Encoding::utf8), 0};
     CHECK(string_header_valid(valid));

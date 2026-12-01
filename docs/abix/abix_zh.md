@@ -112,7 +112,7 @@ graph TD
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION（0.4.0 时为 400 000）
+0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION（0.5.0 时为 500 000）
 0x08    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
 0x0A    u16   reserved           = 0
@@ -135,7 +135,11 @@ Header 为 24 字节，Section Directory 每条记录 24 字节。required secti
 
 `layout_encoding`（section id 28）是 reader 必须理解的 section，携带一个 little-endian `u32`，值为 `2`（Canonical Layout Encoding v2）。缺少或版本不匹配的 artifact 会被拒绝；reader 在接受前必须从 type/field 记录复算每个 `LayoutHash`。
 
-optional sections 为 `31 TypeElements`（稀疏数组元素 TypeID）、`32 CallAbi`（按完整 function identity 索引的 call-ABI digest）、`33 FunctionSymbols`（每函数 linker symbol），以及下面的 contract/projection 表（`10`–`12`、`14`–`27`、`29`–`30`）。
+optional sections 为 `31 TypeElements`（稀疏数组元素 TypeID）、`32 CallAbi`（按完整 function identity 索引的 call-ABI digest）、`33 FunctionSymbols`（每函数 linker symbol）、`34 TypeStrings`（类型级 ABIX-STD 字符串编码）、`35 Validation`（一个 `u32`：`0` none、`1` boundary、`2` debug），以及下面的 contract/projection 表（`10`–`12`、`14`–`27`、`29`–`30`）。
+
+`Validation` 是代码生成策略，不是 ABI 事实：不进入 `TypeID`、`LayoutHash`、`CALL_ABI` 与 `ABIHash`。缺少该 section 时默认 `boundary`（1）。
+
+`TypeStrings` 是 `{ u32 type_index; u32 encoding; u32 flags; }`（每项 12 字节）的附加表。`encoding` 是 ABIX-STD 值（0..12）；`flags` 在当前格式中必须为 0。未知 encoding 或 flag 位 fail closed。encoding 参与 `TypeID`，不参与 `LayoutHash` 与 `CALL_ABI`，因此编码变更二进制兼容、契约不兼容。`abix_str8/16/32` 是动态视图，不写 `TypeStrings`；`abix_text_<enc>` 与 `abix_owned_text_<enc>` 写。
 
 string 引用一律为 `(offset, length)`；Identity record 还携带 package name 和 package version。reader 会拒绝错误目录范围、错误 required entry size、越界字符串引用、非法 TypeKind/SymbolKind、重复 function identity/symbol，以及不满足 Core layout/type 引用不变量的 artifact。
 
@@ -150,6 +154,7 @@ optional section 的语义与版本迁移无关，保持不变：
 - 缺少 `FunctionSymbols` section（或记录为空）表示“使用函数源码名”；
 - 缺少 `CallAbi` section 表示该 artifact 不携带 call-ABI digest；
 - 缺少 `TypeElements` section 表示没有数组携带元素身份，因此缺少元素身份的数组类型保持 unsupported，而不是猜测。
+- 缺少 `TypeStrings` section 表示没有类型级字符串编码（动态 `abix_str8/16/32`），reader 不得从类型名推断编码。
 
 运行时集成使用 `SKL/ABIX/Metadata/Descriptor.h` 的固定布局 descriptor。MICS Runtime 的 `TypeId` 与 ABIX `model::TypeId` 均为完整 Hash128；跨命名空间转换必须通过显式的 `SKL/ABIX/Bridge/MICS.h` 函数完成，禁止将 ABI 身份截断为单个 `uint64_t`。
 
@@ -169,7 +174,7 @@ Offset  Size  Field             (per entry)
                             | 25 InterfaceMethods | 26 Implementations
                             | 27 MethodBindings | 28 LayoutEncoding
                             | 29 ErrorSets | 30 ErrorCodes | 31 TypeElements
-                            | 32 CallAbi | 33 FunctionSymbols
+                            | 32 CallAbi | 33 FunctionSymbols | 34 TypeStrings | 35 Validation
 0x04    u32   offset            ← 该 section 在文件中的偏移
 0x08    u32   byte_length       ← section 的完整字节长度
 0x0C    u32   count             ← 该 section 的记录数

@@ -22,7 +22,7 @@ const AbixStrUtf8 = extern struct {
     data: [*c]const u8,
     len: u64,
     encoding: u32,
-    reserved: u32,
+    flags: u32,
 };
 
 const AbixSpanI32 = extern struct {
@@ -75,9 +75,9 @@ fn max(a: usize, b: usize) usize {
 const pointer_size = @sizeOf(*const u8);
 const string_len_offset = alignUp(pointer_size, @alignOf(u64));
 const string_encoding_offset = alignUp(string_len_offset + @sizeOf(u64), @alignOf(u32));
-const string_reserved_offset = string_encoding_offset + @sizeOf(u32);
+const string_flags_offset = string_encoding_offset + @sizeOf(u32);
 const string_alignment = max(max(pointer_size, @alignOf(u64)), @alignOf(u32));
-const string_size = alignUp(string_reserved_offset + @sizeOf(u32), string_alignment);
+const string_size = alignUp(string_flags_offset + @sizeOf(u32), string_alignment);
 
 comptime {
     if (@sizeOf(AbixOptionalI32) != 12) @compileError("optional_i32 size");
@@ -95,7 +95,7 @@ comptime {
     if (@offsetOf(AbixStrUtf8, "data") != 0) @compileError("string data");
     if (@offsetOf(AbixStrUtf8, "len") != string_len_offset) @compileError("string len");
     if (@offsetOf(AbixStrUtf8, "encoding") != string_encoding_offset) @compileError("string encoding");
-    if (@offsetOf(AbixStrUtf8, "reserved") != string_reserved_offset) @compileError("string reserved");
+    if (@offsetOf(AbixStrUtf8, "flags") != string_flags_offset) @compileError("string flags");
     if (@sizeOf(AbixStrUtf8) != string_size) @compileError("string size");
     if (@alignOf(AbixStrUtf8) != string_alignment) @compileError("string alignment");
 
@@ -163,7 +163,7 @@ pub fn main() void {
     if (conformance_string_valid(greeting) != 1) @panic("string valid");
     if (conformance_string_len(greeting) != 5) @panic("string len");
     var invalid_string = greeting;
-    invalid_string.reserved = 1;
+    invalid_string.flags = 1;
     if (conformance_string_valid(invalid_string) != 0) @panic("invalid string accepted");
     if (conformance_string_len(invalid_string) != -1) @panic("invalid string len");
 
@@ -172,7 +172,7 @@ pub fn main() void {
     const owned_text = conformance_owned_greeting();
     if (owned_text.view.data == null) @panic("owned text data");
     if (owned_text.view.len != 5) @panic("owned text len");
-    if (owned_text.view.reserved != 0) @panic("owned text reserved");
+    if (owned_text.view.flags != 0) @panic("owned text reserved");
     if (@intFromPtr(owned_text.owner.object) != @intFromPtr(owned_text.view.data)) @panic("owned text owner");
     if (owned_text.owner.mode != 1) @panic("owned text mode");
     if (owned_text.owner.destroy == null) @panic("owned text destroy");

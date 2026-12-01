@@ -162,7 +162,15 @@ Generic parameters are a frontend concern; see [`LANGUAGE-PLUGIN.md`](../../.age
 
 ## Second primitive: string view
 
-`abix_str_utf8` is `{ const char *data; uint64_t len; uint32_t encoding; uint32_t reserved; }`, lowered against the `string-view` contract:
+`abix_str8` is `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`, lowered against the `string-view` contract. `abix_str_utf8` remains a transitional alias of the dynamic `abix_str8` for the 0.5.0 window:
+
+```text
+0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be
+5 ascii      6 cp1252    7 gbk       8 big5      9 cp932
+10 euc_jp   11 cp949    12 bytes
+```
+
+`len` is measured in code units, never bytes, and excludes the optional nul terminator. Canonical empty is `{ NULL, 0, encoding, 0 }`; `len == 0` requires `flags == 0`. `flags` bit 0 is `nul_terminated` (`data[len] == 0`, only when `len > 0`); bits 1..31 must be zero. Unknown encoding values fail closed. `gbk` is cp936 (not GB18030), `big5` is cp950 (not Big5-HKSCS), `cp932` is Windows-31J, `cp949` is UHC, `cp1252` is Windows-1252, `euc_jp` is EUC-JP (not cp51932). `bytes` is a wire value but not text.
 
 ```toml
 [[instantiate]]
@@ -173,7 +181,9 @@ contract = "string-view"
 element = "char"
 ```
 
-The code unit is matched by the data pointer's pointee `TypeID`; the encoding is a runtime value (the build checks the field's presence and type). It is read-only and borrowed by default. `std::string_view`, Rust `&str` and Zig slices are not treated as inherently equivalent — encoding, length unit, layout and borrowing are verified first.
+The code unit is matched by the data pointer's pointee `TypeID`; the encoding is a runtime value (the build checks the field's presence and type). It is read-only and borrowed by default.
+
+Typed C views are distinct structs with the same layout as the width view: `abix_text_utf8`, `abix_text_utf16le`, `abix_text_gbk`, `abix_text_cp1252`, `abix_text_cp932`, `abix_text_cp949`, and so on. `abix_text_<enc>_envelope_valid` checks the tag, empty form and flag bits; `_from_view` is the checked reverse conversion; `_to_opaque` is the explicit tag drop. The C++ view is `abix_std::text<E>`: its default constructor writes `E`, `try_from` validates, `from_checked` is the explicitly unchecked bridge, and `to_abi()` asserts validity in debug. `bytes` has no typed view. `std::string_view`, Rust `&str` and Zig slices are not treated as inherently equivalent — encoding, length unit, layout and borrowing are verified first.
 
 ## Owner projection
 
@@ -233,17 +243,17 @@ abix_owned_span_<ContainerElement>
 
 ABIX describes layouts, not language types. AMC lowers native types with an explicit adapter; native layouts are never assumed to be equivalent:
 
-| ABIX type             | Rust                         | Zig                    | Rule                                                                                                                                                   |
-| --------------------- | ---------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `abix_optional<T>`    | `Option<T>`                  | `?T`                   | not layout-equivalent; explicit `#[repr(C)]` / `extern struct`; `discriminant` is `u32` and must be 0/1; `reserved` must be 0; decode `reserved` first |
-| `abix_result<T>`      | `Result<T, E>`               | error union / custom   | `status` is `int32_t`; `reserved` must be 0; map `E` through the `[[error]]` contract; never store `ErrorCode` in `status`                             |
-| `abix_str`            | `&str`                       | slice                  | borrowed only; verify encoding, length unit and lifetime; `reserved` must be 0; do not assume UTF-8                                                    |
-| `abix_span<T>`        | `&[T]`                       | slice                  | borrowed only; element `TypeID` and length unit must match                                                                                             |
-| `abix_callback`       | function + context           | fn + context           | borrowed: the caller keeps the context alive and unregisters it                                                                                        |
-| `abix_callback_owned` | function + context + release | fn + context + release | producer owns the context; release exactly once after the last call; no unwind; no calls after release                                                 |
-| `abix_owner_handle`   | wrapper                      | wrapper                | canonical owner handle; destroy from the creating module; hold an `abix_lease` until release                                                           |
-| `abix_owned_str`      | view + owner wrapper         | view + owner wrapper   | pass `view` as `abix_str`; release through `owner.destroy(owner.object)` exactly once                                                                  |
-| `abix_owned_span<T>`  | view + owner wrapper         | view + owner wrapper   | pass `view` as `abix_span<T>`; release through `owner.destroy(owner.object)` exactly once                                                              |
+| ABIX type             | Rust                               | Zig                    | Rule                                                                                                                                                   |
+| --------------------- | ---------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `abix_optional<T>`    | `Option<T>`                        | `?T`                   | not layout-equivalent; explicit `#[repr(C)]` / `extern struct`; `discriminant` is `u32` and must be 0/1; `reserved` must be 0; decode `reserved` first |
+| `abix_result<T>`      | `Result<T, E>`                     | error union / custom   | `status` is `int32_t`; `reserved` must be 0; map `E` through the `[[error]]` contract; never store `ErrorCode` in `status`                             |
+| `abix_str8`           | `&str` for utf8, `&[u8]` otherwise | slice                  | borrowed only; verify encoding and lifetime; `flags` must be 0 or bit 0; `len` is code units; do not assume UTF-8                                      |
+| `abix_span<T>`        | `&[T]`                             | slice                  | borrowed only; element `TypeID` and length unit must match                                                                                             |
+| `abix_callback`       | function + context                 | fn + context           | borrowed: the caller keeps the context alive and unregisters it                                                                                        |
+| `abix_callback_owned` | function + context + release       | fn + context + release | producer owns the context; release exactly once after the last call; no unwind; no calls after release                                                 |
+| `abix_owner_handle`   | wrapper                            | wrapper                | canonical owner handle; destroy from the creating module; hold an `abix_lease` until release                                                           |
+| `abix_owned_str`      | view + owner wrapper               | view + owner wrapper   | pass `view` as `abix_str`; release through `owner.destroy(owner.object)` exactly once                                                                  |
+| `abix_owned_span<T>`  | view + owner wrapper               | view + owner wrapper   | pass `view` as `abix_span<T>`; release through `owner.destroy(owner.object)` exactly once                                                              |
 
 Rust `Option<T>` and `Result<T, E>` use niche optimization and may have a different size, alignment or discriminant range; `transmute` and `#[repr(transparent)]` casts are not valid adapters. A Zig error union is a tagged union, not `{ status, value }`; lower it explicitly.
 
@@ -253,18 +263,18 @@ Rust `Option<T>` and `Result<T, E>` use niche optimization and may have a differ
 
 The v0.4.0 concrete values for the first supported instances are:
 
-| Instance                               | Size | Align | Payload offset                                                       |
-| -------------------------------------- | ---- | ----- | -------------------------------------------------------------------- |
-| `abix_optional<int32_t>`               | 12   | 4     | 8                                                                    |
-| `abix_optional<int64_t>`               | 16   | 8     | 8                                                                    |
-| `abix_optional<void *>` (64-bit)       | 16   | 8     | 8                                                                    |
-| `abix_result<int32_t>`                 | 12   | 4     | 8                                                                    |
-| `abix_result<int64_t>`                 | 16   | 8     | 8                                                                    |
-| `abix_str<char>` (64-bit)              | 24   | 8     | `data=0`, `len=8`, `encoding=16`, `reserved=20`                      |
-| `abix_str<char>` (32-bit, u64 align 4) | 20   | 4     | `data=0`, `len=4`, `encoding=12`, `reserved=16`                      |
-| `abix_owner_handle` (64-bit)           | 32   | 8     | `object=0`, `mode=8`, `flags=12`, `destroy=16`, `module_instance=24` |
-| `abix_owned_str` (64-bit)              | 56   | 8     | `view=0`, `owner=24`                                                 |
-| `abix_owned_span_i32` (64-bit)         | 48   | 8     | `view=0`, `owner=16`                                                 |
+| Instance                          | Size | Align | Payload offset                                                       |
+| --------------------------------- | ---- | ----- | -------------------------------------------------------------------- |
+| `abix_optional<int32_t>`          | 12   | 4     | 8                                                                    |
+| `abix_optional<int64_t>`          | 16   | 8     | 8                                                                    |
+| `abix_optional<void *>` (64-bit)  | 16   | 8     | 8                                                                    |
+| `abix_result<int32_t>`            | 12   | 4     | 8                                                                    |
+| `abix_result<int64_t>`            | 16   | 8     | 8                                                                    |
+| `abix_str8` (64-bit)              | 24   | 8     | `data=0`, `len=8`, `encoding=16`, `flags=20`                         |
+| `abix_str8` (32-bit, u64 align 4) | 20   | 4     | `data=0`, `len=4`, `encoding=12`, `flags=16`                         |
+| `abix_owner_handle` (64-bit)      | 32   | 8     | `object=0`, `mode=8`, `flags=12`, `destroy=16`, `module_instance=24` |
+| `abix_owned_str` (64-bit)         | 56   | 8     | `view=0`, `owner=24`                                                 |
+| `abix_owned_span_i32` (64-bit)    | 48   | 8     | `view=0`, `owner=16`                                                 |
 
 The pointer, 64-bit and over-aligned instances are computed from the target's `alignof(T)`; the table is a check, not a substitute for the formula. `test/conformance/run_std_conformance.py` builds one native library and consumes it from C, C++, Rust and Zig; it also runs the C/C++ matrix at 32-bit where the host supports `-m32`. `test/std/std_contract_test.cpp` pins the C++ assertions and the v0.3.x-to-v0.4.0 negative cases.
 

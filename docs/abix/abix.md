@@ -112,7 +112,7 @@ Changes from the initial design:
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION (400 000 for 0.4.0)
+0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION (500 000 for 0.5.0)
 0x08    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
 0x0A    u16   reserved           = 0
@@ -121,7 +121,7 @@ Offset  Size  Field
 0x14    u32   section_dir_offset ← Section Directory offset
 ```
 
-`format_version` is the packed numeric version described in [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h): `major * 10'000'000 + minor * 100'000 + patch`. The `.abix` container restarts its numbering at 0.4.0 (400 000) and moves only when the wire layout changes, independently of the project version. The previous `u16` counter (1–5) is not read or written any more: a reader accepts exactly `SKL_ABIX_FORMAT_VERSION` and rejects everything else.
+`format_version` is the packed numeric version described in [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h): `major * 10'000'000 + minor * 100'000 + patch`. The `.abix` container restarts its numbering at 0.5.0 (500 000) and moves only when the wire layout changes, independently of the project version. The previous `u16` counter (1–5) is not read or written any more: a reader accepts exactly `SKL_ABIX_FORMAT_VERSION` and rejects everything else.
 
 The hash algorithm is explicitly recorded in the Header rather than being implicit in the implementation, which keeps `.abix` a stable ABI artifact.
 
@@ -135,7 +135,11 @@ The Header is 24 bytes and every Section Directory entry is 24 bytes. The requir
 
 `layout_encoding` (section id 28) is required by readers and carries a little-endian `u32` equal to `2` (Canonical Layout Encoding v2). An artifact without a supported layout encoding is rejected; a reader must recompute each `LayoutHash` from the type/field records before accepting it.
 
-The optional sections are `31 TypeElements` (sparse array element TypeIDs), `32 CallAbi` (call-ABI digests keyed by the full function identity) and `33 FunctionSymbols` (per-function linker symbols), plus the contract and projection tables described below (`10`–`12`, `14`–`27`, `29`–`30`).
+The optional sections are `31 TypeElements` (sparse array element TypeIDs), `32 CallAbi` (call-ABI digests keyed by the full function identity), `33 FunctionSymbols` (per-function linker symbols), `34 TypeStrings` (type-level ABIX-STD string encodings) and `35 Validation` (one `u32`: `0` none, `1` boundary, `2` debug), plus the contract and projection tables described below (`10`–`12`, `14`–`27`, `29`–`30`).
+
+`Validation` is a code-generation policy, not an ABI fact: it is excluded from `TypeID`, `LayoutHash`, `CALL_ABI` and `ABIHash`. An artifact without it defaults to `boundary` (1).
+
+`TypeStrings` is an additive table of `{ u32 type_index; u32 encoding; u32 flags; }` (12 bytes per entry). `encoding` is the ABIX-STD value (0..12); `flags` must be zero in the current format. An unknown encoding or flag bit fails closed. The encoding is part of `TypeID` and is excluded from `LayoutHash` and `CALL_ABI`, so changing it is binary-compatible but contract-incompatible. `abix_str8/16/32` are dynamic views and carry no `TypeStrings` entry; `abix_text_<enc>` and `abix_owned_text_<enc>` do.
 
 All implemented string references use `(offset, length)`; Identity records also carry package name and package version as such references. Readers reject incorrect directory ranges, incorrect required entry sizes, out-of-bounds string references, invalid TypeKind/SymbolKind, duplicate function identities/symbols, and artifacts that violate Core layout/type reference invariants.
 

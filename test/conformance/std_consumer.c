@@ -35,7 +35,7 @@ typedef struct {
     const char *data;
     uint64_t len;
     uint32_t encoding;
-    uint32_t reserved;
+    uint32_t flags;
 } conformance_str_utf8;
 
 typedef struct {
@@ -73,9 +73,9 @@ typedef struct {
 
 #define STR_LEN_OFFSET ALIGN_UP(sizeof(void *), _Alignof(uint64_t))
 #define STR_ENCODING_OFFSET ALIGN_UP(STR_LEN_OFFSET + sizeof(uint64_t), _Alignof(uint32_t))
-#define STR_RESERVED_OFFSET (STR_ENCODING_OFFSET + sizeof(uint32_t))
+#define STR_FLAGS_OFFSET (STR_ENCODING_OFFSET + sizeof(uint32_t))
 #define STR_ALIGN MAX(MAX(sizeof(void *), _Alignof(uint64_t)), _Alignof(uint32_t))
-#define STR_SIZE ALIGN_UP(STR_RESERVED_OFFSET + sizeof(uint32_t), STR_ALIGN)
+#define STR_SIZE ALIGN_UP(STR_FLAGS_OFFSET + sizeof(uint32_t), STR_ALIGN)
 
 #define OWNER_MODE_OFFSET sizeof(void *)
 #define OWNER_FLAGS_OFFSET (OWNER_MODE_OFFSET + sizeof(uint32_t))
@@ -96,7 +96,7 @@ _Static_assert(offsetof(conformance_result_i32, value) == 8, "C result_i32 layou
 
 _Static_assert(offsetof(conformance_str_utf8, len) == STR_LEN_OFFSET, "C string layout");
 _Static_assert(offsetof(conformance_str_utf8, encoding) == STR_ENCODING_OFFSET, "C string layout");
-_Static_assert(offsetof(conformance_str_utf8, reserved) == STR_RESERVED_OFFSET, "C string layout");
+_Static_assert(offsetof(conformance_str_utf8, flags) == STR_FLAGS_OFFSET, "C string layout");
 _Static_assert(sizeof(conformance_str_utf8) == STR_SIZE, "C string layout");
 
 _Static_assert(sizeof(conformance_callback) == 2 * sizeof(void *), "C callback layout");
@@ -168,7 +168,7 @@ int main(void) {
         return 7;
     }
     conformance_str_utf8 invalid_string = greeting;
-    invalid_string.reserved = 1;
+    invalid_string.flags = 1;
     if (conformance_string_valid(invalid_string) || conformance_string_len(invalid_string) != -1) {
         return 8;
     }
@@ -178,7 +178,7 @@ int main(void) {
     }
 
     conformance_owned_str owned_text = conformance_owned_greeting();
-    if (owned_text.view.data == NULL || owned_text.view.len != 5 || owned_text.view.reserved != 0) {
+    if (owned_text.view.data == NULL || owned_text.view.len != 5 || owned_text.view.flags != 0) {
         return 10;
     }
     if (owned_text.owner.object != owned_text.view.data

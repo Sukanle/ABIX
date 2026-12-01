@@ -58,10 +58,10 @@ bool optional_header_valid(const abix_optional_i32 &value) noexcept {
 bool result_header_valid(const abix_result_i32 &value) noexcept { return value.reserved == 0; }
 
 bool string_header_valid(const abix_str_utf8 &value) noexcept {
-    if (value.reserved != 0) {
+    if (value.flags != 0) {
         return false;
     }
-    if (value.encoding > static_cast<uint32_t>(abix_std::Encoding::utf32)) {
+    if (value.encoding > static_cast<uint32_t>(abix_std::Encoding::bytes)) {
         return false;
     }
     return value.data != nullptr || value.len == 0;

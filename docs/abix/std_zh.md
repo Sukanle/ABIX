@@ -153,7 +153,15 @@ pub fn abix_view_rev_i32_to_abix_span_i32(value: abix_view_rev_i32) -> abix_span
 
 ## 第二个原语：string view
 
-`abix_str_utf8` 是 `{ const char *data; uint64_t len; uint32_t encoding; uint32_t reserved; }`，对 `string-view` 契约做 lowering：
+`abix_str8` 是 `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`，对 `string-view` 契约做 lowering。`abix_str_utf8` 在 0.5.0 窗口内是动态 `abix_str8` 的过渡别名：
+
+```text
+0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be
+5 ascii      6 cp1252    7 gbk       8 big5      9 cp932
+10 euc_jp   11 cp949    12 bytes
+```
+
+`len` 的单位是 code units，不是字节，且不含可选的 nul 终止符。规范空值是 `{ NULL, 0, encoding, 0 }`；`len == 0` 时 `flags` 必须为 0。`flags` bit 0 是 `nul_terminated`（`data[len] == 0`，仅当 `len > 0`）；bits 1..31 必须为 0。未知编码值 fail closed。`gbk` 是 cp936（不是 GB18030），`big5` 是 cp950（不是 Big5-HKSCS），`cp932` 是 Windows-31J，`cp949` 是 UHC，`cp1252` 是 Windows-1252，`euc_jp` 是 EUC-JP（不是 cp51932）。`bytes` 是 wire 值，但不是文本。
 
 ```toml
 [[instantiate]]
@@ -164,7 +172,9 @@ contract = "string-view"
 element = "char"
 ```
 
-code unit 按数据指针 pointee 的 `TypeID` 匹配；encoding 是**运行期值**（构建阶段只检查字段存在与类型）。默认只读、借用。`std::string_view`、Rust `&str` 与 Zig slice 不被视为天然等价——先验证编码、长度单位、布局与借用。
+code unit 按数据指针 pointee 的 `TypeID` 匹配；encoding 是**运行期值**（构建阶段只检查字段存在与类型）。默认只读、借用。
+
+typed C view 是与宽度视图同布局的独立 struct：`abix_text_utf8`、`abix_text_utf16le`、`abix_text_gbk`、`abix_text_cp1252`、`abix_text_cp932`、`abix_text_cp949` 等。`abix_text_<enc>_envelope_valid` 检查标签、空值与 flag 位；`_from_view` 是受检的反向转换；`_to_opaque` 是显式丢弃标签。C++ 视图是 `abix_std::text<E>`：默认构造写入 `E`，`try_from` 校验，`from_checked` 是显式不校验的桥，`to_abi()` 在 Debug 断言有效。`bytes` 没有 typed view。`std::string_view`、Rust `&str` 与 Zig slice 不被视为天然等价——先验证编码、长度单位、布局与借用。
 
 ## Owner 投影
 
@@ -224,17 +234,17 @@ abix_owned_span_<ContainerElement>
 
 ABIX 描述布局，不描述语言类型。AMC 用显式 adapter 做 lowering，绝不假设原生布局等价：
 
-| ABIX 类型             | Rust                         | Zig                    | 规则                                                                                                                          |
-| --------------------- | ---------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `abix_optional<T>`    | `Option<T>`                  | `?T`                   | 布局不等价；显式 `#[repr(C)]` / `extern struct`；`discriminant` 是 `u32` 且只允许 0/1；`reserved` 必须为 0；先检查 `reserved` |
-| `abix_result<T>`      | `Result<T, E>`               | error union / 自定义   | `status` 是 `int32_t`；`reserved` 必须为 0；`E` 通过 `[[error]]` 契约映射；不得把 `ErrorCode` 放进 `status`                   |
-| `abix_str`            | `&str`                       | slice                  | 仅借用；先验证 encoding、长度单位与生命周期；`reserved` 必须为 0；不要假定 UTF-8                                              |
-| `abix_span<T>`        | `&[T]`                       | slice                  | 仅借用；元素 `TypeID` 与长度单位必须匹配                                                                                      |
-| `abix_callback`       | function + context           | fn + context           | borrowed：调用方保持 context 存活并负责注销                                                                                   |
-| `abix_callback_owned` | function + context + release | fn + context + release | producer 拥有 context；最后一次调用后恰好 release 一次；不得 unwind；release 后不得再调用                                     |
-| `abix_owner_handle`   | wrapper                      | wrapper                | 规范 owner handle；destroy 来自创建模块；release 前持有 `abix_lease`                                                          |
-| `abix_owned_str`      | view + owner wrapper         | view + owner wrapper   | `view` 可直接作为 `abix_str`；通过 `owner.destroy(owner.object)` 恰好释放一次                                                 |
-| `abix_owned_span<T>`  | view + owner wrapper         | view + owner wrapper   | `view` 可直接作为 `abix_span<T>`；通过 `owner.destroy(owner.object)` 恰好释放一次                                             |
+| ABIX 类型             | Rust                           | Zig                    | 规则                                                                                                                          |
+| --------------------- | ------------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `abix_optional<T>`    | `Option<T>`                    | `?T`                   | 布局不等价；显式 `#[repr(C)]` / `extern struct`；`discriminant` 是 `u32` 且只允许 0/1；`reserved` 必须为 0；先检查 `reserved` |
+| `abix_result<T>`      | `Result<T, E>`                 | error union / 自定义   | `status` 是 `int32_t`；`reserved` 必须为 0；`E` 通过 `[[error]]` 契约映射；不得把 `ErrorCode` 放进 `status`                   |
+| `abix_str8`           | utf8 用 `&str`，其余用 `&[u8]` | slice                  | 仅借用；验证 encoding 与生命周期；`flags` 为 0 或 bit 0；`len` 是 code units；不要假定 UTF-8                                  |
+| `abix_span<T>`        | `&[T]`                         | slice                  | 仅借用；元素 `TypeID` 与长度单位必须匹配                                                                                      |
+| `abix_callback`       | function + context             | fn + context           | borrowed：调用方保持 context 存活并负责注销                                                                                   |
+| `abix_callback_owned` | function + context + release   | fn + context + release | producer 拥有 context；最后一次调用后恰好 release 一次；不得 unwind；release 后不得再调用                                     |
+| `abix_owner_handle`   | wrapper                        | wrapper                | 规范 owner handle；destroy 来自创建模块；release 前持有 `abix_lease`                                                          |
+| `abix_owned_str`      | view + owner wrapper           | view + owner wrapper   | `view` 可直接作为 `abix_str`；通过 `owner.destroy(owner.object)` 恰好释放一次                                                 |
+| `abix_owned_span<T>`  | view + owner wrapper           | view + owner wrapper   | `view` 可直接作为 `abix_span<T>`；通过 `owner.destroy(owner.object)` 恰好释放一次                                             |
 
 Rust `Option<T>` 与 `Result<T, E>` 使用 niche 优化，size、alignment 或 discriminant 范围可能不同；`transmute` 与 `#[repr(transparent)]` cast 都不是合法 adapter。Zig error union 是 tagged union，不是 `{ status, value }`；必须显式 lowering。
 
@@ -244,18 +254,18 @@ Rust `Option<T>` 与 `Result<T, E>` 使用 niche 优化，size、alignment 或 d
 
 v0.4.0 首批实例的具体值：
 
-| 实例                                  | 大小 | 对齐 | payload 偏移                                                         |
-| ------------------------------------- | ---- | ---- | -------------------------------------------------------------------- |
-| `abix_optional<int32_t>`              | 12   | 4    | 8                                                                    |
-| `abix_optional<int64_t>`              | 16   | 8    | 8                                                                    |
-| `abix_optional<void *>`（64 位）      | 16   | 8    | 8                                                                    |
-| `abix_result<int32_t>`                | 12   | 4    | 8                                                                    |
-| `abix_result<int64_t>`                | 16   | 8    | 8                                                                    |
-| `abix_str<char>`（64 位）             | 24   | 8    | `data=0`、`len=8`、`encoding=16`、`reserved=20`                      |
-| `abix_str<char>`（32 位，u64 对齐 4） | 20   | 4    | `data=0`、`len=4`、`encoding=12`、`reserved=16`                      |
-| `abix_owner_handle`（64 位）          | 32   | 8    | `object=0`、`mode=8`、`flags=12`、`destroy=16`、`module_instance=24` |
-| `abix_owned_str`（64 位）             | 56   | 8    | `view=0`、`owner=24`                                                 |
-| `abix_owned_span_i32`（64 位）        | 48   | 8    | `view=0`、`owner=16`                                                 |
+| 实例                             | 大小 | 对齐 | payload 偏移                                                         |
+| -------------------------------- | ---- | ---- | -------------------------------------------------------------------- |
+| `abix_optional<int32_t>`         | 12   | 4    | 8                                                                    |
+| `abix_optional<int64_t>`         | 16   | 8    | 8                                                                    |
+| `abix_optional<void *>`（64 位） | 16   | 8    | 8                                                                    |
+| `abix_result<int32_t>`           | 12   | 4    | 8                                                                    |
+| `abix_result<int64_t>`           | 16   | 8    | 8                                                                    |
+| `abix_str8`（64 位）             | 24   | 8    | `data=0`、`len=8`、`encoding=16`、`flags=20`                         |
+| `abix_str8`（32 位，u64 对齐 4） | 20   | 4    | `data=0`、`len=4`、`encoding=12`、`flags=16`                         |
+| `abix_owner_handle`（64 位）     | 32   | 8    | `object=0`、`mode=8`、`flags=12`、`destroy=16`、`module_instance=24` |
+| `abix_owned_str`（64 位）        | 56   | 8    | `view=0`、`owner=24`                                                 |
+| `abix_owned_span_i32`（64 位）   | 48   | 8    | `view=0`、`owner=16`                                                 |
 
 指针、64 位与 over-aligned 实例按目标的 `alignof(T)` 计算；表格是检查，不替代公式。`test/conformance/run_std_conformance.py` 构建一个 native library，并用 C、C++、Rust、Zig 四个消费者读取它；宿主支持 `-m32` 时还会跑 32 位 C/C++ 矩阵。`test/std/std_contract_test.cpp` 固定 C++ 断言与 v0.3.x → v0.4.0 的负向用例。
 

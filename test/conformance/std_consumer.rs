@@ -26,7 +26,7 @@ struct AbixStrUtf8 {
     data: *const u8,
     len: u64,
     encoding: u32,
-    reserved: u32,
+    flags: u32,
 }
 
 #[repr(C)]
@@ -100,9 +100,9 @@ const fn max(a: usize, b: usize) -> usize {
 const POINTER_SIZE: usize = core::mem::size_of::<*const u8>();
 const STRING_LEN_OFFSET: usize = align_up(POINTER_SIZE, core::mem::align_of::<u64>());
 const STRING_ENCODING_OFFSET: usize = align_up(STRING_LEN_OFFSET + 8, core::mem::align_of::<u32>());
-const STRING_RESERVED_OFFSET: usize = STRING_ENCODING_OFFSET + 4;
+const STRING_FLAGS_OFFSET: usize = STRING_ENCODING_OFFSET + 4;
 const STRING_ALIGN: usize = max(max(POINTER_SIZE, core::mem::align_of::<u64>()), core::mem::align_of::<u32>());
-const STRING_SIZE: usize = align_up(STRING_RESERVED_OFFSET + 4, STRING_ALIGN);
+const STRING_SIZE: usize = align_up(STRING_FLAGS_OFFSET + 4, STRING_ALIGN);
 
 const _: () = assert!(core::mem::size_of::<AbixOptionalI32>() == 12);
 const _: () = assert!(core::mem::align_of::<AbixOptionalI32>() == 4);
@@ -119,7 +119,7 @@ const _: () = assert!(core::mem::offset_of!(AbixResultI32, value) == 8);
 const _: () = assert!(core::mem::offset_of!(AbixStrUtf8, data) == 0);
 const _: () = assert!(core::mem::offset_of!(AbixStrUtf8, len) == STRING_LEN_OFFSET);
 const _: () = assert!(core::mem::offset_of!(AbixStrUtf8, encoding) == STRING_ENCODING_OFFSET);
-const _: () = assert!(core::mem::offset_of!(AbixStrUtf8, reserved) == STRING_RESERVED_OFFSET);
+const _: () = assert!(core::mem::offset_of!(AbixStrUtf8, flags) == STRING_FLAGS_OFFSET);
 const _: () = assert!(core::mem::size_of::<AbixStrUtf8>() == STRING_SIZE);
 const _: () = assert!(core::mem::align_of::<AbixStrUtf8>() == STRING_ALIGN);
 
@@ -208,7 +208,7 @@ fn main() {
         assert_eq!(conformance_string_valid(greeting), 1);
         assert_eq!(conformance_string_len(greeting), 5);
         let mut invalid_string = greeting;
-        invalid_string.reserved = 1;
+        invalid_string.flags = 1;
         assert_eq!(conformance_string_valid(invalid_string), 0);
         assert_eq!(conformance_string_len(invalid_string), -1);
 
@@ -217,7 +217,7 @@ fn main() {
         let owned_text = conformance_owned_greeting();
         assert!(!owned_text.view.data.is_null());
         assert_eq!(owned_text.view.len, 5);
-        assert_eq!(owned_text.view.reserved, 0);
+        assert_eq!(owned_text.view.flags, 0);
         assert_eq!(owned_text.owner.object, owned_text.view.data as *mut core::ffi::c_void);
         assert_eq!(owned_text.owner.mode, 1);
         assert!(owned_text.owner.destroy.is_some());

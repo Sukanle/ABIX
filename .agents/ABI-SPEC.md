@@ -199,7 +199,15 @@ The P0 contracts (sequence view, string view, opaque handle, ownership, error bo
 - `callback` = `{ function entry; opaque context }`;
 - `range` = a non-contiguous container exposed through length + indexed-access accessors (no contiguous-memory assumption).
 
-The string view is `abix_str<CodeUnit> = { const CodeUnit *data; uint64_t len; uint32_t encoding; uint32_t reserved; }`; the trailing `reserved` makes the former implicit padding explicit and a non-zero value fails closed.
+The string view is `abix_str8/16/32 = { const CodeUnit *data; uint64_t len; uint32_t encoding; uint32_t flags; }` on the wire:
+
+```text
+0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be
+5 ascii      6 cp1252    7 gbk       8 big5      9 cp932
+10 euc_jp   11 cp949    12 bytes
+```
+
+`len` is measured in code units, never bytes, and excludes the optional nul terminator. The canonical empty value is `{ NULL, 0, encoding, 0 }`; `len == 0` requires `flags == 0`. `flags` bit 0 is `nul_terminated` (`data[len] == 0`, only when `len > 0`); bits 1..31 must be zero. An unknown encoding value, an unknown flag bit or a non-canonical empty value fails closed. `gbk` is cp936 (not GB18030), `big5` is cp950 (not Big5-HKSCS), `cp932` is Windows-31J, `cp949` is UHC, `cp1252` is Windows-1252, `euc_jp` is EUC-JP (not cp51932). `bytes` is an opaque wire encoding, not text.
 
 The canonical owner handle is a C-visible POD:
 
@@ -473,7 +481,7 @@ A v0.4.0 package MUST reject a `find_package(ABIX ...)` request below `0.4.0`; t
 
 - Reserved fields must be written as zero and ignored on read.
 - A reader must not rely on reserved bits retaining a value across versions.
-- **ABIX-STD exception:** the v0.4.0 `reserved` words in `abix_optional`, `abix_result` and `abix_str` are validity sentinels, not forward-compatible reserved bits. A reader must reject a non-zero value instead of ignoring it.
+- **ABIX-STD exception:** the v0.4.0 `reserved` words in `abix_optional` and `abix_result`, and the v0.5.0 `flags` word in `abix_str`, are validity sentinels, not forward-compatible reserved bits. A reader must reject a non-zero (or unknown-bit) value instead of ignoring it.
 
 ## 17. Forward / Backward Compat
 
@@ -525,7 +533,7 @@ The first contract is `sequence-view`: a record of exactly two fields — a data
 
 A pointer records its pointee (`PointeeRef`, an optional section) so element matching uses ABI identity, not a spelling: `const float *` does not match `SequenceView<i32>` merely because it has two fields. When a pointer has no recorded pointee, the matcher falls back to a normalized ABI spelling.
 
-The second contract is `string-view`: a record of `{ data, length, encoding }`. The code unit is matched by the data pointer's pointee `TypeID`; the length and encoding fields must be unsigned integers. It is read-only and borrowed by default (a mutable contract requires a non-const pointer). The `encoding` value is a **runtime** property: the build stage checks the field's presence and type, and runtime verification can check its value; the build does not assume a particular encoding merely because the shape matches.
+The second contract is `string-view`: a record of `{ data, length, encoding, flags }`. The width (8/16/32) is the data pointer's pointee size; the length and encoding fields must be unsigned integers. It is read-only and borrowed by default (a mutable contract requires a non-const pointer). `len` is code units, `flags` is the nul-terminated bit plus zero reserved bits, and an unknown encoding value fails closed. The `encoding` field is present on the wire; how the type system binds it to identity is defined by the artifact model, not guessed from the shape.
 
 Identity has two layers that must not be conflated:
 
