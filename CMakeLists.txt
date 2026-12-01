@@ -141,8 +141,8 @@ set(SKL_ABIX_INC_DIR ${SKL_ABIX_PROJ_DIR}/include)
 
 # Build layout for ABIX's own library artifacts (shared, static and Windows
 # import libraries): build/<config>/lib. Executables stay in build/<config>/bin.
-# Test/benchmark fixtures are not ABIX libraries, so their plugins keep the
-# separate build/<config>/plugins/<name> location and are staged into bin.
+# Test/benchmark plugins are built directly into bin as well, next to the
+# executables that load them, so there is no separate staging copy.
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
@@ -310,11 +310,11 @@ function(abi_add_dll name)
             OUTPUT_NAME
             ${name}
             RUNTIME_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/plugins/${name}
+            ${CMAKE_BINARY_DIR}/bin
             LIBRARY_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/plugins/${name}
+            ${CMAKE_BINARY_DIR}/bin
             ARCHIVE_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/plugins/${name}
+            ${CMAKE_BINARY_DIR}/bin
             CXX_VISIBILITY_PRESET
             hidden
             VISIBILITY_INLINES_HIDDEN
@@ -333,12 +333,6 @@ function(abi_add_dll name)
                 COMMAND dsymutil $<TARGET_FILE:${name}> -o ${CMAKE_BINARY_DIR}/bin/${name}.dSYM
                 COMMENT "Generate dSYM file for ${name} on macOS")
         endif()
-    else()
-        add_custom_command(
-            TARGET ${name}
-            POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:${name}> ${CMAKE_BINARY_DIR}/bin/${name}
-            COMMENT "Stage plugin ${name} to bin root")
     endif()
 endfunction()
 
@@ -383,8 +377,9 @@ if(BUILD_TESTING)
     abi_add_dll(runtime_dso_a)
     abi_add_dll(runtime_dso_b)
 
-    # Stage every test plugin next to the test/benchmark executables once,
-    # instead of repeating a copy command for every target that loads them.
+    # Plugins build straight into bin. Keep a phony umbrella target so a test or
+    # benchmark built on its own still pulls in the modules it loads; the target
+    # has no command, so it adds no line to the build log.
     set(ABIX_TEST_PLUGIN_TARGETS
         math_dll
         version_dll
@@ -402,14 +397,9 @@ if(BUILD_TESTING)
         owner_dll
         runtime_dso_a
         runtime_dso_b)
-    add_custom_target(abix_stage_plugins)
+    add_custom_target(abix_test_plugins)
     foreach(plugin ${ABIX_TEST_PLUGIN_TARGETS})
-        add_dependencies(abix_stage_plugins ${plugin})
-        add_custom_command(
-            TARGET abix_stage_plugins
-            POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/plugins/${plugin} ${CMAKE_BINARY_DIR}/bin
-            COMMENT "Stage plugin ${plugin}")
+        add_dependencies(abix_test_plugins ${plugin})
     endforeach()
 endif()
 

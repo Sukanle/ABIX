@@ -1,8 +1,8 @@
 set(TEST_PROJ_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 set(TEST_INC_DIR ${SKL_ABIX_INC_DIR} ${TEST_PROJ_DIR} ${TEST_PROJ_DIR}/common)
 
-# Configure one Catch2 executable. Plugins are staged once by the shared
-# `abix_stage_plugins` target defined in the root CMakeLists.
+# Configure one Catch2 executable. Plugins are built directly into bin next to
+# the executables that load them.
 function(abi_configure_test_target name)
     target_include_directories(${name} PRIVATE ${TEST_INC_DIR})
     target_link_libraries(${name} PRIVATE Catch2::Catch2WithMain MICS::MICS libabix-runtime)
@@ -10,8 +10,8 @@ function(abi_configure_test_target name)
     if(NOT (ARGC GREATER 1 AND ARGV1 STREQUAL "NO_RUNTIME_FLAGS"))
         abix_apply_runtime_contract(${name})
     endif()
-    if(TARGET abix_stage_plugins)
-        add_dependencies(${name} abix_stage_plugins)
+    if(TARGET abix_test_plugins)
+        add_dependencies(${name} abix_test_plugins)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Darwin"
        AND (CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo"))
