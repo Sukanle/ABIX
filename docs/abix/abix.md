@@ -112,7 +112,7 @@ Changes from the initial design:
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION (500 000 for 0.5.0)
+0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION (400 000 for 0.4.0)
 0x08    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
 0x0A    u16   reserved           = 0
@@ -121,7 +121,7 @@ Offset  Size  Field
 0x14    u32   section_dir_offset ← Section Directory offset
 ```
 
-`format_version` is the packed numeric version described in [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h): `major * 10'000'000 + minor * 100'000 + patch`. The `.abix` container restarts its numbering at 0.5.0 (500 000) and moves only when the wire layout changes, independently of the project version. The previous `u16` counter (1–5) is not read or written any more: a reader accepts exactly `SKL_ABIX_FORMAT_VERSION` and rejects everything else.
+`format_version` is the packed numeric version described in [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h): `major * 10'000'000 + minor * 100'000 + patch`. The `.abix` container restarts its numbering at 0.4.0 (400 000) and moves only when the wire layout changes, independently of the project version. The previous `u16` counter (1–5) is not read or written any more: a reader accepts exactly `SKL_ABIX_FORMAT_VERSION` and rejects everything else.
 
 The hash algorithm is explicitly recorded in the Header rather than being implicit in the implementation, which keeps `.abix` a stable ABI artifact.
 

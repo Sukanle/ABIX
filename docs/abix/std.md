@@ -162,7 +162,7 @@ Generic parameters are a frontend concern; see [`LANGUAGE-PLUGIN.md`](../../.age
 
 ## Second primitive: string view
 
-`abix_str8` is `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`, lowered against the `string-view` contract. `abix_str_utf8` remains a transitional alias of the dynamic `abix_str8` for the 0.5.0 window:
+`abix_str8` is `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`, lowered against the `string-view` contract. `abix_str_utf8` remains a transitional alias of the dynamic `abix_str8` for the 0.4.0 window:
 
 ```text
 0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be

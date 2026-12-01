@@ -23,7 +23,7 @@
 #include "SKL/ABIX/STD/Layout.h"
 
 /*
- * ABIX-STD string encoding freeze (0.5.0)
+ * ABIX-STD string encoding freeze (0.4.0)
  *
  * Guarantee ladder:
  *   Rust / Zig generated bindings   unrepresentable (unsafe only)

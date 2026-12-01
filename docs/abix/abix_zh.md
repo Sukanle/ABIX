@@ -112,7 +112,7 @@ graph TD
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION（0.5.0 时为 500 000）
+0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION（0.4.0 时为 400 000）
 0x08    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
 0x0A    u16   reserved           = 0

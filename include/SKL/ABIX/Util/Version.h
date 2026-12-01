@@ -29,7 +29,7 @@
 //
 // `SKL_ABIX_PROJECT_VERSION` is the release version and
 // `SKL_ABIX_FORMAT_VERSION` is the `.abix` container generation. They are
-// independent: the container restarts its numbering at 0.5.0 and only moves
+// independent: the container restarts its numbering at 0.4.0 and only moves
 // when the wire layout changes.
 //
 // `SKL_ABIX_VERSION(x)` is a different, older macro: it hashes a version
@@ -87,7 +87,7 @@
 // `u16` counter is no longer read or written. Bump the patch when the container
 // layout changes without breaking the project version contract.
 #define SKL_ABIX_FORMAT_VERSION_MAJOR 0
-#define SKL_ABIX_FORMAT_VERSION_MINOR 5
+#define SKL_ABIX_FORMAT_VERSION_MINOR 4
 #define SKL_ABIX_FORMAT_VERSION_PATCH 0
 
 #define SKL_ABIX_FORMAT_VERSION \

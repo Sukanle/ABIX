@@ -153,7 +153,7 @@ pub fn abix_view_rev_i32_to_abix_span_i32(value: abix_view_rev_i32) -> abix_span
 
 ## 第二个原语：string view
 
-`abix_str8` 是 `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`，对 `string-view` 契约做 lowering。`abix_str_utf8` 在 0.5.0 窗口内是动态 `abix_str8` 的过渡别名：
+`abix_str8` 是 `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`，对 `string-view` 契约做 lowering。`abix_str_utf8` 在 0.4.0 窗口内是动态 `abix_str8` 的过渡别名：
 
 ```text
 0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be
