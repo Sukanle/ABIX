@@ -118,3 +118,136 @@ TEST_CASE("runtime TypeId uses the full 128-bit identity") {
     REQUIRE(state.lo != 0);
     REQUIRE(state.hi != 0);
 }
+
+TEST_CASE("TypeInfo is a borrowed, trivially copyable descriptor") {
+    using namespace skl::mics::rt;
+    static_assert(std::is_trivially_copyable<TypeInfo>::value, "TypeInfo must be a plain descriptor");
+    static_assert(std::is_trivially_copyable<EnumInfo>::value, "EnumInfo must be a plain descriptor");
+    static_assert(std::is_trivially_copyable<FnInfo>::value, "FnInfo must be a plain descriptor");
+
+    constexpr TypeInfo empty{};
+    static_assert(empty.name == nullptr, "default name");
+    static_assert(empty.fields.size() == 0, "default field table");
+
+    constexpr TypeInfo custom{
+        "Custom", TypeId{1, 2},
+         Kind::Struct, 8, {},
+         {},
+         {},
+         nullptr
+    };
+    static_assert(custom.type_id.lo == 1 && custom.type_id.hi == 2, "constexpr TypeInfo");
+    static_assert(custom.size == 8, "constexpr size");
+    REQUIRE(custom.find_field("missing") == nullptr);
+}
+
+TEST_CASE("as_span adapts contiguous ownership without naming the container") {
+    using namespace skl::mics::rt;
+    int c_array[3] = {1, 2, 3};
+    auto c_view = URefl::as_span(c_array);
+    REQUIRE(c_view.size() == 3);
+    REQUIRE(c_view.data()[1] == 2);
+
+    std::vector<BaseInfo> bases{
+        {TypeId{1, 2}, "Base", 0}
+    };
+    auto base_view = URefl::as_span(bases);
+    REQUIRE(base_view.size() == 1);
+    REQUIRE(base_view[0].name == std::string("Base"));
+
+    URefl::vector_builder<int> builder;
+    builder.push_back(7);
+    builder.push_back(8);
+    auto owned = std::move(builder).build();
+    auto mics_view = URefl::as_span(owned);
+    REQUIRE(mics_view.size() == 2);
+    REQUIRE(mics_view[0] == 7);
+}
+
+TEST_CASE("TypeStorage owns the arrays a TypeInfo borrows") {
+    using namespace skl::mics::rt;
+
+    std::vector<BaseInfo> bases{
+        {TypeId{1, 2}, "Base", 0}
+    };
+    std::vector<FieldAccessor> fields(2);
+    std::vector<FnInfo> methods(1);
+
+    TypeStorage storage;
+    auto base_view = storage.own(URefl::as_span(bases));
+    auto field_view = storage.own(URefl::as_span(fields));
+    auto method_view = storage.own(URefl::as_span(methods));
+    REQUIRE(storage.valid());
+    REQUIRE(base_view.size() == 1);
+    REQUIRE(field_view.size() == 2);
+    REQUIRE(method_view.size() == 1);
+
+    storage.view() = TypeInfo{
+        "Owned", TypeId{3, 4},
+         Kind::Struct, 16, base_view, field_view, method_view, nullptr
+    };
+    storage.freeze();
+
+    auto view = storage.view();
+    REQUIRE(view.name == std::string("Owned"));
+    REQUIRE(view.fields.size() == 2);
+    REQUIRE(view.has_base(TypeId{1, 2}));
+}
+
+TEST_CASE("vector routes allocation through an injected policy") {
+    using namespace skl::mics::util;
+
+    struct CountingPolicy {
+        int allocations = 0;
+        int frees = 0;
+
+        static void *allocate(size_t size, size_t align, void *context) noexcept {
+            auto *state = static_cast<CountingPolicy *>(context);
+            ++state->allocations;
+            return default_alloc_policy().allocate(size, align, nullptr);
+        }
+
+        static void deallocate(void *ptr, void *context) noexcept {
+            auto *state = static_cast<CountingPolicy *>(context);
+            ++state->frees;
+            default_alloc_policy().deallocate(ptr, nullptr);
+        }
+    };
+
+    CountingPolicy state;
+    const alloc_policy policy{&CountingPolicy::allocate, &CountingPolicy::deallocate, &state};
+
+    {
+        vector_builder<int> builder(policy);
+        REQUIRE(builder.push_back(1));
+        REQUIRE(builder.push_back(2));
+        auto values = std::move(builder).build();
+        REQUIRE(values.size() == 2);
+        REQUIRE(state.allocations >= 1);
+    }
+    REQUIRE(state.frees == state.allocations);
+
+    struct alignas(64) Cacheline {
+        int value;
+    };
+
+    vector_builder<Cacheline> aligned_builder;
+    aligned_builder.push_back(Cacheline{42});
+    auto aligned = std::move(aligned_builder).build();
+    REQUIRE(aligned.size() == 1);
+    REQUIRE(reinterpret_cast<std::uintptr_t>(aligned.data()) % alignof(Cacheline) == 0);
+}
+
+TEST_CASE("Registry unregisters a borrowed runtime descriptor") {
+    using namespace skl::mics::rt;
+    auto &registry = Registry::instance();
+    const TypeId id{0x1234, 0x5678};
+    REQUIRE(registry.find_by_id(id) == nullptr);
+
+    TypeInfo info{"Temporary", id, Kind::Struct, 0, {}, {}, {}, nullptr};
+    registry.register_type(info);
+    REQUIRE(registry.find_by_id(id) != nullptr);
+    REQUIRE(registry.unregister(id));
+    REQUIRE(registry.find_by_id(id) == nullptr);
+    REQUIRE_FALSE(registry.unregister(id));
+}

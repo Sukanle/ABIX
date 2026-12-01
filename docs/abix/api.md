@@ -212,7 +212,7 @@ Creates a static `Table` from a compile-time entry array. Used internally by `SK
 
 ### Memory Allocation
 
-All ABIX-internal allocation goes through the process-wide `abix_allocator` table in `SKL/ABIX/Util/Allocator.h`. The default is `HeapAlloc` on Windows and `malloc`/`posix_memalign` elsewhere. A host installs its own table with `abix_allocator_set()` before the first ABIX allocation; after that the path is frozen so a free never crosses allocators.
+All ABIX-internal allocation goes through the process-wide `abix_allocator` table in `SKL/ABIX/Util/Allocator.h`. The default path delegates to MICS's aligned `malloc`/`free` policy; the installed-table path keeps ABIX's own set-once and temporary-pair semantics. A host installs its own table with `abix_allocator_set()` before the first ABIX allocation; after that the path is frozen so a free never crosses allocators.
 
 | ABI function                                  | Description                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -224,6 +224,23 @@ All ABIX-internal allocation goes through the process-wide `abix_allocator` tabl
 | `abix_allocator_free_temporary(ptr)`          | Temporary release with the same fallback                                                    |
 
 `abix_allocator` carries `abi_version`, `struct_size`, `context`, `allocate`, `deallocate`, optional `temporary_context`, `allocate_temporary`, `deallocate_temporary`. The temporary pair is optional; when it is null the temporary path calls the persistent one. `temporary_context == nullptr` means "use `context`". The adapter owns alignment, thread safety and the lifetime of both contexts.
+
+ABIX and MICS do not maintain two competing memory domains. ABIX owns the process-wide allocator ABI; MICS consumes it through `alloc_policy`. `SKL/ABIX/Bridge/MICSAllocator.h` provides:
+
+| Function                                    | Description                                                     |
+| ------------------------------------------- | --------------------------------------------------------------- |
+| `bridge::mics_allocator_policy()`           | MICS `alloc_policy` backed by `abix_allocator_alloc/free`       |
+| `bridge::mics_temporary_allocator_policy()` | Same, backed by the temporary pair (or its persistent fallback) |
+
+Use it for MICS containers and `TypeStorage`:
+
+```cpp
+URefl::vector_builder<T> builder(skl::abix::bridge::mics_allocator_policy());
+DRefl::TypeStorage storage =
+    DRefl::TypeStorage::from_policy(skl::abix::bridge::mics_allocator_policy());
+```
+
+Do not alias `abix_allocator` to `mics::util::alloc_policy`: the former has set-once, C ABI and temporary-allocation semantics; the latter is a per-container injection point.
 
 C++ helpers in `SKL/ABIX/Util/Mem.h` (`skl::abix::mem`):
 
@@ -243,6 +260,53 @@ The current classification is:
 
 - Persistent: `Closure`, `Object::Control`/`Image`, `ModuleControl`'s wait state, `SharedPtr`/`RefPtr` control blocks, hash-index slot buffers, the immortal RCU domain, and `OwnedText` (Function name / Object path).
 - Temporary: RCU `RetiredNode` (retire queue until the grace period reclaims it).
+
+### Runtime profile (`ABIX_RUNTIME_PROFILE=c`)
+
+The default runtime profile uses the C++ standard synchronization types. The C profile removes them from the public runtime headers:
+
+```bash
+cmake -S . -B build/freestanding -G Ninja \
+  -DABIX_RUNTIME_PROFILE=c \
+  -DBUILD_TESTING=ON \
+  -DBUILD_BENCHMARKS=OFF
+```
+
+| Default profile             | C profile                                                                |
+| --------------------------- | ------------------------------------------------------------------------ |
+| `std::mutex`                | `pthread_mutex_t` / `SRWLOCK`                                            |
+| `std::condition_variable`   | `pthread_cond_t` / `CONDITION_VARIABLE`                                  |
+| `std::unordered_map`        | fixed `ModuleTable` array (`SKL_ABIX_MODULE_TABLE_CAPACITY`, default 64) |
+| `std::chrono::milliseconds` | `wait_for_idle_ms(control, ms)`                                          |
+| `std::this_thread::yield()` | `sched_yield()` / `SwitchToThread()`                                     |
+
+`SKL/ABIX/Util/Sync.h` is the only place that selects the implementation. `ModuleControl` still stores just a pointer to its runtime wait state, so the profile does not change the caller-visible struct layout. The build also compiles `test/freestanding/profile_compile.cpp` as an object-only probe with `-ffreestanding -fno-exceptions -fno-rtti -nostdlib++`; it does not link, but it fails if a removed STL dependency returns to the runtime headers.
+
+The runnable smoke covers lease acquire/release, idle waiting, module-table reservation and manifest validation:
+
+```bash
+cmake --build build/freestanding --target abix_freestanding_smoke
+ctest --test-dir build/freestanding -R abix-freestanding-smoke --output-on-failure
+```
+
+The executable itself is linked with `-nostdlib++`; the runtime DSO still needs C++ TLS destructor support because the RCU reader slot is `thread_local`. The C profile removes STL from the public headers, not the TLS ABI requirement.
+
+Size report (Release, x86-64, current host):
+
+| Artifact                  | default text | C text | default total | C total |
+| ------------------------- | -----------: | -----: | ------------: | ------: |
+| `libabix-runtime-rcu.so`  |         6639 |   6639 |          7563 |    7563 |
+| `libabix-runtime-pool.so` |         1684 |   1675 |          2372 |    2363 |
+| `abix_freestanding_smoke` |            — |   7920 |             — |    8848 |
+
+Generate it locally with:
+
+```bash
+cmake --build build/freestanding --target abix_freestanding_size
+# or compare two build trees:
+python3 tools/freestanding_size.py \
+  --default-build-dir build/Release --c-build-dir build/freestanding
+```
 
 ## 4. `SKL/ABIX/DLL/Object.h` — DLL Module Wrapper
 
@@ -547,25 +611,26 @@ The primary template for typed function handles. Template parameters:
 - `C` — Calling convention tag (`cc::tag::Cdecl` or `cc::tag::Stdcall`)
 - `Sig` — Function signature (e.g., `int(int, double)`)
 
-| Method                          | Returns           | Description                                                                                                                                         |
-| ------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`       | `Status`          | Resolve a function by name and optional version                                                                                                     |
-| `try_resolve(lib, name, ver)`   | `Status`          | Resolve explicitly                                                                                                                                  |
-| `valid()`                       | `bool`            | Whether the handle is valid and the library is loaded                                                                                               |
-| `operator bool()`               | `bool`            | Same as `valid()`                                                                                                                                   |
-| `index()`                       | `index_t`         | Entry index in the table                                                                                                                            |
-| `handle_id()`                   | `uint64_t`        | Opaque handle ID (stable across reload)                                                                                                             |
-| `raw()`                         | `RawFunction<Fn>` | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                |
-| `call(Args...)`                 | `StatusOr<R>`     | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                                        |
-| `call(guard, Args...)`          | `StatusOr<R>`     | Guarded call: skips the internal enter/exit but keeps the per-call image/entry validation. `guard` must protect `Domain::instance()` on this thread |
-| `try_call(out, Args...)`        | `Status`          | Explicit call: writes the payload to `out` only on success and returns the failure                                                                  |
-| `try_call(guard, out, Args...)` | `Status`          | Guarded explicit call                                                                                                                               |
-| `try_call(Args...)`             | `Status`          | Void-returning explicit call                                                                                                                        |
-| `try_call(guard, Args...)`      | `Status`          | Guarded void-returning explicit call                                                                                                                |
+| Method                          | Returns             | Description                                                                                                                                           |
+| ------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolve(lib, name, ver)`       | `Status`            | Resolve a function by name and optional version                                                                                                       |
+| `try_resolve(lib, name, ver)`   | `Status`            | Resolve explicitly                                                                                                                                    |
+| `valid()`                       | `bool`              | Whether the handle is valid and the library is loaded                                                                                                 |
+| `operator bool()`               | `bool`              | Same as `valid()`                                                                                                                                     |
+| `index()`                       | `index_t`           | Entry index in the table                                                                                                                              |
+| `handle_id()`                   | `uint64_t`          | Opaque handle ID (stable across reload)                                                                                                               |
+| `raw()`                         | `RawFunction<Fn>`   | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                  |
+| `bind()`                        | `BoundFunction<Fn>` | Validate name/hash/signature once and return a bound handle. The bound call skips `strcmp`; it still checks image identity and enters the RCU section |
+| `call(Args...)`                 | `StatusOr<R>`       | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                                          |
+| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded call: skips the internal enter/exit but keeps the per-call image/entry validation. `guard` must protect `Domain::instance()` on this thread   |
+| `try_call(out, Args...)`        | `Status`            | Explicit call: writes the payload to `out` only on success and returns the failure                                                                    |
+| `try_call(guard, out, Args...)` | `Status`            | Guarded explicit call                                                                                                                                 |
+| `try_call(Args...)`             | `Status`            | Void-returning explicit call                                                                                                                          |
+| `try_call(guard, Args...)`      | `Status`            | Guarded void-returning explicit call                                                                                                                  |
 
 **`call()` behavior:**
 
-- Fast path: enters the read-side critical section (`rcu::Domain::enter()`), then confirms the cached snapshot in one relaxed load — the current image must be the one `_index` was validated against, and that entry must still carry the resolved name hash and signature. Only then does it call; the `strcmp` stays on the slow path.
+- Fast path: enters the read-side critical section (`rcu::Domain::enter()`), then confirms the cached snapshot in one relaxed load — the current image must be the one `_index` was validated against, and that entry must still carry the resolved name hash, signature and name. `strcmp` is still part of this checked path.
 - Slow path (first call, after a reload, or on a stale snapshot): re-checks the state, revalidates the entry by index, name hash, signature and `strcmp`, and records the snapshot.
 - Holds the critical section in a `rcu::LockGuard`, so every return path (including errors) releases it.
 - If nothing is loaded → returns a `not_loaded` failure status.
@@ -588,6 +653,25 @@ for (const auto &item : items) {
 The guarded overload skips only the internal `enter()`/`exit()`; the image, entry, name-hash and signature validation still runs on every call. The guard must be constructed for `Domain::instance()` on the same thread and must stay alive for every call that uses it. Hold it for a bounded batch and do not block inside it: the writer's grace period cannot be proven until the guard exits, so a long or blocked guard delays every reclamation in the process.
 
 Debug builds also reject a guard constructed by another thread; Release checks the domain only, so thread affinity is a documented precondition there rather than a runtime check. Four to eight calls per guard reach the plateau; more calls do not reduce the per-call cost further, because the remaining cost is the per-call validation rather than the bracket. A single guarded call is not faster than the ordinary `call()`. See the [guarded-call probe](../benchmark/benchmark.md#59-guarded-call-probe) for the measured curve.
+
+**Bound calls:**
+
+`Function::bind()` performs the full name/hash/signature validation once and returns a `BoundFunction<Sig>`. The bound call enters the RCU section and checks that the bound image is still current, but it does not compare the entry name again:
+
+```cpp
+auto add = dll::Function<int(int, int)>(lib, "add");
+auto bound = add.bind();
+if (bound) {
+    auto result = bound.call(2, 3);   // no per-call strcmp
+}
+
+lib.reload("math_dll_v2.so");
+if (!bound.valid()) {
+    bound = add.bind();               // rebind after a reload
+}
+```
+
+A bound handle is a snapshot: it fails with `table_changed` after a reload and `not_loaded` after an unload. It holds a strong reference to the runtime `Control`, so it can outlive the original `Function` handle. The measured `BM_ABIX_Call` versus `BM_ABIX_BoundCall` gap is recorded in the benchmark docs; on the current Linux x86-64 reference host it is roughly 5.1 ns versus 4.0 ns per call.
 
 ### `dll::Function<Sig, C>`
 

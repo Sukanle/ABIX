@@ -1,4 +1,4 @@
-# AbixDependencies.cmake
+# ABIXDependencies.cmake
 #
 # Generalized dependency management for the ABIX project.
 #
@@ -13,7 +13,7 @@
 # ---------------------------------------------------------------------------
 #
 #   # Simplest — include to find all optional dependencies (backward-compatible):
-#   include(cmake/AbixDependencies.cmake)
+#   include(cmake/ABIXDependencies.cmake)
 #
 #   # Or call with specific components:
 #   abix_find_dependencies(COMPONENTS LLVM Catch2 benchmark)

@@ -212,7 +212,7 @@ inline const Table *make_table(const Entry (&arr)[N]) noexcept;
 
 ### 内存分配
 
-ABIX 的所有内部分配都经过 `SKL/ABIX/Util/Allocator.h` 中的进程级 `abix_allocator` 表。默认实现是 Windows 上的 `HeapAlloc`、其他平台的 `malloc`/`posix_memalign`。宿主必须在第一次 ABIX 分配之前调用 `abix_allocator_set()` 安装自己的表；之后路径被冻结，避免 free 跨 allocator。
+ABIX 的所有内部分配都经过 `SKL/ABIX/Util/Allocator.h` 中的进程级 `abix_allocator` 表。默认路径委托给 MICS 的对齐 malloc/free policy；安装表后仍保留 ABIX 自己的 set-once 与临时分配语义。宿主必须在第一次 ABIX 分配之前调用 `abix_allocator_set()` 安装自己的表；之后路径被冻结，避免 free 跨 allocator。
 
 | ABI 函数                                      | 说明                                                                  |
 | --------------------------------------------- | --------------------------------------------------------------------- |
@@ -224,6 +224,23 @@ ABIX 的所有内部分配都经过 `SKL/ABIX/Util/Allocator.h` 中的进程级 
 | `abix_allocator_free_temporary(ptr)`          | 临时释放，回退规则相同                                                |
 
 `abix_allocator` 包含 `abi_version`、`struct_size`、`context`、`allocate`、`deallocate`，以及可选的 `temporary_context`、`allocate_temporary`、`deallocate_temporary`。临时对可选；为空时临时路径调用持久化实现。`temporary_context == nullptr` 表示使用 `context`。对齐、线程安全以及两个 context 的生命周期由适配方负责。
+
+ABIX 与 MICS 不维护两套竞争的内存域。ABIX 拥有进程级 allocator ABI，MICS 通过 `alloc_policy` 消费它。`SKL/ABIX/Bridge/MICSAllocator.h` 提供：
+
+| 函数                                        | 说明                                                      |
+| ------------------------------------------- | --------------------------------------------------------- |
+| `bridge::mics_allocator_policy()`           | 由 `abix_allocator_alloc/free` 支撑的 MICS `alloc_policy` |
+| `bridge::mics_temporary_allocator_policy()` | 同上，走临时分配对（未安装时回退到持久化对）              |
+
+用于 MICS 容器与 `TypeStorage`：
+
+```cpp
+URefl::vector_builder<T> builder(skl::abix::bridge::mics_allocator_policy());
+DRefl::TypeStorage storage =
+    DRefl::TypeStorage::from_policy(skl::abix::bridge::mics_allocator_policy());
+```
+
+不要把 `abix_allocator` 直接别名成 `mics::util::alloc_policy`：前者有 set-once、C ABI 和临时分配语义，后者只是容器级注入点。
 
 `SKL/ABIX/Util/Mem.h`（`skl::abix::mem`）中的 C++ helper：
 
@@ -243,6 +260,53 @@ ABIX 的所有内部分配都经过 `SKL/ABIX/Util/Allocator.h` 中的进程级 
 
 - 持久化：`Closure`、`Object::Control`/`Image`、`ModuleControl` 的 wait state、`SharedPtr`/`RefPtr` control block、hash-index slot buffer、永生 RCU domain、`OwnedText`（Function 名称 / Object 路径）。
 - 临时：RCU `RetiredNode`（retire 队列，直到 grace period 回收）。
+
+### 运行时 profile（`ABIX_RUNTIME_PROFILE=c`）
+
+默认 profile 使用 C++ 标准同步类型；C profile 把它们从公共运行时头中移除：
+
+```bash
+cmake -S . -B build/freestanding -G Ninja \
+  -DABIX_RUNTIME_PROFILE=c \
+  -DBUILD_TESTING=ON \
+  -DBUILD_BENCHMARKS=OFF
+```
+
+| 默认 profile                | C profile                                                            |
+| --------------------------- | -------------------------------------------------------------------- |
+| `std::mutex`                | `pthread_mutex_t` / `SRWLOCK`                                        |
+| `std::condition_variable`   | `pthread_cond_t` / `CONDITION_VARIABLE`                              |
+| `std::unordered_map`        | 固定 `ModuleTable` 数组（`SKL_ABIX_MODULE_TABLE_CAPACITY`，默认 64） |
+| `std::chrono::milliseconds` | `wait_for_idle_ms(control, ms)`                                      |
+| `std::this_thread::yield()` | `sched_yield()` / `SwitchToThread()`                                 |
+
+`SKL/ABIX/Util/Sync.h` 是唯一选择实现的地方。`ModuleControl` 仍只保存运行时等待状态的指针，因此 profile 不改变调用方可见的结构布局。构建还会用 `-ffreestanding -fno-exceptions -fno-rtti -nostdlib++` 编译 `test/freestanding/profile_compile.cpp`（仅 OBJECT，不链接）；如果被移除的 STL 依赖重新进入运行时头，它会直接编译失败。
+
+可运行 smoke 覆盖 lease acquire/release、idle 等待、ModuleTable reservation 和 manifest 校验：
+
+```bash
+cmake --build build/freestanding --target abix_freestanding_smoke
+ctest --test-dir build/freestanding -R abix-freestanding-smoke --output-on-failure
+```
+
+smoke 可执行文件本身用 `-nostdlib++` 链接；运行时 DSO 仍需要 C++ TLS 析构支持，因为 RCU reader slot 是 `thread_local`。C profile 移除的是公共头里的 STL，不是 TLS ABI 要求。
+
+Size 报告（Release，x86-64，当前主机）：
+
+| 产物                      | default text | C text | default total | C total |
+| ------------------------- | -----------: | -----: | ------------: | ------: |
+| `libabix-runtime-rcu.so`  |         6639 |   6639 |          7563 |    7563 |
+| `libabix-runtime-pool.so` |         1684 |   1675 |          2372 |    2363 |
+| `abix_freestanding_smoke` |            — |   7920 |             — |    8848 |
+
+本地生成：
+
+```bash
+cmake --build build/freestanding --target abix_freestanding_size
+# 或比较两棵构建树：
+python3 tools/freestanding_size.py \
+  --default-build-dir build/Release --c-build-dir build/freestanding
+```
 
 ## 4. `SKL/ABIX/DLL/Object.h` — DLL 模块包装器
 
@@ -560,25 +624,26 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 - `C` — 调用约定标签（`cc::tag::Cdecl` 或 `cc::tag::Stdcall`）
 - `Sig` — 函数签名（例如 `int(int, double)`）
 
-| 方法                            | 返回值            | 说明                                                                                                                |
-| ------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`       | `Status`          | 按名称和可选版本解析函数                                                                                            |
-| `try_resolve(lib, name, ver)`   | `Status`          | 显式解析                                                                                                            |
-| `valid()`                       | `bool`            | 句柄是否有效且库已加载                                                                                              |
-| `operator bool()`               | `bool`            | 同 `valid()`                                                                                                        |
-| `index()`                       | `index_t`         | 表中的条目索引                                                                                                      |
-| `handle_id()`                   | `uint64_t`        | 不透明句柄 ID（在重载中保持稳定）                                                                                   |
-| `raw()`                         | `RawFunction<Fn>` | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`                                           |
-| `call(Args...)`                 | `StatusOr<R>`     | 带检查的调用：返回 payload 或失败状态；`void` 签名返回 `Status`                                                     |
-| `call(guard, Args...)`          | `StatusOr<R>`     | Guarded 调用：跳过内部 enter/exit，但保留每次调用的 image/entry 校验；`guard` 必须保护本线程的 `Domain::instance()` |
-| `try_call(out, Args...)`        | `Status`          | 显式调用：仅在成功时写入 `out` 并返回失败原因                                                                       |
-| `try_call(guard, out, Args...)` | `Status`          | Guarded 显式调用                                                                                                    |
-| `try_call(Args...)`             | `Status`          | 返回 `void` 的显式调用                                                                                              |
-| `try_call(guard, Args...)`      | `Status`          | Guarded 的 `void` 显式调用                                                                                          |
+| 方法                            | 返回值              | 说明                                                                                                                |
+| ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `resolve(lib, name, ver)`       | `Status`            | 按名称和可选版本解析函数                                                                                            |
+| `try_resolve(lib, name, ver)`   | `Status`            | 显式解析                                                                                                            |
+| `valid()`                       | `bool`              | 句柄是否有效且库已加载                                                                                              |
+| `operator bool()`               | `bool`              | 同 `valid()`                                                                                                        |
+| `index()`                       | `index_t`           | 表中的条目索引                                                                                                      |
+| `handle_id()`                   | `uint64_t`          | 不透明句柄 ID（在重载中保持稳定）                                                                                   |
+| `raw()`                         | `RawFunction<Fn>`   | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`                                           |
+| `bind()`                        | `BoundFunction<Fn>` | 一次性校验名称/哈希/签名，返回 bound 句柄；bound 调用跳过 `strcmp`，但仍检查 image 身份并进入 RCU 临界区            |
+| `call(Args...)`                 | `StatusOr<R>`       | 带检查的调用：返回 payload 或失败状态；`void` 签名返回 `Status`                                                     |
+| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded 调用：跳过内部 enter/exit，但保留每次调用的 image/entry 校验；`guard` 必须保护本线程的 `Domain::instance()` |
+| `try_call(out, Args...)`        | `Status`            | 显式调用：仅在成功时写入 `out` 并返回失败原因                                                                       |
+| `try_call(guard, out, Args...)` | `Status`            | Guarded 显式调用                                                                                                    |
+| `try_call(Args...)`             | `Status`            | 返回 `void` 的显式调用                                                                                              |
+| `try_call(guard, Args...)`      | `Status`            | Guarded 的 `void` 显式调用                                                                                          |
 
 **`call()` 的行为：**
 
-- **快路径**：先进入读侧临界区（`rcu::Domain::enter()`），再用一次 relaxed 读确认缓存的快照——当前 image 必须是 `_index` 当初被校验的那个，且该条目仍带着解析时的名字哈希与签名；只有都满足才调用，`strcmp` 留在慢路径。
+- **快路径**：先进入读侧临界区（`rcu::Domain::enter()`），再用一次 relaxed 读确认缓存的快照——当前 image 必须是 `_index` 当初被校验的那个，且该条目仍带着解析时的名字哈希、签名与名字；`strcmp` 仍属于这条 checked 路径。
 - **慢路径**（首次调用、重载之后、或快照失效时）：复核 state，再按索引、名字哈希、签名与 `strcmp` 重新校验条目，并记录快照。
 - 临界区由 `rcu::LockGuard` 持有，所有返回路径（包括错误路径）都会释放。
 - 若未加载 → 设置 `dll::CallError::not_loaded`，返回默认 `R{}`。
@@ -601,6 +666,25 @@ for (const auto &item : items) {
 Guarded 重载只跳过内部的 `enter()`/`exit()`；image、entry、名字哈希与签名校验仍对每次调用执行。Guard 必须在本线程上为 `Domain::instance()` 构造，并在所有使用它的调用期间保持存活。只持有有界 batch，不要在 Guard 内阻塞：Guard 退出前 writer 无法证明宽限期，长持有或阻塞会拖慢进程内所有回收。
 
 Debug 构建还会拒绝由其他线程构造的 Guard；Release 只检查 Domain，因此线程绑定在那里是文档化的前置条件，而不是运行时检查。每次 Guard 四到八次调用即可到达平台期；继续增加调用数不会降低单次成本，因为剩余成本是每次调用的校验而不是括号。单次 guarded 调用不会比普通 `call()` 更快。实测曲线见 [guarded-call 探针](../benchmark/benchmark_zh.md#59-guarded-call-探针)。
+
+**Bound 调用：**
+
+`Function::bind()` 一次性完成名称/哈希/签名校验，返回 `BoundFunction<Sig>`。bound 调用会进入 RCU 临界区并检查绑定时的 image 是否仍是当前 image，但不再比较条目名字：
+
+```cpp
+auto add = dll::Function<int(int, int)>(lib, "add");
+auto bound = add.bind();
+if (bound) {
+    auto result = bound.call(2, 3);   // 每次调用不再 strcmp
+}
+
+lib.reload("math_dll_v2.so");
+if (!bound.valid()) {
+    bound = add.bind();               // reload 后重新绑定
+}
+```
+
+Bound 句柄是一个快照：reload 后返回 `table_changed`，unload 后返回 `not_loaded`。它持有运行时 `Control` 的强引用，因此可以比原始 `Function` 句柄活得更久。`BM_ABIX_Call` 与 `BM_ABIX_BoundCall` 的实测差距记录在 benchmark 文档中；当前 Linux x86-64 参考主机约为 5.1 ns 对 4.0 ns/次。
 
 ### `dll::Function<Sig, C>`
 

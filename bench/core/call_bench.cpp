@@ -140,6 +140,7 @@ static skl::abix::dll::Object *g_math_lib = nullptr;
 static skl::abix::dll::Object *g_hotcache_lib = nullptr;
 static skl::abix::dll::Function<int(int, int)> g_add;
 static skl::abix::dll::Function<int(int)> g_e_0000;
+static skl::abix::dll::BoundFunction<int(int, int)> g_add_bound;
 
 // Loads the plugins the call benchmarks need. Returns false (after marking the
 // benchmark skipped) when a module is unavailable — the resolved Functions
@@ -149,6 +150,7 @@ static bool setup_call_bench(benchmark::State &state) {
         g_math_lib = new skl::abix::dll::Object();
         if (!require_plugin(state, *g_math_lib, "math_dll")) return false;
         g_add = skl::abix::dll::Function<int(int, int)>(*g_math_lib, "add");
+        g_add_bound = g_add.bind();
     }
     if (!g_hotcache_lib) {
         g_hotcache_lib = new skl::abix::dll::Object();
@@ -167,6 +169,42 @@ static void BM_ABIX_Call(benchmark::State &state) {
     }
 }
 BENCHMARK(BM_ABIX_Call);
+
+// Bound path: bind() performed the name/hash/signature validation once. The
+// call still enters the RCU section and checks that the image is current, but
+// it never repeats strcmp. Compare directly with BM_ABIX_Call above.
+static void BM_ABIX_BoundCall(benchmark::State &state) {
+    if (!setup_call_bench(state)) return;
+    if (!g_add_bound.valid()) {
+        state.SkipWithError("bound add adapter is not available");
+        return;
+    }
+    int a = 1, b = 2;
+    for (auto _ : state) {
+        int r = *g_add_bound.call(a, b);
+        benchmark::DoNotOptimize(r);
+    }
+}
+BENCHMARK(BM_ABIX_BoundCall);
+
+static void BM_ABIX_BoundCall_Guarded(benchmark::State &state) {
+    if (!setup_call_bench(state)) return;
+    if (!g_add_bound.valid()) {
+        state.SkipWithError("bound add adapter is not available");
+        return;
+    }
+    const auto batch = state.range(0);
+    auto &dom = skl::abix::rcu::Domain::instance();
+    int64_t sink = 0;
+    for (auto _ : state) {
+        skl::abix::rcu::LockGuard guard(dom);
+        for (int64_t i = 0; i < batch; ++i)
+            sink += *g_add_bound.call(guard, 1, 2);
+    }
+    benchmark::DoNotOptimize(sink);
+    state.SetItemsProcessed(state.iterations() * batch);
+}
+BENCHMARK(BM_ABIX_BoundCall_Guarded)->Arg(1)->Arg(4)->Arg(8)->Arg(16)->Arg(32);
 
 // --- Guarded-call probe: amortising the read-side bracket -------------------
 //

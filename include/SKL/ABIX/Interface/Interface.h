@@ -28,6 +28,7 @@
 #include "SKL/ABIX/Interface/Declaration.h"     // IWYU pragma: keep
 #include "SKL/ABIX/Interface/Lease.h"           // IWYU pragma: keep
 #include "SKL/ABIX/Interface/Module.h"          // IWYU pragma: keep
+#include "SKL/ABIX/Interface/ModuleTable.h"     // IWYU pragma: keep
 #include "SKL/ABIX/Interface/ModuleCatalog.h"   // IWYU pragma: keep
 #include "SKL/ABIX/Interface/Owner.h"           // IWYU pragma: keep
 #include "SKL/ABIX/Interface/Proxy.h"           // IWYU pragma: keep

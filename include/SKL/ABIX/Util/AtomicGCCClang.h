@@ -101,6 +101,11 @@ inline bool compare_exchange(T *p, T &expected, T desired) noexcept {
 }
 
 template<typename T>
+inline bool compare_exchange_acq_rel(T *p, T &expected, T desired) noexcept {
+    return __atomic_compare_exchange_n(p, &expected, desired, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+template<typename T>
 inline constexpr bool is_always_lock_free = __atomic_always_lock_free(sizeof(T), nullptr);
 
 #if defined(__GNUC__) && !defined(__clang__)

@@ -161,6 +161,7 @@ add_test(NAME abix-allocator-persistent COMMAND abix_allocator_test persistent)
 add_test(NAME abix-allocator-split COMMAND abix_allocator_test split)
 add_test(NAME abix-allocator-late COMMAND abix_allocator_test late)
 add_test(NAME abix-allocator-invalid COMMAND abix_allocator_test invalid)
+add_test(NAME abix-allocator-mics COMMAND abix_allocator_test mics)
 
 # ---------------------------------------------------------------------------
 # ABIX-STD v0.4.0 cross-language conformance

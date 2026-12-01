@@ -32,8 +32,9 @@
 namespace skl::abix::mem {
 
 // All ABIX-internal allocation goes through the process-wide abix_allocator
-// table. The default implementation is malloc/HeapAlloc; a host installs its own
-// table with abix_allocator_set() before creating any ABIX object.
+// table. The default implementation delegates to MICS's aligned malloc/free;
+// a host installs its own table with abix_allocator_set() before creating any
+// ABIX object.
 
 inline void *alloc_aligned(size_t n, size_t align) noexcept { return ::abix_allocator_alloc(n, align); }
 

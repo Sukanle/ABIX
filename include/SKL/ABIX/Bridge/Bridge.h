@@ -16,8 +16,9 @@
 #ifndef SKL_ABIX_BRIDGE_H
 #define SKL_ABIX_BRIDGE_H
 
-#include "SKL/ABIX/Bridge/Adapter.h"   // IWYU pragma: keep
-#include "SKL/ABIX/Bridge/MICS.h"      // IWYU pragma: keep
-#include "SKL/ABIX/Bridge/Refl.h"      // IWYU pragma: keep
+#include "SKL/ABIX/Bridge/Adapter.h"         // IWYU pragma: keep
+#include "SKL/ABIX/Bridge/MICS.h"            // IWYU pragma: keep
+#include "SKL/ABIX/Bridge/MICSAllocator.h"   // IWYU pragma: keep
+#include "SKL/ABIX/Bridge/Refl.h"            // IWYU pragma: keep
 
 #endif

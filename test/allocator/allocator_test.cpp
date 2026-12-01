@@ -34,12 +34,15 @@
 #endif
 
 #include "dlls/plugin_path.h"
+#include "SKL/ABIX/Bridge/MICSAllocator.h"
 #include "SKL/ABIX/DLL/Function.h"
 #include "SKL/ABIX/Interface/Lease.h"
 #include "SKL/ABIX/Runtime/Closure.h"
 #include "SKL/ABIX/Util/Allocator.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/OwnedText.h"
+#include "SKL/MICS/RT/TypeStorage.h"
+#include "SKL/MICS/Util/Vector.h"
 
 namespace {
 
@@ -214,6 +217,49 @@ void exercise_invalid() {
     CHECK(abix_allocator_get() != nullptr);
 }
 
+void exercise_mics_bridge() {
+    Counters persistent;
+    Counters temporary;
+    abix_allocator allocator = make_allocator(&persistent, &temporary);
+    CHECK(abix_allocator_set(&allocator) == ABIX_ALLOCATOR_OK);
+
+    // MICS containers consume ABIX's process-wide allocator through the
+    // alloc_policy adapter. The container does not own a second memory domain.
+    {
+        skl::mics::util::vector_builder<int> builder(skl::abix::bridge::mics_allocator_policy());
+        CHECK(builder.push_back(1));
+        CHECK(builder.push_back(2));
+        auto values = std::move(builder).build();
+        CHECK(values.size() == 2);
+        CHECK(persistent.live.load() == 1);
+    }
+    CHECK(persistent.live.load() == 0);
+
+    // Temporary MICS scratch storage uses the temporary pair, not the
+    // persistent one.
+    {
+        skl::mics::util::vector_builder<int> builder(skl::abix::bridge::mics_temporary_allocator_policy());
+        CHECK(builder.push_back(3));
+        auto values = std::move(builder).build();
+        CHECK(values.size() == 1);
+        CHECK(temporary.live.load() == 1);
+        CHECK(persistent.live.load() == 0);
+    }
+    CHECK(temporary.live.load() == 0);
+
+    // TypeStorage is the explicit owner for borrowed TypeInfo tables; it must
+    // route its allocations through the same ABIX policy.
+    {
+        skl::mics::rt::TypeStorage storage =
+            skl::mics::rt::TypeStorage::from_policy(skl::abix::bridge::mics_allocator_policy());
+        int values[] = {1, 2, 3};
+        auto view = storage.own(skl::mics::util::as_span(values));
+        CHECK(view.size() == 3);
+        CHECK(persistent.live.load() == 1);
+    }
+    CHECK(persistent.live.load() == 0);
+}
+
 void exercise_default() {
     CHECK(abix_allocator_get() == nullptr);
     void *p = abix_allocator_alloc(64, 8);
@@ -239,6 +285,8 @@ int main(int argc, char **argv) {
         exercise_late_set();
     } else if (std::strcmp(mode, "invalid") == 0) {
         exercise_invalid();
+    } else if (std::strcmp(mode, "mics") == 0) {
+        exercise_mics_bridge();
     } else {
         std::printf("unknown mode: %s\n", mode);
         return 2;

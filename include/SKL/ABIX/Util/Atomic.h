@@ -180,6 +180,14 @@ inline bool cas_relaxed(T *p, T expected, T desired) noexcept {
     return atomic_detail::compare_exchange(p, expected, desired);
 }
 
+// Strong compare-exchange with acquire-release success ordering. Used by the
+// module/lease state machines, whose transitions publish state to lock-free
+// idle readers.
+template<typename T, std::enable_if_t<is_atomic_cas_v<T>, int> = 0>
+inline bool compare_exchange_acq_rel(T *p, T &expected, T desired) noexcept {
+    return atomic_detail::compare_exchange_acq_rel(p, expected, desired);
+}
+
 }   // namespace skl::abix::util
 
 #endif   // SKL_ABIX_UTIL_ATOMIC_H

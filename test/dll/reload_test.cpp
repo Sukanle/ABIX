@@ -573,3 +573,48 @@ TEST_CASE("46c.multi-writer bounded reclaims with a stuck reader", "[reload][rcu
         "final reclaim succeeded",
         kThreads, kRounds);
 }
+
+// A bound handle validates the name/hash/signature once and then calls the
+// cached raw pointer. It must still fail closed when the image it was bound to
+// is replaced or unloaded.
+TEST_CASE("9e.a bound handle validates once and invalidates on reload", "[reload][bound][prompt9e]") {
+    skl::abix::dll::Object lib;
+    REQUIRE(lib.load(dll_path("reload_dll_a").c_str()));
+
+    auto helper = skl::abix::dll::Function<int(int)>(lib, "helper");
+    REQUIRE(helper.valid());
+
+    auto bound = helper.bind();
+    REQUIRE(bound.valid());
+    REQUIRE(*bound.call(5) == 105);
+    REQUIRE(*bound.call(6) == 106);
+
+    REQUIRE(lib.reload(dll_path("reload_dll_b").c_str()));
+    CHECK_FALSE(bound.valid());
+    int out = 99;
+    CHECK(bound.try_call(out, 5) == skl::abix::dll::CallError::table_changed);
+    CHECK(out == 99);
+
+    auto rebound = helper.bind();
+    REQUIRE(rebound.valid());
+    REQUIRE(*rebound.call(5) == 205);
+
+    lib.force_unload();
+    CHECK_FALSE(rebound.valid());
+    CHECK(rebound.try_call(out, 5) == skl::abix::dll::CallError::not_loaded);
+    CHECK(out == 99);
+}
+
+TEST_CASE("9f.a bound handle works with a caller-held RCU guard", "[reload][bound][guard]") {
+    skl::abix::dll::Object lib;
+    REQUIRE(lib.load(dll_path("math_dll").c_str()));
+    auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
+    REQUIRE(add.valid());
+    auto bound = add.bind();
+    REQUIRE(bound.valid());
+
+    auto &domain = skl::abix::rcu::Domain::instance();
+    skl::abix::rcu::LockGuard guard(domain);
+    REQUIRE(*bound.call(guard, 2, 3) == 5);
+    REQUIRE(*bound.call(guard, 4, 5) == 9);
+}

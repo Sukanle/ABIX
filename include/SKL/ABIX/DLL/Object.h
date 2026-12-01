@@ -29,7 +29,6 @@
 #include "SKL/ABIX/Util/OwnedText.h"
 #include "SKL/ABIX/Util/Tsan.h"
 #include <new>
-#include <string>
 #ifdef SKL_ABIX_WINDOWS
 #  include <libloaderapi.h>
 #  include <winnt.h>

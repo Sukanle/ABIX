@@ -224,7 +224,7 @@ Everything else in the repository is a facility and **may** use **fmt** for outp
 
 "ABIX itself" means the `SKL/ABIX/` headers and the runtime target, not every target whose name starts with `abix`: the `libabix-*` static libraries live in the AMC repository, so they keep using fmt.
 
-`fmt` is an established project dependency (see `cmake/AbixDependencies.cmake`), so linking it into a facility target is not a new dependency — `bench/` requires it (`find_package(fmt REQUIRED)`).
+`fmt` is an established project dependency (see `cmake/ABIXDependencies.cmake`), so linking it into a facility target is not a new dependency — `bench/` requires it (`find_package(fmt REQUIRED)`).
 
 ---
 

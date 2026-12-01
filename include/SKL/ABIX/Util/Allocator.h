@@ -20,9 +20,9 @@
 //
 // ABIX routes every internal allocation (Closure, Object::Control/Image,
 // ModuleControl's private wait state, RCU nodes, hash-index slots, shared/ref
-// control blocks) through this table. The default is malloc/HeapAlloc; a host
-// that wants its own memory domain installs one table before ABIX creates any
-// object.
+// control blocks) through this table. The default delegates to MICS's aligned
+// malloc/free policy; a host that wants its own memory domain installs one
+// table before ABIX creates any object.
 //
 // The adapter owns the allocation policy, alignment handling, thread safety and
 // the lifetime of `context`. ABIX only guarantees:

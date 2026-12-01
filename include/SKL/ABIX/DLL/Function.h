@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_DLL_FUNCTION_H
 #define SKL_ABIX_DLL_FUNCTION_H
 
+#include <string.h>
+
 #include "SKL/ABIX/Runtime/Search.h"
 #include "SKL/ABIX/DLL/FnSig.h"
 #include "SKL/ABIX/DLL/Object.h"
@@ -27,6 +29,9 @@ namespace skl::abix::dll {
 
 template<cc::tag C, typename Sig>
 class FunctionCC;
+
+template<cc::tag C, typename Sig>
+class BoundFunctionCC;
 
 // A raw function pointer plus the image it was resolved from. A reload swaps
 // `Control::image`; `valid()` then reports false instead of letting a caller
@@ -133,6 +138,13 @@ public:
     explicit operator bool() const noexcept { return valid(); }
     runtime::index_t index() const noexcept { return _index; }
     uint64_t handle_id() const noexcept { return static_cast<uint64_t>(_index); }
+
+    // Validate the cached name/hash/signature once and return a callable that
+    // holds (control, image, index, raw pointer). The bound call still enters the
+    // RCU read-side section and checks that the image is still current, but it
+    // does not repeat strcmp/hash/signature checks on every call. Rebind after a
+    // reload; a bound handle from the old image fails with table_changed.
+    [[nodiscard]] BoundFunctionCC<C, R(Args...)> bind() const noexcept;
 
     // The pointer is handed out *after* the read-side section has been released, so
     // nothing ties it to a live image: it is only valid while the image it came from
@@ -332,6 +344,162 @@ private:
     // lifecycle path (resolve / move / release) clears it.
     mutable const Image *_verified_image = nullptr;
 };
+
+// A validated snapshot of one Function entry. It is copyable and holds a strong
+// reference to Control, so it can outlive the Function handle that produced it.
+// The bound path is intentionally narrower than Function::call():
+//   * bind() does the full name/hash/signature validation once;
+//   * call() enters the RCU section and checks state + image identity;
+//   * the entry name is never compared again.
+// A reload or unload invalidates the snapshot; rebind to follow the new image.
+template<cc::tag C, typename R, typename... Args>
+class BoundFunctionCC<C, R(Args...)> {
+    using FnPtr = R (*)(Args...);
+
+public:
+    BoundFunctionCC() noexcept = default;
+    BoundFunctionCC(const BoundFunctionCC &) noexcept = default;
+    BoundFunctionCC &operator=(const BoundFunctionCC &) noexcept = default;
+    BoundFunctionCC(BoundFunctionCC &&) noexcept = default;
+    BoundFunctionCC &operator=(BoundFunctionCC &&) noexcept = default;
+
+    [[nodiscard]] bool valid() const noexcept {
+        return _control
+            && _image
+            && _fn
+            && util::load_acquire(&_control->state) == static_cast<uint32_t>(rcu::State::active)
+            && util::load_acquire(&_control->image) == _image;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
+    [[nodiscard]] runtime::index_t index() const noexcept { return _index; }
+    [[nodiscard]] uint64_t handle_id() const noexcept { return static_cast<uint64_t>(_index); }
+
+    template<typename U = R, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+    StatusOr<R> call(Args... args) const noexcept {
+        R result{};
+        const CallError error = invoke(&result, args...);
+        if (error != CallError::none) return StatusOr<R>::failure(error_code(error));
+        return StatusOr<R>{static_cast<R &&>(result)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status call(Args... args) const noexcept {
+        return Status{error_code(invoke(nullptr, args...))};
+    }
+
+    template<typename U = R, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+    StatusOr<R> call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return StatusOr<R>::failure(error_code(guard_error));
+        R result{};
+        const CallError error = invoke_guarded(&result, args...);
+        if (error != CallError::none) return StatusOr<R>::failure(error_code(error));
+        return StatusOr<R>{static_cast<R &&>(result)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{guard_error};
+        return Status{invoke_guarded(nullptr, args...)};
+    }
+
+    template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
+    Status try_call(Out &out, Args... args) const noexcept {
+        return invoke(&out, args...);
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status try_call(Args... args) const noexcept {
+        return invoke(nullptr, args...);
+    }
+
+    template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
+    Status try_call(rcu::LockGuard &guard, Out &out, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{guard_error};
+        return Status{invoke_guarded(&out, args...)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status try_call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{guard_error};
+        return Status{invoke_guarded(nullptr, args...)};
+    }
+
+private:
+    template<cc::tag, typename>
+    friend class FunctionCC;
+
+    BoundFunctionCC(SharedPtr<Control> control, const Image *image, runtime::index_t index, FnPtr fn) noexcept
+        : _control(static_cast<SharedPtr<Control> &&>(control))
+        , _image(image)
+        , _index(index)
+        , _fn(fn) {}
+
+    static constexpr ErrorCode error_code(CallError error) noexcept {
+        return error == CallError::none ? success() : ErrorCode{call_domain, static_cast<int32_t>(error), 0};
+    }
+
+    static CallError validate_guard(const rcu::LockGuard &guard) noexcept {
+        if (!guard.valid()) return CallError::invalid;
+        if (&guard.domain() != &rcu::Domain::instance()) return CallError::invalid;
+        return CallError::none;
+    }
+
+    CallError invoke(R *out, Args... args) const noexcept {
+        if (!_control) return CallError::not_loaded;
+        rcu::LockGuard guard(rcu::Domain::instance());
+        if (!guard.valid()) return CallError::runtime_unavailable;
+        return invoke_guarded(out, args...);
+    }
+
+    CallError invoke_guarded(R *out, Args... args) const noexcept {
+        if (!_control || !_image || !_fn) return CallError::not_loaded;
+        if (util::load_acquire(&_control->state) != static_cast<uint32_t>(rcu::State::active))
+            return CallError::not_loaded;
+        const Image *image = util::load_acquire(&_control->image);
+        if (image == nullptr) return CallError::unloading;
+        if (image != _image) return CallError::table_changed;
+        if constexpr (std::is_void_v<R>) {
+            _fn(args...);
+        } else {
+            R result = _fn(args...);
+            *out = static_cast<R &&>(result);
+        }
+        return CallError::none;
+    }
+
+    SharedPtr<Control> _control;
+    const Image *_image = nullptr;
+    runtime::index_t _index = ~runtime::index_t{0};
+    FnPtr _fn = nullptr;
+};
+
+template<cc::tag C, typename R, typename... Args>
+BoundFunctionCC<C, R(Args...)> FunctionCC<C, R(Args...)>::bind() const noexcept {
+    if (!_control) return {};
+    rcu::LockGuard guard(rcu::Domain::instance());
+    if (!guard.valid()) return {};
+    if (util::load_acquire(&_control->state) != static_cast<uint32_t>(rcu::State::active)) return {};
+    const Image *image = util::load_acquire(&_control->image);
+    if (!image || !image->export_table) return {};
+    if (_index >= image->export_table->count) return {};
+    const auto &entry = image->export_table->entries[_index];
+    if (entry.name_hash != _name_hash
+        || entry.sig != _sig
+        || entry.fnptr == 0
+        || entry.name == nullptr
+        || strcmp(entry.name, _name.c_str()) != 0)
+        return {};
+    FnPtr fn = nullptr;
+    memcpy(&fn, &entry.fnptr, sizeof(fn));
+    return BoundFunctionCC<C, R(Args...)>(_control, image, _index, fn);
+}
+
+template<typename Sig, cc::tag C = SKL_ABIX_CCPICK(Cdecl)>
+using BoundFunction = BoundFunctionCC<C, Sig>;
 
 template<typename Sig, cc::tag C = SKL_ABIX_CCPICK(Cdecl)>
 class Function : public FunctionCC<C, Sig> {

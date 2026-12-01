@@ -30,16 +30,13 @@
 #include <atomic>
 #include <cstddef>
 #include <new>
-#include <thread>
-
-#if defined(_WIN32)
-#  include <malloc.h>
-#endif
 
 #include "SKL/ABIX/RCU/Domain.h"
 #include "SKL/ABIX/Util/Allocator.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Mem.h"
+#include "SKL/ABIX/Util/Sync.h"
+#include "SKL/MICS/Util/Allocator.h"
 
 namespace {
 
@@ -68,38 +65,14 @@ enum : uint32_t {
 std::atomic<uint32_t> g_allocator_state{kAllocatorUnset};
 abix_allocator g_allocator{};
 
-inline size_t normalize_align(size_t align) noexcept {
-    if (align < sizeof(void *)) align = sizeof(void *);
-    if ((align & (align - 1)) != 0) {
-        size_t rounded = 1;
-        while (rounded < align)
-            rounded <<= 1;
-        align = rounded;
-    }
-    return align;
-}
-
 void *default_allocate(size_t size, size_t align) noexcept {
-    if (size == 0) size = 1;
-    align = normalize_align(align);
-#if defined(_WIN32)
-    return _aligned_malloc(size, align);
-#else
-    if (align <= alignof(std::max_align_t)) return ::malloc(size);
-    void *p = nullptr;
-    if (::posix_memalign(&p, align, size) != 0) return nullptr;
-    return p;
-#endif
+    // Reuse MICS's aligned malloc/free implementation instead of maintaining a
+    // second normalize + posix_memalign/_aligned_malloc path. The policy owns
+    // the alignment header, so deallocation must go through the same policy.
+    return skl::mics::util::default_alloc_policy().allocate(size, align, nullptr);
 }
 
-void default_deallocate(void *ptr) noexcept {
-    if (ptr == nullptr) return;
-#if defined(_WIN32)
-    _aligned_free(ptr);
-#else
-    ::free(ptr);
-#endif
-}
+void default_deallocate(void *ptr) noexcept { skl::mics::util::default_alloc_policy().deallocate(ptr, nullptr); }
 
 inline uint32_t allocator_state() noexcept { return g_allocator_state.load(std::memory_order_acquire); }
 
@@ -109,7 +82,7 @@ void *allocate_persistent(size_t size, size_t align) noexcept {
         if (state == kAllocatorReady) return g_allocator.allocate(g_allocator.context, size, align);
         if (state == kAllocatorSealedDefault) return default_allocate(size, align);
         if (state == kAllocatorSetting) {
-            std::this_thread::yield();
+            skl::abix::util::yield();
             state = allocator_state();
             continue;
         }
@@ -131,7 +104,7 @@ void *allocate_temporary(size_t size, size_t align) noexcept {
         }
         if (state == kAllocatorSealedDefault) return default_allocate(size, align);
         if (state == kAllocatorSetting) {
-            std::this_thread::yield();
+            skl::abix::util::yield();
             state = allocator_state();
             continue;
         }
@@ -145,7 +118,7 @@ void deallocate_persistent(void *ptr) noexcept {
     if (ptr == nullptr) return;
     uint32_t state = allocator_state();
     while (state == kAllocatorSetting) {
-        std::this_thread::yield();
+        skl::abix::util::yield();
         state = allocator_state();
     }
     if (state == kAllocatorReady)
@@ -158,7 +131,7 @@ void deallocate_temporary(void *ptr) noexcept {
     if (ptr == nullptr) return;
     uint32_t state = allocator_state();
     while (state == kAllocatorSetting) {
-        std::this_thread::yield();
+        skl::abix::util::yield();
         state = allocator_state();
     }
     if (state == kAllocatorReady) {

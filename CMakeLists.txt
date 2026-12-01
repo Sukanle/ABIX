@@ -121,11 +121,22 @@ option(ABIX_PORTABLE_DOMAIN
 option(ABIX_INSTALL "Generate ABIX install rules" ${ABIX_IS_TOP_LEVEL})
 option(ABIX_RUNTIME_NO_EXCEPTIONS "Build ABIX runtime targets without C++ exceptions" ON)
 option(ABIX_RUNTIME_NO_RTTI "Build ABIX runtime targets without RTTI" ON)
+set(ABIX_RUNTIME_PROFILE "default" CACHE STRING "Runtime synchronization profile: default (std) or c (pthread/SRWLOCK)")
+set_property(CACHE ABIX_RUNTIME_PROFILE PROPERTY STRINGS default c)
 option(ABIX_ENABLE_QUILL_TEST "Build the optional Quill logging integration test" OFF)
 set(ABIX_QUILL_ROOT "" CACHE PATH "Quill source root for the optional logging integration test")
 option(ABIX_INSTALL_BUNDLED_MICS "Install the bundled MICS package with ABIX" ${_abix_default_bundled_mics})
 option(SKL_ABIX_KEEP_TEST_ARTIFACTS
        "Keep the test suites' temporary artifacts on disk for inspection (sets KEEP_ARTIFACTS=1)" OFF)
+
+if(NOT ABIX_RUNTIME_PROFILE STREQUAL "default" AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c")
+    message(FATAL_ERROR "ABIX_RUNTIME_PROFILE must be 'default' or 'c', got '${ABIX_RUNTIME_PROFILE}'")
+endif()
+if(ABIX_RUNTIME_PROFILE STREQUAL "c")
+    find_package(Threads REQUIRED)
+    add_compile_definitions(SKL_ABIX_PROFILE_C=1)
+    message(STATUS "ABIX runtime profile: c (no std::mutex / std::condition_variable / std::unordered_map)")
+endif()
 
 if(ABIX_BUILD_RUNTIME_ONLY)
     set(BUILD_TESTING OFF)
@@ -253,9 +264,9 @@ if(ABIX_IS_TOP_LEVEL)
 endif()
 
 # ---------------------------------------------------------------------------
-# External dependencies (unified via cmake/AbixDependencies.cmake)
+# External dependencies (unified via cmake/ABIXDependencies.cmake)
 # ---------------------------------------------------------------------------
-include(cmake/AbixDependencies.cmake)
+include(cmake/ABIXDependencies.cmake)
 
 # ---------------------------------------------------------------------------
 # MICS (header-only submodule)
@@ -271,6 +282,21 @@ if(NOT TARGET MICS::MICS)
         set(MICS_INSTALL ON CACHE BOOL "Install MICS's CMake package")
     endif()
     add_subdirectory(${SKL_ABIX_PROJ_DIR}/MICS ${CMAKE_CURRENT_BINARY_DIR}/MICS)
+endif()
+
+# A compile-only probe for the C profile. It includes the whole C++ umbrella
+# with the same flags an embedded host uses, but does not link: this is the
+# guard that keeps std::mutex / std::condition_variable / std::unordered_map /
+# std::string from creeping back into the runtime headers.
+if(ABIX_RUNTIME_PROFILE STREQUAL "c")
+    add_library(abix_freestanding_profile OBJECT test/freestanding/profile_compile.cpp)
+    target_compile_features(abix_freestanding_profile PRIVATE cxx_std_17)
+    target_include_directories(abix_freestanding_profile PRIVATE ${SKL_ABIX_INC_DIR})
+    target_link_libraries(abix_freestanding_profile PRIVATE MICS::MICS)
+    target_compile_options(abix_freestanding_profile PRIVATE -ffreestanding -fno-exceptions -fno-rtti)
+    if(NOT MSVC)
+        target_compile_options(abix_freestanding_profile PRIVATE -nostdlib++)
+    endif()
 endif()
 
 include(CTest)
@@ -300,6 +326,9 @@ function(abix_add_runtime_library name source export_name)
     target_include_directories(
         ${name} PUBLIC $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_link_libraries(${name} PUBLIC MICS::MICS)
+    if(ABIX_RUNTIME_PROFILE STREQUAL "c")
+        target_link_libraries(${name} PUBLIC Threads::Threads)
+    endif()
     target_compile_definitions(${name} PRIVATE ABIX_RUNTIME_BUILDING=1)
     set_target_properties(
         ${name}
@@ -336,11 +365,43 @@ abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Run
 # the final executable to provide the symbol.
 target_link_libraries(abix-runtime-pool PUBLIC abix-runtime-rcu)
 
+if(ABIX_RUNTIME_PROFILE STREQUAL "c")
+    # A linked, runnable smoke for the profile: lease acquire/release + idle wait,
+    # module table registration/reservation, and manifest validation. The
+    # executable itself is linked with -nostdlib++.
+    add_executable(abix_freestanding_smoke test/freestanding/profile_smoke.cpp)
+    target_compile_features(abix_freestanding_smoke PRIVATE cxx_std_17)
+    target_include_directories(abix_freestanding_smoke PRIVATE ${SKL_ABIX_INC_DIR})
+    target_link_libraries(abix_freestanding_smoke PRIVATE abix-runtime-rcu Threads::Threads)
+    target_compile_options(
+        abix_freestanding_smoke PRIVATE -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics)
+    if(NOT MSVC)
+        target_link_options(abix_freestanding_smoke PRIVATE -nostdlib++)
+    endif()
+    set_target_properties(abix_freestanding_smoke PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    if(BUILD_TESTING)
+        add_test(NAME abix-freestanding-smoke COMMAND abix_freestanding_smoke)
+    endif()
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_custom_target(
+            abix_freestanding_size
+            COMMAND ${Python3_EXECUTABLE} ${SKL_ABIX_PROJ_DIR}/tools/freestanding_size.py --build-dir
+                    ${CMAKE_BINARY_DIR}
+            DEPENDS abix-runtime-rcu abix-runtime-pool abix_freestanding_smoke
+            USES_TERMINAL)
+    endif()
+endif()
+
 add_library(libabix-runtime INTERFACE)
 target_compile_features(libabix-runtime INTERFACE cxx_std_17)
 target_include_directories(
     libabix-runtime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool)
+if(ABIX_RUNTIME_PROFILE STREQUAL "c")
+    target_link_libraries(libabix-runtime INTERFACE Threads::Threads)
+endif()
 set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
 add_library(ABIX::runtime ALIAS libabix-runtime)
 
@@ -519,7 +580,9 @@ if(ABIX_BUILD_CROSS_COMPILER_FIXTURE)
                                          C_STANDARD_REQUIRED ON)
 endif()
 
-if(BUILD_TESTING AND ABIX_Catch2_FOUND)
+# The Catch2 suite uses std::chrono and the default synchronization profile; the
+# C profile has its own linked smoke target instead.
+if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c")
     add_subdirectory(test)
 endif()
 

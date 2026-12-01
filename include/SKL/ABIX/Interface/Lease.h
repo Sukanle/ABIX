@@ -18,15 +18,12 @@
 
 #include <stdint.h>
 
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <mutex>
 #include <new>
-#include <thread>
 
 #include "SKL/ABIX/Interface/Module.h"
+#include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Mem.h"
+#include "SKL/ABIX/Util/Sync.h"
 
 namespace skl::abix::poly {
 
@@ -75,16 +72,16 @@ inline constexpr uint32_t pin_unpinning = 4;
 // only a pointer, so std::mutex / std::condition_variable do not become part of
 // the caller-visible struct and cannot be laid out differently by two CRTs.
 struct ModuleWaitState {
-    std::mutex mutex;
-    std::condition_variable idle;
-    std::atomic<uint32_t> state{static_cast<uint32_t>(ModuleState::loading)};
-    std::atomic<uint32_t> leases{0};
+    util::Mutex mutex;
+    util::ConditionVariable idle;
+    uint32_t state = static_cast<uint32_t>(ModuleState::loading);
+    uint32_t leases = 0;
     // Pin lifecycle (see the `pin_*` constants above). The loader hook itself
     // (dlopen/dlclose or LoadLibrary/FreeLibrary) runs outside the mutex so a
     // module initializer/destructor can call back into the runtime without
     // deadlocking. A callback that tries to acquire a lease during pinning or
     // unpinning fails closed instead of waiting on itself.
-    std::atomic<uint32_t> pin_status{pin_idle};
+    uint32_t pin_status = pin_idle;
 };
 
 // A module is idle only when no lease is held and no loader hook is running.
@@ -97,9 +94,9 @@ inline bool wait_state_is_idle(const ModuleWaitState &wait) noexcept {
     // `leases`. Reading the pin state first is what makes the pair safe: the
     // writer publishes the lease count before the pinned/idle state, so seeing
     // the final pin state also sees the matching lease count.
-    const uint32_t pin = wait.pin_status.load(std::memory_order_acquire);
+    const uint32_t pin = util::load_acquire(&wait.pin_status);
     if (pin == pin_pinning || pin == pin_unpinning) return false;
-    return wait.leases.load(std::memory_order_acquire) == 0;
+    return util::load_acquire(&wait.leases) == 0;
 }
 
 }   // namespace detail
@@ -142,13 +139,12 @@ private:
 // layer carries the id but does not depend on the runtime library.
 inline ModuleState module_state(const ModuleControl &control) noexcept {
     const auto *wait = control.wait_state();
-    return wait == nullptr ? ModuleState::unloaded
-                           : static_cast<ModuleState>(wait->state.load(std::memory_order_acquire));
+    return wait == nullptr ? ModuleState::unloaded : static_cast<ModuleState>(util::load_acquire(&wait->state));
 }
 
 inline uint32_t module_lease_count(const ModuleControl &control) noexcept {
     const auto *wait = control.wait_state();
-    return wait == nullptr ? 0U : wait->leases.load(std::memory_order_acquire);
+    return wait == nullptr ? 0U : util::load_acquire(&wait->leases);
 }
 
 // True when the module holds no lease and no pin/unpin hook is running. Any
@@ -165,8 +161,7 @@ inline bool activate_module(ModuleControl &control) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
     uint32_t expected = static_cast<uint32_t>(ModuleState::loading);
-    return wait->state.compare_exchange_strong(
-        expected, static_cast<uint32_t>(ModuleState::active), std::memory_order_acq_rel);
+    return util::compare_exchange_acq_rel(&wait->state, expected, static_cast<uint32_t>(ModuleState::active));
 }
 
 // Acquire a lease only while the module is active. The 0->1 transition takes
@@ -178,32 +173,32 @@ inline bool activate_module(ModuleControl &control) noexcept {
 inline bool try_acquire_lease(ModuleControl &control) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
-    if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) return false;
+    if (util::load_acquire(&wait->state) != static_cast<uint32_t>(ModuleState::active)) return false;
 
-    std::unique_lock<std::mutex> lock(wait->mutex);
-    if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) return false;
-    if (wait->pin_status.load(std::memory_order_relaxed) == detail::pin_failed) return false;
+    util::UniqueLock lock(wait->mutex);
+    if (util::load_acquire(&wait->state) != static_cast<uint32_t>(ModuleState::active)) return false;
+    if (util::load_relaxed(&wait->pin_status) == detail::pin_failed) return false;
     // A pin/unpin hook is running. Waiting here would deadlock when the hook is
     // a module initializer/destructor on this thread, so re-entrant or racing
     // acquires fail closed; the caller can retry after the transition settles.
-    const uint32_t pin = wait->pin_status.load(std::memory_order_relaxed);
+    const uint32_t pin = util::load_relaxed(&wait->pin_status);
     if (pin == detail::pin_pinning || pin == detail::pin_unpinning) return false;
 
-    const uint32_t current = wait->leases.load(std::memory_order_relaxed);
+    const uint32_t current = util::load_relaxed(&wait->leases);
     if (current != 0 || control.pin == nullptr) {
         // Release publication: the lock-free idle reader takes an acquire load.
-        wait->leases.fetch_add(1, std::memory_order_release);
+        util::inc_acq_rel(&wait->leases);
         return true;
     }
 
     // 0 -> 1: reserve the transition, run the loader hook outside the lock, then
     // commit the lease only when the OS reference was taken.
-    wait->pin_status.store(detail::pin_pinning, std::memory_order_release);
+    util::store_release(&wait->pin_status, detail::pin_pinning);
     lock.unlock();
     const bool pinned = control.pin(control);
     lock.lock();
     if (!pinned) {
-        wait->pin_status.store(detail::pin_failed, std::memory_order_release);
+        util::store_release(&wait->pin_status, detail::pin_failed);
         // The idle predicate is now true; wake a caller waiting to unload.
         wait->idle.notify_all();
         return false;
@@ -211,20 +206,20 @@ inline bool try_acquire_lease(ModuleControl &control) noexcept {
     // `begin_unload` may have moved the module to draining while the loader
     // hook ran. Do not admit a lease into a draining module; release the OS
     // reference we just took and report failure.
-    if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) {
-        wait->pin_status.store(detail::pin_unpinning, std::memory_order_release);
+    if (util::load_acquire(&wait->state) != static_cast<uint32_t>(ModuleState::active)) {
+        util::store_release(&wait->pin_status, detail::pin_unpinning);
         lock.unlock();
         if (control.unpin != nullptr) control.unpin(control);
         lock.lock();
-        wait->pin_status.store(detail::pin_idle, std::memory_order_release);
+        util::store_release(&wait->pin_status, detail::pin_idle);
         wait->idle.notify_all();
         return false;
     }
     // Publish the lease before the pinned status: a lock-free idle reader must
     // never observe (leases == 0, pin_status == pinned) in between. The final
     // release store publishes both values to the reader's acquire load.
-    wait->leases.store(1, std::memory_order_release);
-    wait->pin_status.store(detail::pin_pinned, std::memory_order_release);
+    util::store_release(&wait->leases, 1U);
+    util::store_release(&wait->pin_status, detail::pin_pinned);
     return true;
 }
 
@@ -235,21 +230,21 @@ inline bool try_acquire_lease(ModuleControl &control) noexcept {
 inline bool release_lease(ModuleControl &control) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
-    std::unique_lock<std::mutex> lock(wait->mutex);
-    const uint32_t current = wait->leases.load(std::memory_order_relaxed);
+    util::UniqueLock lock(wait->mutex);
+    const uint32_t current = util::load_relaxed(&wait->leases);
     if (current == 0) return false;
     const uint32_t after = current - 1;
     if (after != 0) {
         // Release publication for the lock-free lease-count reader.
-        wait->leases.store(after, std::memory_order_release);
+        util::store_release(&wait->leases, after);
         return true;
     }
 
-    if (wait->pin_status.load(std::memory_order_relaxed) != detail::pin_pinned || control.unpin == nullptr) {
+    if (util::load_relaxed(&wait->pin_status) != detail::pin_pinned || control.unpin == nullptr) {
         // Publish the zero count and the final pin state together: the idle
         // reader's acquire load of `pin_status` must also see `leases == 0`.
-        wait->leases.store(0, std::memory_order_release);
-        wait->pin_status.store(detail::pin_idle, std::memory_order_release);
+        util::store_release(&wait->leases, 0U);
+        util::store_release(&wait->pin_status, detail::pin_idle);
         lock.unlock();
         wait->idle.notify_all();
         return true;
@@ -259,14 +254,14 @@ inline bool release_lease(ModuleControl &control) noexcept {
     // so a lock-free idle reader never observes (leases == 0, pinned) while the
     // unpin hook is still pending. A new acquire during unpinning fails closed
     // instead of racing the hook.
-    wait->pin_status.store(detail::pin_unpinning, std::memory_order_release);
-    wait->leases.store(0, std::memory_order_release);
+    util::store_release(&wait->pin_status, detail::pin_unpinning);
+    util::store_release(&wait->leases, 0U);
     lock.unlock();
     control.unpin(control);
     lock.lock();
     // Final release publication: observing idle also observes the zero count
     // and the completed unpin hook.
-    wait->pin_status.store(detail::pin_idle, std::memory_order_release);
+    util::store_release(&wait->pin_status, detail::pin_idle);
     lock.unlock();
     wait->idle.notify_all();
     return true;
@@ -277,15 +272,14 @@ inline bool release_lease(ModuleControl &control) noexcept {
 inline bool begin_unload(ModuleControl &control) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
-    std::lock_guard<std::mutex> lock(wait->mutex);
-    uint32_t state = wait->state.load(std::memory_order_acquire);
+    util::LockGuard lock(wait->mutex);
+    uint32_t state = util::load_acquire(&wait->state);
     for (;;) {
         if (state == static_cast<uint32_t>(ModuleState::draining)
             || state == static_cast<uint32_t>(ModuleState::unloaded))
             return true;
         if (state != static_cast<uint32_t>(ModuleState::active)) return false;
-        if (wait->state.compare_exchange_weak(
-                state, static_cast<uint32_t>(ModuleState::draining), std::memory_order_acq_rel))
+        if (util::compare_exchange_acq_rel(&wait->state, state, static_cast<uint32_t>(ModuleState::draining)))
             return true;
     }
 }
@@ -294,18 +288,23 @@ inline bool begin_unload(ModuleControl &control) noexcept {
 // control's condition variable so an idle caller does not burn CPU. Bounded so
 // a leaked lease cannot hang a caller forever; the caller decides what to do
 // with a false result.
-inline bool wait_for_idle(ModuleControl &control, std::chrono::milliseconds timeout) noexcept {
+inline bool wait_for_idle_ms(ModuleControl &control, uint32_t timeout_ms) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
-    std::unique_lock<std::mutex> lock(wait->mutex);
-    return wait->idle.wait_for(lock, timeout, [wait] { return detail::wait_state_is_idle(*wait); });
+    util::UniqueLock lock(wait->mutex);
+    return wait->idle.wait_for(lock, timeout_ms, [wait] { return detail::wait_state_is_idle(*wait); });
 }
 
-// Default wait budget. A caller that needs a different bound passes a duration;
-// a busy unload reports `busy` and can be retried by the loader.
-inline bool wait_for_idle(ModuleControl &control) noexcept {
-    return wait_for_idle(control, std::chrono::milliseconds(100));
+#if !defined(SKL_ABIX_PROFILE_C)
+inline bool wait_for_idle(ModuleControl &control, std::chrono::milliseconds timeout) noexcept {
+    return wait_for_idle_ms(control, static_cast<uint32_t>(timeout.count()));
 }
+#endif
+
+// Default wait budget. A caller that needs a different bound passes a duration
+// (default profile) or wait_for_idle_ms() (C profile); a busy unload reports
+// `busy` and can be retried by the loader.
+inline bool wait_for_idle(ModuleControl &control) noexcept { return wait_for_idle_ms(control, 100); }
 
 // Bounded fallback for hosts without the C++ condition variable: a yield loop
 // with an explicit spin limit. Do not use it as the primary wait path.
@@ -314,7 +313,7 @@ inline bool wait_for_idle(ModuleControl &control, uint32_t max_spins) noexcept {
     if (wait == nullptr) return false;
     for (uint32_t spin = 0; spin < max_spins; ++spin) {
         if (detail::wait_state_is_idle(*wait)) return true;
-        std::this_thread::yield();
+        util::yield();
     }
     return detail::wait_state_is_idle(*wait);
 }
@@ -322,8 +321,8 @@ inline bool wait_for_idle(ModuleControl &control, uint32_t max_spins) noexcept {
 inline void mark_unloaded(ModuleControl &control) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return;
-    std::lock_guard<std::mutex> lock(wait->mutex);
-    wait->state.store(static_cast<uint32_t>(ModuleState::unloaded), std::memory_order_release);
+    util::LockGuard lock(wait->mutex);
+    util::store_release(&wait->state, static_cast<uint32_t>(ModuleState::unloaded));
 }
 
 // RAII lease. Movable, non-copyable; releasing an unheld lease is a no-op.

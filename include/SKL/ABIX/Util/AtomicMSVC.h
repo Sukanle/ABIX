@@ -164,6 +164,13 @@ inline bool compare_exchange(T *p, T &expected, T desired) noexcept {
     return false;
 }
 
+// The MSVC interlocked primitives are full barriers; the acq_rel spelling maps
+// to the same operation as compare_exchange above.
+template<typename T>
+inline bool compare_exchange_acq_rel(T *p, T &expected, T desired) noexcept {
+    return compare_exchange(p, expected, desired);
+}
+
 // On the MSVC targets the `_Interlocked*` widths map to native instructions, so
 // integer (<= 8 bytes) and pointer operations are always lock-free.
 template<typename T>
