@@ -20,6 +20,13 @@ TEST_CASE("RCU layout mismatch is reported instead of indexed", "[rcu][layout]")
     CHECK_FALSE(domain.enter());
     domain.exit();
 
+#ifndef ABIX_PORTABLE_DOMAIN
     LockGuard guard(domain);
     CHECK_FALSE(guard.valid());
+#else
+    // With ABIX_PORTABLE_DOMAIN the enter runs in the library, which owns the
+    // matching layout. The consumer's macro mismatch is intentionally not
+    // observed by that path; it only applies to the inline Domain.
+    (void)sizeof(LockGuard);
+#endif
 }

@@ -43,18 +43,26 @@
 
 // Pack a semantic version into one unsigned integer. `major` and `minor` are
 // reduced to two decimal digits, `patch` to five.
+// clang-format off
+// The literals are spelled without C++14 digit separators so this header also
+// compiles as C11 (the C ABI headers include it). clang-format would otherwise
+// insert them.
 #define SKL_ABIX_VERSION_NUMBER(major, minor, patch) \
-    ((((major) % 100U) * 10'000'000U) + (((minor) % 100U) * 100'000U) + ((patch) % 100'000U))
+    ((((major) % 100U) * 10000000U) + (((minor) % 100U) * 100000U) + ((patch) % 100000U))
+// clang-format on
 
 // Unpack a value produced by SKL_ABIX_VERSION_NUMBER into three unsigned int
 // variables. The caller supplies the trailing semicolon:
 //
 //   SKL_ABIX_VERSION_EXTRACT(version, major, minor, patch);
 //
+// clang-format off
+// Plain literals keep this header valid C11; see the note in Version.h.
 #define SKL_ABIX_VERSION_EXTRACT(version, major, minor, patch) \
-    major = ((version) / 10'000'000U);                         \
-    minor = (((version) / 100'000U) % 100U);                   \
-    patch = ((version) % 100'000U)
+    major = ((version) / 10000000U);                           \
+    minor = (((version) / 100000U) % 100U);                    \
+    patch = ((version) % 100000U)
+// clang-format on
 
 #define SKL_ABIX_STRINGIFY_DETAIL(value) #value
 #define SKL_ABIX_STRINGIFY(value) SKL_ABIX_STRINGIFY_DETAIL(value)

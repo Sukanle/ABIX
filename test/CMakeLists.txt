@@ -113,6 +113,20 @@ add_executable(rcu_layout_mismatch_test rcu/rcu_layout_mismatch_test.cpp)
 abi_configure_test_target(rcu_layout_mismatch_test)
 target_compile_definitions(rcu_layout_mismatch_test PRIVATE SKL_ABIX_RCU_MAX_READERS=1024)
 
+# The manifest's C spelling must stay valid C. This is a separate C target
+# because test_all is C++ and would not catch a C++-only construct in
+# Interface/ModuleABI.h.
+add_executable(module_abi_c_test interface/module_abi_c_test.c)
+target_include_directories(module_abi_c_test PRIVATE ${SKL_ABIX_INC_DIR})
+set_target_properties(
+    module_abi_c_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin C_STANDARD 11 C_STANDARD_REQUIRED ON)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    # The umbrella is the C ABI contract; reject any C++-only construct that
+    # slips into an included header.
+    target_compile_options(module_abi_c_test PRIVATE -pedantic-errors)
+endif()
+add_test(NAME abix-module-abi-c COMMAND module_abi_c_test)
+
 add_executable(logging_single_thread_test logging/logging_single_thread_test.cpp)
 abi_configure_test_target(logging_single_thread_test)
 
@@ -183,6 +197,25 @@ if(Python3_Interpreter_FOUND)
         NAME abix-rcu-tso-check COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/rcu/rcu_tso_check.py --header
                                         ${SKL_ABIX_INC_DIR}/SKL/ABIX/RCU/Domain.h)
     set_tests_properties(abix-rcu-tso-check PROPERTIES TIMEOUT 30)
+
+    # Freeze the C ABI export list. The `ABIX::c` surface is small; a new
+    # dynamic symbol is an ABI decision, not an implementation detail.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_program(ABIX_NM_EXECUTABLE NAMES nm llvm-nm)
+        if(ABIX_NM_EXECUTABLE)
+            add_test(
+                NAME abix-c-api-symbols
+                COMMAND
+                    ${Python3_EXECUTABLE}
+                    ${TEST_PROJ_DIR}/c_api/check_symbols.py
+                    --nm
+                    ${ABIX_NM_EXECUTABLE}
+                    --rcu
+                    $<TARGET_FILE:abix-runtime-rcu>
+                    --pool
+                    $<TARGET_FILE:abix-runtime-pool>)
+        endif()
+    endif()
 else()
     message(STATUS "Python 3 not found; skipping the ABIX-STD conformance fixture")
 endif()

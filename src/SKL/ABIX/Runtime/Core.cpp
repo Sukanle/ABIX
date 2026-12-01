@@ -205,6 +205,27 @@ struct ThreadSlot {
     }
 };
 
+// Portable domain operations. `Domain` itself stays a C++ type: these two
+// entries are the only hot-path operations a consumer needs to run without
+// including the class layout. The table is process-wide and has static
+// lifetime, so a consumer can cache the pointer without owning it.
+uint8_t domain_api_enter(abix_domain *domain) {
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    return rcu_domain != nullptr && rcu_domain->enter() ? 1U : 0U;
+}
+
+void domain_api_exit(abix_domain *domain) {
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    if (rcu_domain != nullptr) rcu_domain->exit();
+}
+
+const abix_domain_api g_domain_api{
+    ABIX_DOMAIN_API_VERSION,
+    static_cast<uint32_t>(sizeof(abix_domain_api)),
+    domain_api_enter,
+    domain_api_exit,
+};
+
 }   // namespace
 
 extern "C" {
@@ -217,6 +238,12 @@ ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime) {
     if (runtime == nullptr) return nullptr;
     return &domain_storage();
 }
+
+ABIX_RUNTIME_API abix_domain *abix_runtime_domain_handle(abix_runtime *runtime) {
+    return reinterpret_cast<abix_domain *>(abix_runtime_domain(runtime));
+}
+
+ABIX_RUNTIME_API const abix_domain_api *abix_runtime_domain_api(void) { return &g_domain_api; }
 
 ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime) {
     if (runtime == nullptr) return 0;

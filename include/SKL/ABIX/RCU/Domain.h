@@ -768,24 +768,72 @@ inline GuardLedger &guard_ledger() noexcept {
 // virtual functions and no path through the C ABI. Debug ownership state lives in
 // a thread-local ledger outside the object, so its layout is the same in every
 // build configuration.
+#ifdef ABIX_PORTABLE_DOMAIN
+namespace detail {
+
+// Cached once per image: the process-wide operation table and the opaque domain
+// handle it expects. The first call still resolves the table through the
+// runtime C ABI; later guards pay one indirect call per enter/exit.
+struct DomainApiCache {
+    const abix_domain_api *api = nullptr;
+    abix_domain *handle = nullptr;
+
+    [[nodiscard]] bool valid() const noexcept { return api != nullptr && handle != nullptr; }
+};
+
+inline const DomainApiCache &domain_api() noexcept {
+    static const DomainApiCache cached = [] {
+        const abix_domain_api *api = ::abix_runtime_domain_api();
+        abix_domain *handle = ::abix_runtime_domain_handle(::abix_runtime_process());
+        if (api == nullptr
+            || handle == nullptr
+            || api->abi_version != ABIX_DOMAIN_API_VERSION
+            || api->struct_size < sizeof(abix_domain_api)
+            || api->enter == nullptr
+            || api->exit == nullptr)
+            return DomainApiCache{};
+        return DomainApiCache{api, handle};
+    }();
+    return cached;
+}
+
+}   // namespace detail
+#endif
+
 class LockGuard {
 public:
+#ifdef ABIX_PORTABLE_DOMAIN
+    explicit LockGuard(Domain &d) noexcept
+        : _Domain(nullptr)
+        , _api(&detail::domain_api()) {
+        if (!_api->valid() || _api->api->enter(_api->handle) == 0) return;
+        _Domain = &d;
+#  ifndef NDEBUG
+        detail::guard_ledger().push(this);
+#  endif
+    }
+#else
     explicit LockGuard(Domain &d) noexcept
         : _Domain(&d) {
         if (!_Domain->enter()) {
             _Domain = nullptr;   // no slot or layout mismatch: not protected
             return;
         }
-#ifndef NDEBUG
+#  ifndef NDEBUG
         detail::guard_ledger().push(this);
-#endif
+#  endif
     }
+#endif
 
     ~LockGuard() noexcept {
 #ifndef NDEBUG
         if (_Domain != nullptr) detail::guard_ledger().pop(this);
 #endif
+#ifdef ABIX_PORTABLE_DOMAIN
+        if (_Domain != nullptr) _api->api->exit(_api->handle);
+#else
         if (_Domain != nullptr) _Domain->exit();
+#endif
         _Domain = nullptr;   // a later valid() must fail in every build
     }
 
@@ -820,6 +868,9 @@ public:
 
 private:
     Domain *_Domain;
+#ifdef ABIX_PORTABLE_DOMAIN
+    const detail::DomainApiCache *_api = nullptr;
+#endif
 };
 
 inline void Domain::synchronize_impl(bool eager) noexcept {

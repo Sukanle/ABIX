@@ -19,9 +19,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <stddef.h>
 #include <type_traits>
 
 #include "SKL/ABIX/Error/Diagnostics.h"
+#include "SKL/ABIX/Interface/ModuleABI.h"
 #include "SKL/ABIX/Model/ABI.h"
 #include "SKL/MICS/Util/Array.h"
 
@@ -66,6 +68,22 @@ struct InterfaceMethod {
     uint32_t slot;
     uint32_t flags;
 };
+
+// The C spelling in Interface/ModuleABI.h is the header a C consumer reads.
+// These assertions are the bridge: a field change on either side fails the C++
+// build instead of letting the two layouts drift.
+static_assert(sizeof(InterfaceMethod) == sizeof(::abix_interface_method), "InterfaceMethod wire layout changed");
+static_assert(offsetof(InterfaceMethod, signature) == offsetof(::abix_interface_method, signature),
+    "InterfaceMethod::signature offset changed");
+static_assert(offsetof(InterfaceMethod, entry) == offsetof(::abix_interface_method, entry),
+    "InterfaceMethod::entry offset changed");
+static_assert(
+    offsetof(InterfaceMethod, slot) == offsetof(::abix_interface_method, slot), "InterfaceMethod::slot offset changed");
+static_assert(offsetof(InterfaceMethod, flags) == offsetof(::abix_interface_method, flags),
+    "InterfaceMethod::flags offset changed");
+static_assert(sizeof(InterfaceId) == sizeof(::abix_hash128), "InterfaceId must stay 16 bytes");
+static_assert(offsetof(InterfaceId, lo) == offsetof(::abix_hash128, lo), "InterfaceId::lo offset changed");
+static_assert(offsetof(InterfaceId, hi) == offsetof(::abix_hash128, hi), "InterfaceId::hi offset changed");
 
 // A concrete type's implementation of one interface. The method table is
 // supplied by the provider (generated from the native adapters); the concrete

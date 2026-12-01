@@ -24,9 +24,13 @@ using skl::abix::rcu::Deadline;
 using skl::abix::rcu::Domain;
 using skl::abix::rcu::LockGuard;
 
-// The guard is a C++ scope object, not an ABI type. Keeping it one pointer means
-// Debug's ownership ledger cannot change any cross-configuration layout.
+// The guard is a C++ scope object, not an ABI type. The default build keeps it
+// one pointer; the opt-in domain API adds the cached operation table.
+#ifdef ABIX_PORTABLE_DOMAIN
+static_assert(sizeof(LockGuard) == sizeof(void *) * 2, "LockGuard must keep the portable layout");
+#else
 static_assert(sizeof(LockGuard) == sizeof(void *), "LockGuard must stay a single pointer");
+#endif
 
 Function<int(int, int)> load_add(Object &lib) {
     Function<int(int, int)> add(lib, "add");

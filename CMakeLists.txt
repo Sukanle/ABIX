@@ -20,6 +20,19 @@ math(
     "(${ABIX_VERSION_MAJOR} % 100) * 10000000 + (${ABIX_VERSION_MINOR} % 100) * 100000 + (${ABIX_VERSION_PATCH} % 100000)"
 )
 
+# The runtime shared libraries carry the runtime ABI major in their soname, so
+# a consumer linked against ABI 2 is not silently handed ABI 3. Keep this value
+# in lockstep with RuntimeABI.h; the header also freezes it with a static_assert.
+file(
+    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/SKL/ABIX/Runtime/RuntimeABI.h" _abix_runtime_abi_lines
+    REGEX "^#define ABIX_RUNTIME_ABI_VERSION UINT32_C\\([0-9]+\\)"
+)
+string(REGEX MATCH "UINT32_C\\(([0-9]+)\\)" _abix_runtime_abi_match "${_abix_runtime_abi_lines}")
+set(ABIX_RUNTIME_ABI_SOVERSION "${CMAKE_MATCH_1}")
+if(NOT ABIX_RUNTIME_ABI_SOVERSION)
+    message(FATAL_ERROR "ABIX_RUNTIME_ABI_VERSION is missing from Runtime/RuntimeABI.h")
+endif()
+
 project(AbiCrossDllTests VERSION ${ABIX_VERSION_MAJOR}.${ABIX_VERSION_MINOR}.${ABIX_VERSION_PATCH} LANGUAGES C CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -101,6 +114,10 @@ option(
     ${_abix_default_dll_variants})
 option(ABIX_BUILD_RUNTIME_ONLY
        "Build and install only the header-only ABIX runtime; skip AMC, tests, benchmarks and DLLs" OFF)
+option(ABIX_BUILD_CROSS_COMPILER_FIXTURE
+       "Build the cross-compiler C ABI acceptance fixture (provider, host and C consumer)" OFF)
+option(ABIX_PORTABLE_DOMAIN
+       "Route rcu::LockGuard through the abix_domain_api C table instead of the inline Domain enter/exit" OFF)
 option(ABIX_INSTALL "Generate ABIX install rules" ${ABIX_IS_TOP_LEVEL})
 option(ABIX_RUNTIME_NO_EXCEPTIONS "Build ABIX runtime targets without C++ exceptions" ON)
 option(ABIX_RUNTIME_NO_RTTI "Build ABIX runtime targets without RTTI" ON)
@@ -114,6 +131,11 @@ if(ABIX_BUILD_RUNTIME_ONLY)
     set(BUILD_TESTING OFF)
     set(BUILD_BENCHMARKS OFF)
     set(SKL_ABIX_BUILD_DLL_VARIANTS OFF)
+endif()
+
+if(ABIX_PORTABLE_DOMAIN)
+    add_compile_definitions(ABIX_PORTABLE_DOMAIN=1)
+    message(STATUS "rcu::LockGuard uses the abix_domain_api C table")
 endif()
 
 unset(_abix_default_tests)
@@ -297,7 +319,11 @@ function(abix_add_runtime_library name source export_name)
             CXX_VISIBILITY_PRESET
             hidden
             VISIBILITY_INLINES_HIDDEN
-            ON)
+            ON
+            VERSION
+            ${PROJECT_VERSION}
+            SOVERSION
+            ${ABIX_RUNTIME_ABI_SOVERSION})
     abix_apply_runtime_contract(${name})
 endfunction()
 
@@ -324,6 +350,17 @@ add_library(abix INTERFACE)
 target_link_libraries(abix INTERFACE libabix-runtime)
 set_target_properties(abix PROPERTIES EXPORT_NAME ABIX)
 add_library(ABIX::ABIX ALIAS abix)
+
+# C ABI consumer target. It carries the C standard, the public include root and
+# the runtime libraries; the C surface itself is `SKL/ABIX/CAPI.h`. C++ users
+# keep linking `ABIX::runtime` / `ABIX::ABIX`.
+add_library(abix-c INTERFACE)
+target_compile_features(abix-c INTERFACE c_std_11)
+target_include_directories(
+    abix-c INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(abix-c INTERFACE abix-runtime-rcu abix-runtime-pool)
+set_target_properties(abix-c PROPERTIES EXPORT_NAME c)
+add_library(ABIX::c ALIAS abix-c)
 
 function(abi_add_dll name)
     add_library(${name} SHARED ${SKL_ABIX_PROJ_DIR}/dlls/${name}.cpp)
@@ -432,6 +469,56 @@ endif()
 
 include_directories(${SKL_ABIX_PROJ_DIR})
 
+# ---------------------------------------------------------------------------
+# Cross-compiler C ABI acceptance fixture.
+#
+# The runner in test/cross_compiler/run_matrix.py configures this tree once per
+# toolchain and then mixes host, runtime and provider from different builds.
+# Keep these targets out of the normal test build: they are an acceptance gate,
+# not part of the behaviour suite.
+# ---------------------------------------------------------------------------
+if(ABIX_BUILD_CROSS_COMPILER_FIXTURE)
+    set(_abix_cross_dir ${SKL_ABIX_PROJ_DIR}/test/cross_compiler)
+
+    add_library(abix_cross_provider SHARED ${_abix_cross_dir}/provider.cpp)
+    target_include_directories(abix_cross_provider PRIVATE ${SKL_ABIX_INC_DIR} ${_abix_cross_dir})
+    target_link_libraries(abix_cross_provider PRIVATE MICS::MICS libabix-runtime)
+    set_target_properties(
+        abix_cross_provider
+        PROPERTIES
+            PREFIX
+            ""
+            OUTPUT_NAME
+            abix_cross_provider
+            RUNTIME_OUTPUT_DIRECTORY
+            ${CMAKE_BINARY_DIR}/bin
+            LIBRARY_OUTPUT_DIRECTORY
+            ${CMAKE_BINARY_DIR}/bin
+            ARCHIVE_OUTPUT_DIRECTORY
+            ${CMAKE_BINARY_DIR}/bin
+            CXX_VISIBILITY_PRESET
+            hidden
+            VISIBILITY_INLINES_HIDDEN
+            ON)
+    abix_apply_runtime_contract(abix_cross_provider)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(abix_cross_provider PRIVATE -Wl,--no-undefined)
+    endif()
+
+    add_executable(abix_cross_host ${_abix_cross_dir}/host.cpp)
+    target_include_directories(abix_cross_host PRIVATE ${SKL_ABIX_INC_DIR} ${_abix_cross_dir})
+    target_link_libraries(abix_cross_host PRIVATE MICS::MICS libabix-runtime ${CMAKE_DL_LIBS})
+    set_target_properties(abix_cross_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    abix_apply_runtime_contract(abix_cross_host)
+
+    add_executable(abix_cross_c_consumer ${_abix_cross_dir}/c_consumer.c)
+    target_include_directories(abix_cross_c_consumer PRIVATE ${SKL_ABIX_INC_DIR})
+    target_link_libraries(abix_cross_c_consumer PRIVATE abix-runtime-rcu ${CMAKE_DL_LIBS})
+    set_target_properties(
+        abix_cross_c_consumer PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin C_STANDARD 11
+                                         C_STANDARD_REQUIRED ON)
+endif()
+
 if(BUILD_TESTING AND ABIX_Catch2_FOUND)
     add_subdirectory(test)
 endif()
@@ -484,7 +571,7 @@ if(ABIX_INSTALL)
     set(ABIX_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/ABIX")
 
     install(
-        TARGETS abix-runtime-rcu abix-runtime-pool libabix-runtime abix
+        TARGETS abix-runtime-rcu abix-runtime-pool libabix-runtime abix abix-c
         EXPORT ABIXTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -520,11 +607,27 @@ if(ABIX_INSTALL)
 endif()
 
 find_program(ABIX_PYTHON_EXECUTABLE NAMES python3 python)
+if(ABIX_PYTHON_EXECUTABLE)
+    # Acceptance gate for the C ABI boundary. This target owns its own nested
+    # build trees (one per toolchain) and may be run from any configuration.
+    add_custom_target(
+        abix-cross-compiler-matrix
+        COMMAND ${ABIX_PYTHON_EXECUTABLE} ${SKL_ABIX_PROJ_DIR}/test/cross_compiler/run_matrix.py --root
+                ${SKL_ABIX_PROJ_DIR}
+        USES_TERMINAL
+        COMMENT "Running the cross-compiler C ABI matrix")
+endif()
 if(BUILD_TESTING AND ABIX_PYTHON_EXECUTABLE)
     add_test(
         NAME abix-cmake-runtime-package-test
-        COMMAND ${ABIX_PYTHON_EXECUTABLE} ${SKL_ABIX_PROJ_DIR}/test/cmake_runtime_package_test.py ${SKL_ABIX_PROJ_DIR}
-                --cxx ${CMAKE_CXX_COMPILER})
+        COMMAND
+            ${ABIX_PYTHON_EXECUTABLE}
+            ${SKL_ABIX_PROJ_DIR}/test/cmake_runtime_package_test.py
+            ${SKL_ABIX_PROJ_DIR}
+            --cxx
+            ${CMAKE_CXX_COMPILER}
+            --cc
+            ${CMAKE_C_COMPILER})
     set_tests_properties(abix-cmake-runtime-package-test PROPERTIES TIMEOUT 120)
     if(SKL_ABIX_KEEP_TEST_ARTIFACTS)
         set_tests_properties(abix-cmake-runtime-package-test PROPERTIES ENVIRONMENT "KEEP_ARTIFACTS=1")

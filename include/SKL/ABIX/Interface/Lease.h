@@ -93,6 +93,10 @@ struct ModuleWaitState {
 // can unload the module while `pin` is still executing. Both the lease count
 // and the pin status are atomic, so this is safe without the control mutex.
 inline bool wait_state_is_idle(const ModuleWaitState &wait) noexcept {
+    // Acquire loads pair with the release stores that publish `pin_status` and
+    // `leases`. Reading the pin state first is what makes the pair safe: the
+    // writer publishes the lease count before the pinned/idle state, so seeing
+    // the final pin state also sees the matching lease count.
     const uint32_t pin = wait.pin_status.load(std::memory_order_acquire);
     if (pin == pin_pinning || pin == pin_unpinning) return false;
     return wait.leases.load(std::memory_order_acquire) == 0;
@@ -187,18 +191,19 @@ inline bool try_acquire_lease(ModuleControl &control) noexcept {
 
     const uint32_t current = wait->leases.load(std::memory_order_relaxed);
     if (current != 0 || control.pin == nullptr) {
-        wait->leases.fetch_add(1, std::memory_order_relaxed);
+        // Release publication: the lock-free idle reader takes an acquire load.
+        wait->leases.fetch_add(1, std::memory_order_release);
         return true;
     }
 
     // 0 -> 1: reserve the transition, run the loader hook outside the lock, then
     // commit the lease only when the OS reference was taken.
-    wait->pin_status.store(detail::pin_pinning, std::memory_order_relaxed);
+    wait->pin_status.store(detail::pin_pinning, std::memory_order_release);
     lock.unlock();
     const bool pinned = control.pin(control);
     lock.lock();
     if (!pinned) {
-        wait->pin_status.store(detail::pin_failed, std::memory_order_relaxed);
+        wait->pin_status.store(detail::pin_failed, std::memory_order_release);
         // The idle predicate is now true; wake a caller waiting to unload.
         wait->idle.notify_all();
         return false;
@@ -207,18 +212,19 @@ inline bool try_acquire_lease(ModuleControl &control) noexcept {
     // hook ran. Do not admit a lease into a draining module; release the OS
     // reference we just took and report failure.
     if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) {
-        wait->pin_status.store(detail::pin_unpinning, std::memory_order_relaxed);
+        wait->pin_status.store(detail::pin_unpinning, std::memory_order_release);
         lock.unlock();
         if (control.unpin != nullptr) control.unpin(control);
         lock.lock();
-        wait->pin_status.store(detail::pin_idle, std::memory_order_relaxed);
+        wait->pin_status.store(detail::pin_idle, std::memory_order_release);
         wait->idle.notify_all();
         return false;
     }
     // Publish the lease before the pinned status: a lock-free idle reader must
-    // never observe (leases == 0, pin_status == pinned) in between.
-    wait->leases.store(1, std::memory_order_relaxed);
-    wait->pin_status.store(detail::pin_pinned, std::memory_order_relaxed);
+    // never observe (leases == 0, pin_status == pinned) in between. The final
+    // release store publishes both values to the reader's acquire load.
+    wait->leases.store(1, std::memory_order_release);
+    wait->pin_status.store(detail::pin_pinned, std::memory_order_release);
     return true;
 }
 
@@ -234,13 +240,16 @@ inline bool release_lease(ModuleControl &control) noexcept {
     if (current == 0) return false;
     const uint32_t after = current - 1;
     if (after != 0) {
-        wait->leases.store(after, std::memory_order_relaxed);
+        // Release publication for the lock-free lease-count reader.
+        wait->leases.store(after, std::memory_order_release);
         return true;
     }
 
     if (wait->pin_status.load(std::memory_order_relaxed) != detail::pin_pinned || control.unpin == nullptr) {
-        wait->leases.store(0, std::memory_order_relaxed);
-        wait->pin_status.store(detail::pin_idle, std::memory_order_relaxed);
+        // Publish the zero count and the final pin state together: the idle
+        // reader's acquire load of `pin_status` must also see `leases == 0`.
+        wait->leases.store(0, std::memory_order_release);
+        wait->pin_status.store(detail::pin_idle, std::memory_order_release);
         lock.unlock();
         wait->idle.notify_all();
         return true;
@@ -250,12 +259,14 @@ inline bool release_lease(ModuleControl &control) noexcept {
     // so a lock-free idle reader never observes (leases == 0, pinned) while the
     // unpin hook is still pending. A new acquire during unpinning fails closed
     // instead of racing the hook.
-    wait->pin_status.store(detail::pin_unpinning, std::memory_order_relaxed);
-    wait->leases.store(0, std::memory_order_relaxed);
+    wait->pin_status.store(detail::pin_unpinning, std::memory_order_release);
+    wait->leases.store(0, std::memory_order_release);
     lock.unlock();
     control.unpin(control);
     lock.lock();
-    wait->pin_status.store(detail::pin_idle, std::memory_order_relaxed);
+    // Final release publication: observing idle also observes the zero count
+    // and the completed unpin hook.
+    wait->pin_status.store(detail::pin_idle, std::memory_order_release);
     lock.unlock();
     wait->idle.notify_all();
     return true;

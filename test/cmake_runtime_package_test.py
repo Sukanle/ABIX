@@ -64,6 +64,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source_root", help="ABIX source root")
     parser.add_argument("--cxx", help="C++ compiler for the runtime consumer")
+    parser.add_argument("--cc", help="C compiler for the ABIX::c consumer")
     parser.add_argument("--keep-artifacts", action="store_true")
     args = parser.parse_args()
 
@@ -104,13 +105,15 @@ def main() -> int:
         with open(os.path.join(consumer, "CMakeLists.txt"), "w", encoding="utf-8") as handle:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
-                "project(abix_runtime_consumer LANGUAGES CXX)\n"
+                "project(abix_runtime_consumer LANGUAGES C CXX)\n"
                 "find_package(ABIX 0.4.0 CONFIG REQUIRED)\n"
                 'if(NOT EXISTS "${ABIX_OWNER_HANDLE_JSON}")\n'
                 '  message(FATAL_ERROR "missing ABIX owner handle metadata: ${ABIX_OWNER_HANDLE_JSON}")\n'
                 "endif()\n"
                 "add_executable(consumer main.cpp)\n"
                 "target_link_libraries(consumer PRIVATE ABIX::runtime)\n"
+                "add_executable(c_consumer c_consumer.c)\n"
+                "target_link_libraries(c_consumer PRIVATE ABIX::c)\n"
             )
         with open(os.path.join(consumer, "main.cpp"), "w", encoding="utf-8") as handle:
             handle.write(
@@ -128,6 +131,18 @@ def main() -> int:
                 "}\n"
             )
 
+        with open(os.path.join(consumer, "c_consumer.c"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/CAPI.h>\n"
+                "#include <stdio.h>\n"
+                "int main(void) {\n"
+                "    if (abix_runtime_abi_version() != ABIX_RUNTIME_ABI_VERSION) return 1;\n"
+                "    if (abix_runtime_process() == NULL) return 2;\n"
+                '    printf("c api package ok\\n");\n'
+                "    return 0;\n"
+                "}\n"
+            )
+
         configure = [
             cmake,
             "-S",
@@ -141,13 +156,19 @@ def main() -> int:
         ]
         if args.cxx:
             configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
+        if args.cc:
+            configure.append(f"-DCMAKE_C_COMPILER={args.cc}")
         run(configure)
         run([cmake, "--build", os.path.join(consumer, "build")])
         result = run([os.path.join(consumer, "build", "consumer")])
         if "runtime package ok" not in result.stdout:
             print("  [FAIL] runtime package consumer did not run")
             return 1
-        print("  [PASS] runtime-only ABIX package configured, built and ran without fmt")
+        result = run([os.path.join(consumer, "build", "c_consumer")])
+        if "c api package ok" not in result.stdout:
+            print("  [FAIL] ABIX::c consumer did not run")
+            return 1
+        print("  [PASS] runtime-only ABIX package configured, built and ran without fmt (C++ and C)")
 
         # v0.4.0 is the breaking runtime/ABI boundary. The package version file
         # must reject the previous 0.3.x line and future 0.5.x requests, while

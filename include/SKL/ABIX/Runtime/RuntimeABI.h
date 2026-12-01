@@ -67,6 +67,11 @@ extern "C" {
 // without changing the function signatures.
 typedef struct abix_runtime abix_runtime;
 
+// Opaque RCU domain handle. `abix_runtime_domain_handle()` returns the same
+// object as `abix_runtime_domain()`, typed for the operation table below. A
+// consumer must not dereference it.
+typedef struct abix_domain abix_domain;
+
 // Opaque RCU reader registration. The object lives in the support library's TLS
 // (one per thread, process-wide), so a plugin unloading cannot leave a TLS
 // destructor pointing into unmapped code.
@@ -86,6 +91,24 @@ ABIX_RUNTIME_API abix_runtime *abix_runtime_process(void);
 ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime);
 ABIX_RUNTIME_API void *abix_runtime_slot_pool(abix_runtime *runtime);
 ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime);
+
+// Portable RCU domain operations. `abix_runtime_domain()` is kept for the
+// inline `rcu::Domain` accessor; this table is the C ABI a consumer can use
+// without including any RCU class definition. `enter` returns 0 or 1.
+//
+// The table is process-wide and is never freed. A consumer must check
+// `abi_version` and `struct_size` before using an entry.
+#define ABIX_DOMAIN_API_VERSION UINT32_C(1)
+
+typedef struct abix_domain_api {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    uint8_t (*enter)(abix_domain *domain);
+    void (*exit)(abix_domain *domain);
+} abix_domain_api;
+
+ABIX_RUNTIME_API abix_domain *abix_runtime_domain_handle(abix_runtime *runtime);
+ABIX_RUNTIME_API const abix_domain_api *abix_runtime_domain_api(void);
 
 // The calling thread's process-wide RCU reader registration. The returned
 // object is owned by the support library and stays valid until the thread exits.
@@ -118,6 +141,11 @@ ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void);
 
 #ifdef __cplusplus
 static_assert(ABIX_RUNTIME_ABI_VERSION == 2, "the frozen runtime ABI version is 2");
+static_assert(ABIX_DOMAIN_API_VERSION == 1, "the portable domain API version is 1");
+static_assert(offsetof(abix_domain_api, enter) == sizeof(uint32_t) * 2, "abix_domain_api layout changed");
+#  if UINTPTR_MAX == UINT64_MAX
+static_assert(sizeof(abix_domain_api) == 24, "abix_domain_api layout changed");
+#  endif
 #endif
 
 #endif   // SKL_ABIX_RUNTIME_RUNTIME_ABI_H

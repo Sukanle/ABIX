@@ -10,6 +10,13 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 
 ### Added
 
+- `test/cross_compiler/` and `run_matrix.py`: a cross-compiler C ABI acceptance matrix. The fixture builds a provider, a host and a pure C consumer, then runs every `(host, runtime, provider)` combination with GCC, Clang and `clang -stdlib=libc++`, so one toolchain's `libabix-runtime` is driven by another toolchain's code. The C consumer reads the module manifest through the C header and calls the raw adapter. `ABIX_BUILD_CROSS_COMPILER_FIXTURE` builds the targets and `abix-cross-compiler-matrix` runs the matrix (27 host/runtime/provider combinations and 9 C-consumer/provider combinations). The Linux CI job runs it after the behaviour suite and installs libc++.
+- `Runtime/RuntimeABI.h` gains `abix_domain_api`, `abix_runtime_domain_handle()` and `abix_runtime_domain_api()`: an opt-in C operation table for `rcu::Domain` enter/exit. `ABIX_PORTABLE_DOMAIN` routes `rcu::LockGuard` through it; measured on Linux x86-64 it moves `BM_ABIX_Call` from 5.11 ns to 8.96 ns, so it stays off by default while the inline path remains the fast path.
+- `Interface/ModuleABI.h` is the C spelling of `ModuleManifest`, `InterfaceManifestEntry` and `InterfaceMethod`, plus `ABIX_DEFINE_MODULE_QUERY` for C providers. `Module.h` and `Contract.h` assert that the C and C++ sizes and offsets match, and `abix-module-abi-c` compiles a C target in the normal test build.
+- `SKL/ABIX/CAPI.h` is the C ABI umbrella (`ABIX_C_API_VERSION`): runtime, allocator, owner/lease, `ModuleABI.h`, callback and owned-string records. It is valid C11 and deliberately excludes the C++ loader/proxy/STD templates.
+- `ABIX::c` is the C consumer target: C11, the public include root, and both runtime libraries. The runtime package test now builds and runs a C executable against the installed target.
+- The runtime shared libraries carry `SOVERSION` from `ABIX_RUNTIME_ABI_VERSION` (currently `2`), so `libabix-runtime-rcu.so.2` is the stable soname.
+- `abix-c-api-symbols` freezes the exported C surface: `libabix-runtime-rcu` and `libabix-runtime-pool` must export exactly the allowlisted `abix_*` symbols.
 - `SKL/ABIX/Util/Version.h` is the single version system: `SKL_ABIX_VERSION_NUMBER(major, minor, patch)` packs `major * 10'000'000 + minor * 100'000 + patch`, `SKL_ABIX_VERSION_EXTRACT` unpacks it, and `SKL_ABIX_PROJECT_VERSION`, `SKL_ABIX_PROJECT_VERSION_STRING` and `SKL_ABIX_FORMAT_VERSION` are derived from it. The release macros avoid the existing `SKL_ABIX_VERSION(x)` DLL-token macro. `CMakeLists.txt` reads the triple from this header, so `project(... VERSION ...)`, `ABIX_VERSION` and the macros cannot drift; `ABIXConfig.cmake` additionally exports `ABIX_VERSION_NUMBER`.
 
 ### Breaking

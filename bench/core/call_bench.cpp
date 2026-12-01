@@ -394,3 +394,35 @@ static void BM_Domain_EnterExit_Instance(benchmark::State &state) {
     }
 }
 BENCHMARK(BM_Domain_EnterExit_Instance);
+
+// Model: the portable bracket. `rcu::LockGuard` under ABIX_PORTABLE_DOMAIN
+// routes through this table, so the delta against the inline variants above is
+// the C ABI indirection plus the library-side enter/exit. The benchmark is
+// present in both builds; it always calls the table directly.
+static void BM_Domain_EnterExit_Api(benchmark::State &state) {
+    const abix_domain_api *api = ::abix_runtime_domain_api();
+    abix_domain *handle = ::abix_runtime_domain_handle(::abix_runtime_process());
+    if (api == nullptr || handle == nullptr) {
+        state.SkipWithError("abix_domain_api unavailable");
+        return;
+    }
+    for (auto _ : state) {
+        api->enter(handle);
+        api->exit(handle);
+    }
+}
+BENCHMARK(BM_Domain_EnterExit_Api);
+
+// Model: one full guard construction/destruction without a call in between.
+// The difference between the two builds is the guard's own bracket cost.
+// Reference result on Linux x86-64 (GCC 16.2.1): inline 4.73 ns, C table
+// 5.49 ns; with ABIX_PORTABLE_DOMAIN the whole BM_ABIX_Call path moves from
+// 5.11 ns to 9.05 ns. That is why the table is opt-in, not the default.
+static void BM_LockGuard(benchmark::State &state) {
+    auto &domain = skl::abix::rcu::Domain::instance();
+    for (auto _ : state) {
+        skl::abix::rcu::LockGuard guard(domain);
+        benchmark::DoNotOptimize(guard.valid());
+    }
+}
+BENCHMARK(BM_LockGuard);
