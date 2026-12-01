@@ -45,10 +45,11 @@ struct RuntimeHandle {
 RuntimeHandle g_runtime{ABIX_RUNTIME_ABI_VERSION};
 
 skl::abix::rcu::Domain &domain_storage() noexcept {
-    // Function-local static: constructed on first use, destroyed at process
-    // exit in the runtime library that every DSO shares.
-    static skl::abix::rcu::Domain domain;
-    return domain;
+    // The domain is intentionally immortal. Thread-exit TLS destructors may run
+    // after ordinary static destruction; releasing a reader slot must never
+    // touch a destroyed Domain.
+    static skl::abix::rcu::Domain *domain = new (std::nothrow) skl::abix::rcu::Domain{};
+    return *domain;
 }
 
 }   // namespace
@@ -60,14 +61,10 @@ uint64_t next_module_id() noexcept {
     return skl::abix::util::inc_acq_rel(&counter);
 }
 
-// The per-thread reader slot. The node itself is heap-allocated and deliberately
-// never freed: the domain's reader list is scanned without its writer lock, so a
-// node cannot be unlinked while another thread walks `next` (the no-unregister
-// rule documented in Domain.h). TLS storage would be reused by the next thread on
-// the same slot, which would corrupt that list; a stable heap node with
-// `epoch == 0` after exit is the safe form. The TLS destructor lives here, in the
-// always-loaded support library, so a plugin unload cannot leave it pointing into
-// unmapped code.
+// The per-thread reader slot. The domain owns a fixed slot array; this TLS
+// object claims one slot on first use and releases it at thread exit, so the
+// table is bounded and reusable (RT-04). The destructor lives here, in the
+// always-loaded support library, not in whichever DSO first called enter().
 struct ThreadSlot {
     skl::abix::rcu::ThreadState *state = nullptr;
 
@@ -76,7 +73,7 @@ struct ThreadSlot {
     ThreadSlot &operator=(const ThreadSlot &) = delete;
 
     ~ThreadSlot() {
-        if (state != nullptr) skl::abix::util::store_seq_cst(&state->epoch, uint64_t{0});
+        if (state != nullptr) domain_storage().release_reader(state);
     }
 };
 
@@ -101,10 +98,7 @@ ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime) {
 ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime) {
     if (runtime == nullptr) return nullptr;
     thread_local ThreadSlot slot;
-    if (slot.state == nullptr) {
-        slot.state = new (std::nothrow) skl::abix::rcu::ThreadState{};
-        if (slot.state == nullptr) return nullptr;
-    }
+    if (slot.state == nullptr) slot.state = domain_storage().acquire_reader();
     return reinterpret_cast<abix_rcu_thread *>(slot.state);
 }
 

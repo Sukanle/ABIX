@@ -4,6 +4,21 @@
 namespace {
 int g_batched_reclaimed = 0;
 int g_eager_reclaimed = 0;
+int g_reentrant_calls = 0;
+skl::abix::rcu::Domain *g_reentrant_domain = nullptr;
+
+void reclaim_reentrant(void *p) noexcept {
+    ++g_reentrant_calls;
+    if (g_reentrant_domain != nullptr) {
+        // These must return without nesting a collection: the callback runs
+        // outside the writer lock, but re-entering the collector on the same
+        // thread is not a supported operation.
+        g_reentrant_domain->synchronize();
+        g_reentrant_domain->try_collect();
+        (void)g_reentrant_domain->synchronize_until(skl::abix::rcu::Deadline::after_ms(1));
+    }
+    delete static_cast<int *>(p);
+}
 
 void reclaim_batched_token(void *p) noexcept {
     ++g_batched_reclaimed;
@@ -70,6 +85,19 @@ TEST_CASE("44.reclaim_classes_batched_and_eager", "[rcu][reclaim]") {
 // `synchronize_until()` answers exactly one question - was the requested grace period
 // proven within the deadline - and a false answer must not be mistaken for progress:
 // no watermark moves, no callback runs, and the domain stays usable afterwards.
+TEST_CASE("RT-03.reclaim callbacks run outside the writer lock", "[rcu][reclaim][reentry]") {
+    auto &dom = skl::abix::rcu::Domain::instance();
+    g_reentrant_calls = 0;
+    g_reentrant_domain = &dom;
+
+    dom.retire_eager(new int(1), reclaim_reentrant);
+    dom.synchronize_eager();
+    g_reentrant_domain = nullptr;
+
+    REQUIRE(g_reentrant_calls == 1);
+    log_info("a reclaim callback re-entered synchronize/try_collect without deadlocking");
+}
+
 TEST_CASE("45.synchronize_until_bounds_only_the_wait", "[rcu][reclaim][deadline]") {
     using skl::abix::rcu::Deadline;
     using skl::abix::rcu::ReclaimClass;

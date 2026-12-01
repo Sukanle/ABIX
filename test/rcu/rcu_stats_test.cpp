@@ -130,26 +130,30 @@ TEST_CASE("47.advance_diagnostics", "[rcu][stats]") {
         log_info("backlog gauge: %d published nodes visible, then drained to 0", SKL_ABIX_RCU_BATCH_PUBLISH);
     }
 
-    SECTION("47e.registered_threads only grows: a thread that left keeps its node") {
+    SECTION("47e.reader slots are bounded and reused after thread exit") {
         const uint64_t before = dom.stats().registered_threads;
-        REQUIRE(before >= 1);   // this thread registered on its first stats()/enter()
+        const uint64_t capacity = skl::abix::rcu::Domain::reader_capacity();
+        REQUIRE(before <= capacity);
 
-        // Threads that enter and leave entirely: their nodes stay in the list with
-        // epoch == 0, which is exactly the behaviour this gauge exists to expose.
-        constexpr int kThreads = 4;
-        std::vector<std::thread> workers;
-        workers.reserve(kThreads);
-        for (int i = 0; i < kThreads; ++i)
-            workers.emplace_back([&dom] {
-                dom.enter();
-                dom.exit();
-            });
-        for (auto &w : workers)
-            w.join();
+        // Repeated thread churn must not grow the reader table: each worker
+        // claims a fixed slot on enter and releases it when the TLS owner exits.
+        for (int wave = 0; wave < 8; ++wave) {
+            constexpr int kThreads = 4;
+            std::vector<std::thread> workers;
+            workers.reserve(kThreads);
+            for (int i = 0; i < kThreads; ++i)
+                workers.emplace_back([&dom] {
+                    dom.enter();
+                    dom.exit();
+                });
+            for (auto &w : workers)
+                w.join();
+        }
 
         const uint64_t after = dom.stats().registered_threads;
-        REQUIRE(after >= before + kThreads);
-        log_info("registry gauge: %llu -> %llu registered threads (never shrinks)", (unsigned long long)before,
-            (unsigned long long)after);
+        REQUIRE(after == before);
+        REQUIRE(after <= capacity);
+        log_info("reader slots: %llu active before, %llu after 32 thread churns (capacity %llu)",
+            (unsigned long long)before, (unsigned long long)after, (unsigned long long)capacity);
     }
 }

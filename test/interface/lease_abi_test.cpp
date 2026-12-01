@@ -281,3 +281,82 @@ TEST_CASE("lease_abi.token_overflow_fails_closed", "[lease][abi]") {
     api.release(api.host_context, registry, last);
     CHECK(control.leases.load() == 0);
 }
+
+TEST_CASE("lease.pin_failure_fails_acquire_and_fails_closed", "[lease][pin]") {
+    using namespace skl::abix::poly;
+    static int pin_calls = 0;
+    static int unpin_calls = 0;
+
+    ModuleControl control;
+    control.name = "pin-failure";
+    REQUIRE(activate_module(control));
+    control.pin = [](ModuleControl &) {
+        ++pin_calls;
+        return false;
+    };
+    control.unpin = [](ModuleControl &) { ++unpin_calls; };
+
+    CHECK_FALSE(try_acquire_lease(control));
+    CHECK(control.leases.load() == 0);
+    // A failed pin is terminal for this load: later acquisitions fail closed
+    // instead of running without the OS-level reference.
+    CHECK_FALSE(try_acquire_lease(control));
+    CHECK(pin_calls == 1);
+    CHECK(unpin_calls == 0);
+}
+
+TEST_CASE("lease.pin_and_unpin_run_once_across_many_leases", "[lease][pin]") {
+    using namespace skl::abix::poly;
+    static int pin_calls = 0;
+    static int unpin_calls = 0;
+
+    ModuleControl control;
+    control.name = "pin-once";
+    REQUIRE(activate_module(control));
+    control.pin = [](ModuleControl &) {
+        ++pin_calls;
+        return true;
+    };
+    control.unpin = [](ModuleControl &) { ++unpin_calls; };
+
+    REQUIRE(try_acquire_lease(control));
+    REQUIRE(try_acquire_lease(control));
+    REQUIRE(control.leases.load() == 2);
+    CHECK(pin_calls == 1);
+
+    REQUIRE(release_lease(control));
+    CHECK(control.leases.load() == 1);
+    CHECK(unpin_calls == 0);
+
+    REQUIRE(release_lease(control));
+    CHECK(control.leases.load() == 0);
+    CHECK(unpin_calls == 1);
+}
+
+TEST_CASE("lease.release_underflow_is_rejected", "[lease][underflow]") {
+    using namespace skl::abix::poly;
+    ModuleControl control;
+    control.name = "lease-underflow";
+    REQUIRE(activate_module(control));
+
+    CHECK_FALSE(release_lease(control));
+    CHECK(control.leases.load() == 0);
+    CHECK_FALSE(release_lease(control));
+    CHECK(control.leases.load() == 0);
+}
+
+TEST_CASE("lease.wait_for_idle_uses_a_bounded_condition_wait", "[lease][wait]") {
+    using namespace skl::abix::poly;
+    ModuleControl control;
+    control.name = "lease-wait";
+    REQUIRE(activate_module(control));
+    REQUIRE(try_acquire_lease(control));
+
+    const auto start = std::chrono::steady_clock::now();
+    CHECK_FALSE(wait_for_idle(control, std::chrono::milliseconds(5)));
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    CHECK(elapsed >= std::chrono::milliseconds(4));
+
+    REQUIRE(release_lease(control));
+    CHECK(wait_for_idle(control, std::chrono::milliseconds(1'000)));
+}

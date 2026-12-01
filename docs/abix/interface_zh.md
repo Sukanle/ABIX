@@ -964,24 +964,24 @@ provider 对象必须比句柄长寿，且必须正是适配器所针对的对�
 loading ──activate──▶ active ──begin_unload──▶ draining ──idle──▶ unloaded
 ```
 
-| 符号                                          | 类型               | 说明                                                                                                                                            |
-| --------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ModuleState`                                 | enum               | `loading` / `active` / `draining` / `unloaded`；`to_string` 给出名字                                                                            |
-| `ModuleControl`                               | struct             | 加载方拥有的生命周期令牌：`id`、`name`、`state`、`leases`，以及平台 `module_handle` 与 `pin`/`unpin` 钩子。留在加载方，使其能与平台模块句柄绑定 |
-| `next_module_instance_id()`                   | `ModuleInstanceId` | 单调递增，永不复用                                                                                                                              |
-| `module_state(control)`                       | `ModuleState`      | 读取当前状态                                                                                                                                    |
-| `activate_module(control)`                    | `bool`             | `loading → active`（CAS）；非 loading 返回 `false`                                                                                              |
-| `try_acquire_lease(control)`                  | `bool`             | 仅在 `active` 时租用；递增后**再次**检查状态，避免与并发 `begin_unload` 竞态。成功时取一次 OS 级引用（`pin`），使模块在租约期间保持映射         |
-| `release_lease(control)`                      | `void`             | 释放一次租约                                                                                                                                    |
-| `begin_unload(control)`                       | `bool`             | 停止接受新租约（进入 `draining`）；已 draining/unloaded 返回 `true`，从未激活返回 `false`                                                       |
-| `wait_for_idle(control, max_spins = 1000000)` | `bool`             | 等待所有租约释放；有上界，避免泄漏的租约永久挂起调用方                                                                                          |
-| `mark_unloaded(control)`                      | `void`             | 置为 `unloaded`                                                                                                                                 |
-| `ModuleLease`                                 | RAII 类            | 可移动、不可拷贝；`valid()`、`release()`；析构释放；释放未持有的租约是无操作                                                                    |
-| `acquire_lease(control)`                      | `ModuleLease`      | 模块非 `active` 时返回无效租约（绝不返回半成品）                                                                                                |
+| 符号                              | 类型               | 说明                                                                                                                                            |
+| --------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ModuleState`                     | enum               | `loading` / `active` / `draining` / `unloaded`；`to_string` 给出名字                                                                            |
+| `ModuleControl`                   | struct             | 加载方拥有的生命周期令牌：`id`、`name`、`state`、`leases`，以及平台 `module_handle` 与 `pin`/`unpin` 钩子。留在加载方，使其能与平台模块句柄绑定 |
+| `next_module_instance_id()`       | `ModuleInstanceId` | 单调递增，永不复用                                                                                                                              |
+| `module_state(control)`           | `ModuleState`      | 读取当前状态                                                                                                                                    |
+| `activate_module(control)`        | `bool`             | `loading → active`（CAS）；非 loading 返回 `false`                                                                                              |
+| `try_acquire_lease(control)`      | `bool`             | 仅在 `active` 时租用；0→1 转换在控制锁下取一次 OS 级引用（`pin`），pin 失败会回滚并让本次 acquire 失败。并发租用者不会看到没有 pin 的租约       |
+| `release_lease(control)`          | `bool`             | 释放一次租约；下溢（重复 release）返回 `false` 且计数不变。最后一个租约执行 unpin 并唤醒 `wait_for_idle`                                        |
+| `begin_unload(control)`           | `bool`             | 停止接受新租约（进入 `draining`）；已 draining/unloaded 返回 `true`，从未激活返回 `false`                                                       |
+| `wait_for_idle(control, timeout)` | `bool`             | 在控制对象的条件变量上等待所有租约释放，由 `timeout` 限制（默认 100 ms）；`max_spins` 重载保留为嵌入式 fallback                                 |
+| `mark_unloaded(control)`          | `void`             | 置为 `unloaded`                                                                                                                                 |
+| `ModuleLease`                     | RAII 类            | 可移动、不可拷贝；`valid()`、`release()`；析构释放；释放未持有的租约是无操作                                                                    |
+| `acquire_lease(control)`          | `ModuleLease`      | 模块非 `active` 时返回无效租约（绝不返回半成品）                                                                                                |
 
 租约在活跃调用或存活对象句柄期间持有，这正是缓存方法绑定安全的原因：调用方持有租约的期间，绑定有效。
 
-**OS 级固定（pinning）**：当加载方绑定平台身份（`Discovery.h` → `bind_module_platform`）后，**首个**租约调用 `pin`、**末个**租约调用 `unpin`：Windows 上 `pin` 以 `GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)` 解析模块基址、`unpin` 调用 `FreeLibrary`；POSIX 上 `pin` 按加载路径重新 `dlopen(path)`（只增加引用计数、不重跑初始化），`unpin` 调用 `dlclose`。因此持有的租约在 **OS 层直接阻止** `FreeLibrary`/`dlclose`，而不仅靠状态机——即使拥有者在持有租约时卸载，也无法把模块解除映射。该引用在所有租约期间只取一次，依赖加载方持有的 `module_path`，因此加载方需在租约存续期间保持 `Object`（及其路径）存活。
+**OS 级固定（pinning）**：当加载方绑定平台身份（`Discovery.h` → `bind_module_platform`）后，**首个**租约调用 `pin`、**末个**租约调用 `unpin`：Windows 上 `pin` 以 `GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)` 解析模块基址、`unpin` 调用 `FreeLibrary`；POSIX 上 `pin` 对记录的加载路径使用 `RTLD_NOLOAD`（Linux 还比较 `link_map` 基址），因此原子替换文件不会 pin 到另一个映射；`unpin` 调用 `dlclose`。因此持有的租约在 **OS 层直接阻止** `FreeLibrary`/`dlclose`，而不仅靠状态机——即使拥有者在持有租约时卸载，也无法把模块解除映射。该引用在所有租约期间只取一次，依赖加载方持有的 `module_path`，因此加载方需在租约存续期间保持 `Object`（及其路径）存活。
 
 ### `ModuleRegistry.h` —— 动态模块接口注册表
 

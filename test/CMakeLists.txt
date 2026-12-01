@@ -59,6 +59,7 @@ set(ABIX_TEST_SOURCES
     interface/interface_dll_test.cpp
     interface/interface_module_test.cpp
     interface/lease_abi_test.cpp
+    interface/lease_pin_test.cpp
     interface/owner_abi_test.cpp
     interface/owner_dll_test.cpp
     # RCU, reclamation and runtime state
