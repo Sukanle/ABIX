@@ -82,3 +82,24 @@ TEST_CASE("RT-01.hidden DSOs share the split process runtime state", "[rcu][dso]
     CHECK(id_a2 > id_a);
     CHECK(host_id2 != id_a2);
 }
+
+TEST_CASE("RT-01.a cached domain pointer survives DSO unload/reload", "[rcu][dso][runtime]") {
+    void *host_domain = &skl::abix::rcu::Domain::instance();
+
+    // The per-image `instance()` cache must not become a second owner: unloading
+    // and reloading a DSO discards that image's static, and the fresh image has
+    // to resolve the same process-wide domain again.
+    void *first = nullptr;
+    {
+        DsoProbe probe;
+        if (!probe.open("runtime_dso_a", "a")) return;
+        first = probe.domain();
+        CHECK(first == host_domain);
+        probe.lib.force_unload();
+    }
+
+    DsoProbe reloaded;
+    if (!reloaded.open("runtime_dso_a", "a")) return;
+    CHECK(reloaded.domain() == host_domain);
+    CHECK(reloaded.domain() == first);
+}

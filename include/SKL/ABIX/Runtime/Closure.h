@@ -48,11 +48,11 @@ struct ClosureImpl : ClosureBase<R, Args...> {
     }
     static void destroy_impl(ClosureBase<R, Args...> *self) noexcept {
         static_cast<ClosureImpl *>(self)->~ClosureImpl();
-        skl::abix::mem::dealloc(self);
+        skl::abix::mem::dealloc_aligned(self);
     }
     static ClosureBase<R, Args...> *clone_impl(const ClosureBase<R, Args...> *self) {
         const auto *src = static_cast<const ClosureImpl *>(self);
-        void *mem = skl::abix::mem::alloc(sizeof(ClosureImpl));
+        void *mem = skl::abix::mem::alloc_aligned(sizeof(ClosureImpl), alignof(ClosureImpl));
         if (!mem) return nullptr;
         return new (mem) ClosureImpl(*src);
     }
@@ -83,7 +83,7 @@ public:
                                                      && std::is_invocable_r_v<R, F &, Args...>>>
     Closure(F f) {
         using CF = detail::ClosureImpl<F, R, Args...>;
-        void *mem = skl::abix::mem::alloc(sizeof(CF));
+        void *mem = skl::abix::mem::alloc_aligned(sizeof(CF), alignof(CF));
         if (!mem) {
             _h = 0;
             return;

@@ -78,6 +78,24 @@ public:
         return InterfaceStatus::ok;
     }
 
+    // Resolve and then verify every non-zero expected signature against the
+    // provider's recorded method signature. `resolve_methods` alone is the raw
+    // discovery path; `bind_interface<Traits>` uses this overload so a binding
+    // is only usable when the contract actually matches.
+    template<size_t ExpectedCount>
+    Status resolve_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
+        uint32_t method_count, void *object,
+        const mics::util::array<InterfaceMethodHash, ExpectedCount> &expected) noexcept {
+        static_assert(ExpectedCount <= MaxMethods, "contract declares more signatures than the slot capacity");
+        const Status status = resolve_methods(interface_id, version, methods, method_count, object);
+        if (status != InterfaceStatus::ok) return status;
+        for (size_t slot = 0; slot < ExpectedCount; ++slot) {
+            if (expected[slot] == InterfaceMethodHash{}) continue;
+            if (!(_signatures[slot] == expected[slot])) return InterfaceStatus::signature_mismatch;
+        }
+        return InterfaceStatus::ok;
+    }
+
     // Cached adapter for a slot, or nullptr when the slot is unbound. The
     // returned function takes the object handle as its first argument; pass
     // object() for it. Runs no registry lookup.

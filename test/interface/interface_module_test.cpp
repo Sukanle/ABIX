@@ -18,11 +18,12 @@ namespace {
 
 using skl::abix::poly::abix_manifest_version;
 using skl::abix::poly::acquire_lease;
-using skl::abix::poly::bind_interface;
+using skl::abix::poly::bind_interface_raw;
 using skl::abix::poly::interface_entry;
 using skl::abix::poly::InterfaceId;
 using skl::abix::poly::InterfaceManifestEntry;
 using skl::abix::poly::InterfaceMethod;
+using skl::abix::poly::InterfaceStatus;
 using skl::abix::poly::invalid_module_instance;
 using skl::abix::poly::ManifestStatus;
 using skl::abix::poly::module_state;
@@ -66,6 +67,22 @@ struct Adder {
 
 private:
     InterfaceManifestEntry entries[1]{};
+};
+
+struct AdderContract {
+    static constexpr InterfaceId id{0x11, 0x12};
+    static constexpr uint32_t version = 1;
+    static constexpr skl::mics::util::array signatures = {
+        skl::abix::poly::InterfaceMethodHash{0xa1, 0x0}
+    };
+};
+
+struct WrongAdderContract {
+    static constexpr InterfaceId id{0x11, 0x12};
+    static constexpr uint32_t version = 1;
+    static constexpr skl::mics::util::array signatures = {
+        skl::abix::poly::InterfaceMethodHash{0xb2, 0x0}
+    };
 };
 
 
@@ -135,7 +152,7 @@ TEST_CASE("a discovered module registers, dispatches and unloads") {
     // Bind once with a lease, then call natively. The lease is scoped so the
     // module can be unloaded afterwards.
     {
-        auto bound = bind_interface(*binding, &adder.object);
+        auto bound = bind_interface_raw(*binding, &adder.object);
         REQUIRE(bound.valid());
         const auto add = bound.ref.method<AddFn>(0);
         REQUIRE(add != nullptr);
@@ -217,13 +234,13 @@ TEST_CASE("unload is refused while a lease is held, then completes") {
     const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
     REQUIRE(binding != nullptr);
 
-    auto bound = bind_interface(*binding, &adder.object);
+    auto bound = bind_interface_raw(*binding, &adder.object);
     REQUIRE(bound.valid());
     // The module may not unload while the binding holds a lease.
     REQUIRE(registry.unregister_module(control.id) == ModuleStatus::busy);
     REQUIRE(module_state(control) == ModuleState::draining);
     // Draining refuses new leases, so a fresh binding cannot be made.
-    auto refused = bind_interface(*binding, &adder.object);
+    auto refused = bind_interface_raw(*binding, &adder.object);
     REQUIRE_FALSE(refused.valid());
 
     bound.lease.release();
@@ -242,7 +259,7 @@ TEST_CASE("error codes stay valid across module unload") {
     const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
     REQUIRE(binding != nullptr);
 
-    auto bound = bind_interface(*binding, &adder.object);
+    auto bound = bind_interface_raw(*binding, &adder.object);
     REQUIRE(bound.valid());
 
     const ErrorCode busy = to_error_code(ModuleStatus::busy);
@@ -340,7 +357,7 @@ TEST_CASE("multithreaded register, dispatch and unregister stress") {
                         }
                     }
                     if (!found) break;
-                    auto bound = bind_interface(binding, &adders[w].object);
+                    auto bound = bind_interface_raw(binding, &adders[w].object);
                     if (!bound.valid()) continue;   // the module went draining
                     const auto add = bound.ref.method<AddFn>(0);
                     if (add != nullptr && add(bound.ref.object(), 5) == adders[w].object.base + 5)
@@ -402,7 +419,7 @@ TEST_CASE("concurrent leases contend with an unload") {
     for (int w = 0; w < kWorkers; ++w) {
         threads.emplace_back([&] {
             while (!stop.load(std::memory_order_relaxed)) {
-                auto bound = bind_interface(binding, &adder.object);
+                auto bound = bind_interface_raw(binding, &adder.object);
                 if (!bound.valid()) {
                     refused.fetch_add(1, std::memory_order_relaxed);
                     std::this_thread::yield();
@@ -435,4 +452,27 @@ TEST_CASE("concurrent leases contend with an unload") {
     CHECK(dispatched.load() > 0);
     CHECK(registry.module_count() == 0);
     CHECK(module_state(control) == ModuleState::unloaded);
+}
+
+TEST_CASE("checked binding rejects a signature mismatch") {
+    ModuleCatalog<> registry;
+    Adder adder;
+    ModuleControl control;
+    control.name = "checked-binding";
+    REQUIRE(add_module(registry, control, adder.manifest) == ModuleStatus::ok);
+    const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
+    REQUIRE(binding != nullptr);
+
+    auto good = skl::abix::poly::bind_interface<AdderContract>(*binding, &adder.object);
+    REQUIRE(good.valid());
+    CHECK(good.status == InterfaceStatus::ok);
+
+    auto bad = skl::abix::poly::bind_interface<WrongAdderContract>(*binding, &adder.object);
+    CHECK_FALSE(bad.valid());
+    CHECK(bad.status == InterfaceStatus::signature_mismatch);
+
+    // The rejected binding released its lease, so the module can unload once the
+    // good binding lets go.
+    good.lease.release();
+    REQUIRE(registry.unregister_module(control.id) == ModuleStatus::ok);
 }

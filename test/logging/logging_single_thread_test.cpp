@@ -13,7 +13,7 @@ TEST_CASE("24.explicit_single_threaded_log_state", "[log][policy]") {
     SingleThreadedLogState state;
 
     set_log_level(state, LogLevel::Debug);
-    set_log_sink(state, [](LogLevel, const char *) { ++calls; });
+    set_log_record_sink(state, [](const LogRecord *) { ++calls; });
 
     log(state, LogLevel::Info, "single-threaded %d", 1);
     ABIX_LOG_INFO_TO(state, "single-threaded macro");

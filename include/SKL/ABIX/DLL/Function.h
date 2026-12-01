@@ -30,9 +30,8 @@ class FunctionCC;
 
 // A raw function pointer plus the image it was resolved from. A reload swaps
 // `Control::image`; `valid()` then reports false instead of letting a caller
-// invoke a pointer whose module may be on its way out (API-03). The implicit
-// conversion keeps existing `raw()` call sites source-compatible; new code
-// should check `valid()` before using the pointer.
+// invoke a pointer whose module may be on its way out. Take `.fn` only after
+// checking `valid()`.
 template<typename FnPtr>
 struct RawFunction {
     FnPtr fn = nullptr;
@@ -43,7 +42,6 @@ struct RawFunction {
         return fn != nullptr && image != nullptr && control != nullptr && util::load_acquire(&control->image) == image;
     }
     [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
-    [[nodiscard]] explicit operator FnPtr() const noexcept { return fn; }
 };
 
 template<cc::tag C, typename R, typename... Args>
@@ -59,7 +57,7 @@ public:
     FunctionCC &operator=(const FunctionCC &) = delete;
     FunctionCC(FunctionCC &&o) noexcept
         : _control(static_cast<SharedPtr<Control> &&>(o._control))
-        , _name(static_cast<std::string &&>(o._name))
+        , _name(static_cast<OwnedText &&>(o._name))
         , _name_hash(o._name_hash)
         , _index(o._index)
         , _valid(o._valid) {
@@ -73,7 +71,7 @@ public:
         if (this != &o) {
             release_lib();
             _control = static_cast<SharedPtr<Control> &&>(o._control);
-            _name = static_cast<std::string &&>(o._name);
+            _name = static_cast<OwnedText &&>(o._name);
             _name_hash = o._name_hash;
             _index = o._index;
             _valid = o._valid;
@@ -97,7 +95,7 @@ public:
         release_lib();
         if (name == nullptr) return CallError::invalid;
         _control = lib.control();
-        _name = name;
+        if (!_name.assign(name)) return CallError::load_failed;
         // The table stores (and the index probes) the 32-bit folded name hash, so
         // cache that form explicitly: find_index() below takes it, which keeps the
         // hash from being recomputed on every resolve.
@@ -170,6 +168,30 @@ public:
         return Status{error_code(invoke(nullptr, args...))};
     }
 
+    // Guarded call: the caller already holds `guard`, so this skips the internal
+    // enter/exit but keeps the image/entry/signature validation. The guard must
+    // protect `Domain::instance()` on this thread and stay alive for the call.
+    // Hold it for a bounded batch; do not block inside it. Release checks the
+    // domain only, so thread affinity is a precondition there rather than a
+    // runtime check (Debug additionally rejects a guard owned by another
+    // thread).
+    template<typename U = R, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+    StatusOr<R> call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return StatusOr<R>::failure(error_code(guard_error));
+        R result{};
+        const CallError error = invoke_guarded(&result, args...);
+        if (error != CallError::none) return StatusOr<R>::failure(error_code(error));
+        return StatusOr<R>{static_cast<R &&>(result)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{guard_error};
+        return Status{invoke_guarded(nullptr, args...)};
+    }
+
     // Explicit call form. Returns the failure reason and leaves `out` untouched
     // when the call was not made.
     template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
@@ -183,52 +205,73 @@ public:
         return invoke(nullptr, args...);
     }
 
+    template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
+    Status try_call(rcu::LockGuard &guard, Out &out, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{guard_error};
+        return Status{invoke_guarded(&out, args...)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status try_call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{guard_error};
+        return Status{invoke_guarded(nullptr, args...)};
+    }
+
 private:
     static constexpr ErrorCode error_code(CallError error) noexcept {
         return error == CallError::none ? success() : ErrorCode{call_domain, static_cast<int32_t>(error), 0};
     }
 
-    // Shared call body. `out` is null for a void return; every failure is
-    // reported through the return value, never through TLS.
-    CallError invoke(R *out, Args... args) const noexcept {
+    // Guard preconditions. A mismatch is a caller precondition violation and is
+    // reported as `invalid`, so the numeric CallError surface stays unchanged.
+    // A destroyed guard has its member cleared, so a stale `valid()` fails in
+    // every build; Debug also checks the calling thread's construction ledger.
+    // Using a destroyed guard is still undefined behavior, not a supported path.
+    static CallError validate_guard(const rcu::LockGuard &guard) noexcept {
+        if (!guard.valid()) return CallError::invalid;
+        if (&guard.domain() != &rcu::Domain::instance()) return CallError::invalid;
+        return CallError::none;
+    }
+
+    // Shared call body for a caller that already holds a read-side section.
+    // `out` is null for a void return; every failure is reported through the
+    // return value, never through TLS.
+    CallError invoke_guarded(R *out, Args... args) const noexcept {
         if (!_control) return CallError::not_loaded;
 
-        // Fast path. Enter the read section first, so the module cannot be
-        // reclaimed while the call runs, then confirm the cached snapshot with a
-        // single relaxed load. `_index` is reused only when the current image is
-        // the one it was validated against *and* the entry still carries the
-        // resolved name hash and signature: that keeps this handle's contract
-        // ("the function with this name and signature in this module") intact
-        // while moving the per-call `strcmp` to the slow path. A stale or torn
-        // snapshot can therefore only cost a revalidate, never a wrong call.
+        // Fast path. The section is already held, so confirm the cached snapshot
+        // with a single relaxed load. `_index` is reused only when the current
+        // image is the one it was validated against *and* the entry still carries
+        // the resolved name and signature. The 32-bit `name_hash` is only a
+        // filter, not an identity: keep the `strcmp` so a hash collision or a
+        // reloaded index cannot turn into a call to the wrong function.
         //
-        // The section is released *after* the call returns, so the callee must not
-        // let an exception escape: an exception would skip the `exit()` below and
-        // leave this thread inside its section for good, which blocks every later
-        // grace period in the process. Calls cross a C ABI boundary, so that is the
-        // contract rather than something the callee is expected to test for.
-        {
-            rcu::Domain::instance().enter();
-            const Image *image = util::load_acquire(&_control->image);
-            if (image != nullptr
-                && image == util::load_relaxed(&_verified_image)
-                && image->export_table != nullptr
-                && _index < image->export_table->count) {
-                const auto &entry = image->export_table->entries[_index];
-                if (entry.name_hash == _name_hash && entry.sig == _sig && entry.fnptr != 0) {
-                    FnPtr verified = nullptr;
-                    memcpy(&verified, &entry.fnptr, sizeof(verified));
-                    if constexpr (std::is_void_v<R>) {
-                        verified(args...);
-                    } else {
-                        R result = verified(args...);
-                        *out = static_cast<R &&>(result);
-                    }
-                    rcu::Domain::instance().exit();
-                    return CallError::none;
+        // The callee must not let an exception escape: a C ABI boundary is not an
+        // exception boundary. The guard's destructor would still release the
+        // section on unwind, but throwing through the callee is not supported.
+        const Image *image = util::load_acquire(&_control->image);
+        if (image != nullptr
+            && image == util::load_relaxed(&_verified_image)
+            && image->export_table != nullptr
+            && _index < image->export_table->count) {
+            const auto &entry = image->export_table->entries[_index];
+            if (entry.name_hash == _name_hash
+                && entry.sig == _sig
+                && entry.fnptr != 0
+                && entry.name != nullptr
+                && strcmp(entry.name, _name.c_str()) == 0) {
+                FnPtr verified = nullptr;
+                memcpy(&verified, &entry.fnptr, sizeof(verified));
+                if constexpr (std::is_void_v<R>) {
+                    verified(args...);
+                } else {
+                    R result = verified(args...);
+                    *out = static_cast<R &&>(result);
                 }
+                return CallError::none;
             }
-            rcu::Domain::instance().exit();
         }
 
         // Slow path: full re-validation (state, table, bounds, hash + sig + name).
@@ -238,21 +281,13 @@ private:
         // only be older than the table it was validated against, and an image
         // that moved in between simply fails the pointer comparison next time.
         const Image *validated_against = util::load_acquire(&_control->image);
-        const auto *t = enter_read();
-        if (!t) return CallError::unloading;
-        if (_index >= t->count) {
-            exit_read();
-            return CallError::table_changed;
-        }
+        if (validated_against == nullptr || validated_against->export_table == nullptr) return CallError::unloading;
+        const auto *t = validated_against->export_table;
+        if (_index >= t->count) return CallError::table_changed;
         const auto &e = t->entries[_index];
-        if (e.name_hash != _name_hash || e.sig != _sig || strcmp(e.name, _name.c_str()) != 0) {
-            exit_read();
+        if (e.name_hash != _name_hash || e.sig != _sig || strcmp(e.name, _name.c_str()) != 0)
             return CallError::table_changed;
-        }
-        if (e.fnptr == 0) {
-            exit_read();
-            return CallError::invalid;
-        }
+        if (e.fnptr == 0) return CallError::invalid;
         FnPtr fn = nullptr;
         memcpy(&fn, &e.fnptr, sizeof(fn));
         util::store_relaxed(&_verified_image, validated_against);
@@ -262,20 +297,16 @@ private:
             R ret = fn(args...);
             *out = static_cast<R &&>(ret);
         }
-        exit_read();
         return CallError::none;
     }
 
-    const runtime::Table *enter_read() const noexcept {
-        rcu::Domain::instance().enter();
-        auto *img = util::load_acquire(&_control->image);
-        if (!img) {
-            rcu::Domain::instance().exit();
-            return nullptr;
-        }
-        return img->export_table;
+    // Ordinary call: establish the section, then share the guarded body.
+    CallError invoke(R *out, Args... args) const noexcept {
+        if (!_control) return CallError::not_loaded;
+        rcu::LockGuard guard(rcu::Domain::instance());
+        if (!guard.valid()) return CallError::runtime_unavailable;
+        return invoke_guarded(out, args...);
     }
-    void exit_read() const noexcept { rcu::Domain::instance().exit(); }
 
     void release_lib() noexcept {
         _control = SharedPtr<Control>{};
@@ -287,8 +318,8 @@ private:
     }
 
     SharedPtr<Control> _control;
-    // Owned copy: callers may pass a temporary std::string::c_str() (API-02).
-    std::string _name;
+    // Owned copy: callers may pass a temporary std::string::c_str().
+    OwnedText _name;
     runtime::name_hash_t _name_hash = 0;
     runtime::index_t _index = ~runtime::index_t{0};
     bool _valid = false;

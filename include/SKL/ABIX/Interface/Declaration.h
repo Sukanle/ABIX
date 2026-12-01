@@ -273,9 +273,6 @@ struct member_adapter<Member> {
         list(SKL_ABIX_INTERFACE_FORWARD)                                                   \
     }
 
-// Backward-compatible spelling for the inline/exclusive data macro.
-#define SKL_ABIX_INTERFACE_DATA(type, list, ...) SKL_ABIX_INTERFACE_UNIQUE_DATA(type, list, __VA_ARGS__)
-
 #define SKL_ABIX_INTERFACE_SHARED_DATA(type, list, ...)                                            \
     struct __VA_ARGS__ Shared##type : public skl::abix::poly::SharedInterfaceProxy<type##Traits> { \
         using SharedInterfaceProxy<type##Traits>::SharedInterfaceProxy;                            \

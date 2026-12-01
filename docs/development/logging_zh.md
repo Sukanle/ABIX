@@ -36,24 +36,22 @@ ABIX 不链接 fmt、fmtlog 或 Quill。sink 只观察诊断事件，不能改�
 `Log.h` 提供：
 
 - `LogLevel` —— `Debug`、`Info`、`Warning`、`Error`、`Off`。
-- `log_sink_t` —— 兼容的 `(LogLevel, const char *)` 回调。
 - `LogRecord` / `log_record_sink_t` —— 带 `message`、`length`、`truncated` 的长度感知回调。
-- `LogState` —— 显式的 sink、record sink 和级别所有者。
+- `LogState` —— 显式的 sink 和级别所有者。
 - `default_log_state()` —— 单个镜像内的便利状态。
-- `set_log_sink`、`set_log_record_sink`、`set_log_level` 及读取函数。
+- `set_log_record_sink`、`set_log_level` 及读取函数。
 - `log` 以及 `ABIX_LOG_*`、`ABIX_LOG_*_TO` 宏。
 
 默认 sink 为 `nullptr`，宿主安装前 ABIX 不产生输出。默认运行时阈值为 `Warning`；宿主可以降到 `Debug`、升到 `Error`，或用 `Off` 完全关闭。
 
 ## 线程与回调规则
 
-- 便利 `LogState` 始终线程安全：sink、record sink 和阈值使用 ABIX 原子 load/store。其他线程记录日志时设置这些状态是支持的。
+- 便利 `LogState` 始终线程安全：sink 和阈值使用 ABIX 原子 load/store。其他线程记录日志时设置这些状态是支持的。
 - `SingleThreadedLogState` 是显式的固定 sink / 单线程类型；宿主必须在工作线程启动前完成配置，或自行提供同步。
 - 回调在记录日志的线程同步执行；ABIX 调用回调时不持有日志锁。
 - `message` 指向栈缓冲区，只在回调执行期间有效。异步后端必须在返回前复制。
 - 回调不得抛出异常。`log()` 是 `noexcept`；异常逸出会终止进程。
 - 回调可以重入日志 API，但不得形成无界递归。
-- 兼容回调无法获知截断信息；需要 `length` / `truncated` 时使用 `log_record_sink_t`。
 - 缓冲区为 1 KiB。`length` 不包含 NUL；格式化结果放不下时 `truncated` 为 true。
 - 运行时过滤在 `vsnprintf` 之前执行；编译期关闭级别会完全移除调用。
 

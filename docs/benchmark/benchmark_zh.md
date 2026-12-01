@@ -51,7 +51,7 @@ Agent 效率基准（TROI）是另一项独立的关注，记录在 AMC 仓库�
 
 ### ABIX 其他路径
 
-`bench_all` 还覆盖调用方式、线性查找与 HashIndex 交叉点、ABI resolve、reload 和 DLL 场景。这些测试的指标不同，不能与 EBR 吞吐量混成一张"总排名"表。两个平台的对照同样按类别分开给出（第 5 节）。
+`bench_all` 还覆盖调用方式、线性查找与 HashIndex 交叉点、ABI resolve、reload 和 DLL 场景。分配器（`BM_Allocator_*` / `BM_Mem_*`）、引用计数（`BM_RefCount/*`）、句柄文本（`BM_Text/*`）、HashIndex 命中/miss/热重建（`BM_HashIndex_Lookup*`、`BM_HashIndex_Rebuild`）以及 EBR reader 槽位与线程 churn（`BM_EBR_ReaderSlotClaimRelease`、`BM_EBR_ThreadChurn`）作为回归基线一并放在 `bench_all` 里。这些测试的指标不同，不能与 EBR 吞吐量混成一张"总排名"表。两个平台的对照同样按类别分开给出（第 5 节）。
 
 ## 3. 工作负载语义
 
@@ -87,6 +87,8 @@ read_heavy:      9,000,000 reads + 900,000 retires + 100,000 syncs
 | ABIX 选项 | `SKL_ABIX_DEVELOPMENT=OFF`                                                       | 同                                              |
 | RCU 布局  | `sizeof(rcu_domain)=192`（3 条 cache line）、`epoch alignas=64`、`epoch_batch=8` | 同                                              |
 
+§5.1–5.6 的数据来自 2026-10-18 的 Windows/Linux 双系统采集；§5.7 的三档亲和性数据于 2026-11-29 在 Linux 侧重跑（commit `834c5c4`，governor=`performance`，`--repetitions 5`，默认 `--benchmark_min_time=0.5s`，每家族一个进程）。
+
 两个对照平台都是 **x86-64**。ABIX 的二进制能力层已经适配 AArch64——ELF `EM_AARCH64`、Mach-O `CPU_TYPE_ARM64`、PE `0xaa64` 都映射到 `Architecture::arm64`，`.abix` 的 `arch` 字段也包含 aarch64（见 [`docs/abix/abix_zh.md`](../abix/abix_zh.md)）。AArch64 构建与完整基准套件已在 Apple Silicon 笔记本上验证可端到端运行（**MacBook Air M4，16 GB，无主动散热**），即**可移植性已确认**；但**本文不给出 ARM 性能数字**：
 
 > 该机器的操作系统、内存容量和散热预算与第 5 节对照的两个 x86-64 平台差距过大，其绝对吞吐量没有参考意义。
@@ -117,6 +119,11 @@ python tools/run_bench.py --repetitions 5
 # 单个家族 + P-core 绑定对照
 python tools/run_bench.py BM_EBR_SyncPhase --pin auto --repetitions 5
 python tools/run_bench.py BM_EBR_SyncPhase --pin all  --repetitions 5
+
+# §5.7 的三档亲和性采集（每个模式独立目录，避免 JSON 互相覆盖）
+python tools/run_bench.py --pin all --repetitions 5 --out build/bench/all   # C20
+python tools/run_bench.py --pin p   --repetitions 5 --out build/bench/p     # P8 (CPU 0-7)
+python tools/run_bench.py --pin e   --repetitions 5 --out build/bench/e     # E12 (CPU 8-19)
 ```
 
 `run_bench.py` 用 `bench_all --benchmark_list_tests` 自动发现家族；所有 Google Benchmark 套件都已并入 `bench_all`，默认不再额外运行独立可执行文件。每个家族的 JSON 里含 `context` 字段（`cpu_scaling_enabled`、`aslr_enabled`、`load_avg`、`mhz_per_cpu`、缓存拓扑），可直接用于核对采集前提。
@@ -142,7 +149,9 @@ python tools/run_bench.py BM_EBR_SyncPhase --pin all  --repetitions 5
 
 ## 5. 代表性结果（跨平台对照）
 
-以下均为 `cpu_time` 的 5 次重复聚合 mean（ns/op，标注除外），每家族一个进程。"倍数"列 = Windows ÷ Linux，**大于 1 表示 Linux 更快**。
+以下 5.1–5.6 均为 `cpu_time` 的 5 次重复聚合 mean（ns/op，标注除外），每家族一个进程；5.7 改用 `real_time`，见该节说明。"倍数"列 = Windows ÷ Linux，**大于 1 表示 Linux 更快**。
+
+> **数据批次。** 5.1–5.6 是 2026-10-18 的 Windows/Linux 跨平台基线；5.7 是 2026-11-29 在 Linux 上按 C20/P8/E12 三档亲和性重跑的 改动前基线（commit `834c5c4`）；5.8 是热路径改动后的刷新。2026-11-29 的 reader 快路径修复把 RCU 读侧从 acquire/release + 可增长读者链表改成 seq_cst 握手 + 固定槽位，因此 `BM_EBR_EnterExit`、`BM_EBR_ProtectedLoad`、`BM_EBR_ReaderScalability`、`BM_ABIX_HandleRcuBracket`、`BM_ABIX_Call`、`BM_ABIX_Call_Stamped` 等 reader/括号相关数字不能与 5.1/5.2 的旧值直接比较；改动前基线看 5.7，当前 reader/括号数字看 5.8。
 
 ### 5.1 EBR fast path、同步与回收
 
@@ -174,6 +183,8 @@ python tools/run_bench.py BM_EBR_SyncPhase --pin all  --repetitions 5
 - `BM_EBR_ReclaimBatch` 的每项成本：Linux 在批量 ≥ 100 后稳定在 **16.3 ns/项**，Windows 在 **24～32 ns/项**之间波动。每个 item 是一次 `new int(42)` + 一个延迟 `delete`，所以斜率基本就是平台分配器的路径成本。**线性性**是 ABIX 的性质（两平台都线性），**斜率**由平台分配器决定。
 
 ### 5.2 原子操作与调用开销
+
+> 本节的 Windows/Linux 采集早于 §5.7 的 reader 快路径修复，也早于调用快路径加入 name `strcmp`。它保留为历史平台数据；当前 x86-64 调用成本请看 §5.8（C20/P8 为 5.10 ns）。
 
 | 基准                           | Windows 11 | CachyOS Linux |  倍数 |
 | ------------------------------ | ---------: | ------------: | ----: |
@@ -290,70 +301,245 @@ python tools/run_bench.py BM_EBR_SyncPhase --pin all  --repetitions 5
 - **`role_based` 随读线程数增长**：1T→20T 约 80～100×，与线程数同阶（读侧只做 enter/exit，无协调）。Windows 的 20T 比 Linux 高 8%～17%，与 5.2 节的多线程争用差异同源（20T 必然有线程落在 E-core 上）。
 - **一处未解释的差异**：`synthetic_mixed` 的 1T 档 Linux 比 Windows 快 12%～51%，而 20T 档两者一致（≤ 3%）。同批采集里其它 1T 基准差异都在 ±10% 内，因此不能用"频率更高"统一解释。**引用 workload 的 1T 绝对值时请在同一平台内比较**；sd 很小（1T read_heavy 合计 0.43 M），这不是噪声。
 
-### 5.7 CPU 亲和性（P8 / E12 / C20）
+### 5.7 CPU 亲和性重测（C20 / P8 / E12）
 
-i7-14700K 是 8 P-core + 12 E-core 的混合设计。本节固定其余变量、只改变 CPU 亲和性掩码来对比三种配置：**P8** = `--pin p`（8 个 P-core）、**E12** = `--pin e`（12 个 E-core）、**C20** = `--pin all`（不限制，全部 20 个逻辑核都可调度）。第 5.1–5.6 节的基线数据即对应 P8（`--pin auto`，默认只绑 P-core）。本节数据来自 2026-10-18 的一轮专项采集（Windows 21:08–22:07、Linux 23:21–23:58），环境与第 4.1、4.2 节一致，唯一变量是亲和性掩码。
+i7-14700K 是 8 P-core + 12 E-core 的混合设计。本节固定其余变量，只改变 CPU 亲和性掩码：
+
+- **C20** = `--pin all`，全部 20 个逻辑核可调度（不设亲和性）；
+- **P8** = `--pin p`，CPU 0–7，8 个 P-core；
+- **E12** = `--pin e`，CPU 8–19，12 个 E-core。
+
+数据来自 2026-11-29 16:26–17:29 的 Linux 专项采集（commit `834c5c4`，governor=`performance`，`--repetitions 5`，每家族一个进程，默认 `--benchmark_min_time=0.5s`），命令见 §4.3。表中是 `real_time` 的 5 次重复聚合 mean：单线程行与 `cpu_time` 相同，多线程行用 wall time 更能反映超订与跨簇的真实代价。`P8/C20`、`E12/C20` 是耗时比，**大于 1 表示该配置更慢**。
 
 **单线程热路径（ns/op）**
 
-| 基准                   | Win P8 | Win E12 | Win C20 | Lin P8 | Lin E12 | Lin C20 |
-| ---------------------- | -----: | ------: | ------: | -----: | ------: | ------: |
-| `BM_Atomic_Inc_U32`    |  3.345 |   4.551 |   3.376 |  3.350 |   4.547 |   3.346 |
-| `BM_Atomic_Load_U32`   |  0.188 |   0.234 |   0.188 |  0.186 |   0.233 |   0.186 |
-| `BM_Atomic_CAS_U32`    |  5.062 |   5.062 |   5.000 |  5.035 |   5.027 |   5.036 |
-| `BM_DirectCall`        |  0.092 |   0.117 |   0.094 |  0.093 |   0.117 |   0.093 |
-| `BM_StdFunctionCall`   |  0.858 |   1.401 |   0.858 |  0.745 |   0.967 |   0.745 |
-| `BM_ABIX_Call`         |  2.942 |  11.544 |   2.942 |  2.985 |   4.664 |   2.994 |
-| `BM_ABIX_Call_Stamped` |  2.302 |   8.000 |   2.324 |  2.206 |   3.498 |   2.203 |
-| `BM_Strcmp_ShortName`  |  0.746 |   4.934 |   0.746 |  0.931 |   2.565 |   0.935 |
+| 基准                           |   C20 |    P8 |    E12 | P8/C20 | E12/C20 |
+| ------------------------------ | ----: | ----: | -----: | -----: | ------: |
+| `BM_ABIX_Atomic_Load_U32`      | 0.190 | 0.188 |  0.233 |   0.99 |    1.23 |
+| `BM_ABIX_Atomic_Inc_U32`       | 3.409 | 3.416 |  4.553 |   1.00 |    1.34 |
+| `BM_Atomic_CAS_U32`            | 5.045 | 5.045 |  5.033 |   1.00 |    1.00 |
+| `BM_DirectCall`                | 0.093 | 0.094 |  0.117 |   1.01 |    1.25 |
+| `BM_StdFunctionCall`           | 1.306 | 1.323 |  1.467 |   1.01 |    1.12 |
+| `BM_ABIX_Call_Raw`             | 1.139 | 1.124 |  1.634 |   0.99 |    1.43 |
+| `BM_ABIX_Call`                 | 9.093 | 9.013 | 11.672 |   0.99 |    1.28 |
+| `BM_ABIX_HandleRcuBracket`     | 8.182 | 8.083 |  9.689 |   0.99 |    1.18 |
+| `BM_EBR_EnterExit`             | 6.332 | 6.424 |  9.688 |   1.01 |    1.53 |
+| `BM_Domain_EnterExit_Instance` | 8.972 | 9.007 | 10.516 |   1.00 |    1.17 |
+| `BM_Strcmp_ShortName`          | 1.222 | 1.211 |  3.036 |   0.99 |    2.48 |
 
-**符号查找与解析（ns/op）**
+**分配器与句柄文本（ns/op）**
 
-| 基准                                 |    Win P8 |   Win E12 |   Win C20 |    Lin P8 |   Lin E12 |   Lin C20 |
-| ------------------------------------ | --------: | --------: | --------: | --------: | --------: | --------: |
-| `LookupCross/uniform/hash_index/16`  |     5.999 |    15.318 |     6.188 |     5.927 |    10.607 |     5.931 |
-| `LookupCross/uniform/hash_index/16K` |    14.690 |    26.744 |    15.555 |    14.029 |    24.465 |    13.854 |
-| `LookupCross/uniform/linear/16`      |    19.587 |    26.800 |    19.587 |    18.082 |    25.464 |    18.067 |
-| `LookupCross/uniform/linear/16K`     | 1,556.919 | 5,031.250 | 1,562.500 | 1,553.568 | 5,039.891 | 1,550.864 |
-| `LookupCross/zipf/hash_index/16`     |     6.138 |    15.123 |     6.083 |     5.925 |    10.603 |     5.924 |
-| `BM_Resolve_Linear`                  |   206.055 |         — |         — |   202.701 |   871.156 |   202.393 |
-| `BM_ResolvePath_OneHash`             |         — |         — |         — |     5.483 |    11.980 |     5.538 |
+| 基准                              |       C20 |        P8 |       E12 | P8/C20 | E12/C20 |
+| --------------------------------- | --------: | --------: | --------: | -----: | ------: |
+| `BM_Malloc_Free`                  |     3.536 |     3.610 |     5.384 |   1.02 |    1.52 |
+| `BM_Allocator_AllocFree`          |     4.014 |     4.074 |     8.457 |   1.02 |    2.11 |
+| `BM_Allocator_AllocFreeTemporary` |     4.157 |     4.149 |     8.695 |   1.00 |    2.09 |
+| `BM_Allocator_Aligned64`          |     7.444 |     7.483 |    10.800 |   1.01 |    1.45 |
+| `BM_Mem_CreateDestroy`            |     4.073 |     4.036 |     8.935 |   0.99 |    2.19 |
+| `BM_Mem_CreateDestroyTemporary`   |     4.091 |     4.077 |     8.711 |   1.00 |    2.13 |
+| `BM_Allocator_Batch/16`           |    83.622 |    84.038 |   147.731 |   1.00 |    1.77 |
+| `BM_Allocator_Batch/256`          | 3,170.276 | 3,198.084 | 5,111.057 |   1.01 |    1.61 |
+| `BM_Text/owned_assign`            |     4.164 |     4.167 |     8.675 |   1.00 |    2.08 |
+| `BM_Text/std_assign`              |     6.360 |     6.267 |     8.215 |   0.99 |    1.29 |
+| `BM_Text/owned_assign_reuse`      |     4.120 |     4.162 |     8.646 |   1.01 |    2.10 |
+| `BM_Text/std_assign_reuse`        |     3.351 |     3.340 |     4.436 |   1.00 |    1.32 |
 
-> Windows 侧 `BM_Resolve_Linear` 的一处参考值取自第 5.3 节（该家族未做三档采集）；`—` 表示本次未采集。
+**查找、解析与 HashIndex（ns/op）**
+
+| 基准                                         |        C20 |         P8 |        E12 | P8/C20 | E12/C20 |
+| -------------------------------------------- | ---------: | ---------: | ---------: | -----: | ------: |
+| `BM_FindIndex_Only`                          |      4.843 |      4.877 |      8.879 |   1.01 |    1.83 |
+| `BM_Resolve_WithEBR`                         |     10.991 |     11.009 |     13.673 |   1.00 |    1.24 |
+| `BM_Resolve_Linear`                          |    204.283 |    203.738 |    871.516 |   1.00 |    4.27 |
+| `BM_Resolve_Linear_80_20`                    |    210.242 |    208.781 |    829.964 |   0.99 |    3.95 |
+| `BM_Resolve_Linear_Random`                   |    108.186 |    108.228 |    384.812 |   1.00 |    3.56 |
+| `BM_HashIndex_Build/1K`                      |    709.399 |    716.554 |  1,545.889 |   1.01 |    2.18 |
+| `BM_HashIndex_Build/16K`                     | 47,472.026 | 47,905.908 | 66,818.421 |   1.01 |    1.41 |
+| `BM_HashIndex_LookupHit/64`                  |      2.927 |      2.926 |      4.833 |   1.00 |    1.65 |
+| `BM_HashIndex_LookupHit/16384`               |      3.395 |      3.430 |      6.482 |   1.01 |    1.91 |
+| `BM_HashIndex_LookupMiss/64`                 |      1.307 |      1.312 |      2.706 |   1.00 |    2.07 |
+| `BM_HashIndex_LookupMiss/16384`              |      1.105 |      1.135 |      2.105 |   1.03 |    1.91 |
+| `BM_HashIndex_Rebuild/4096`                  |  4,008.491 |  4,054.912 |  7,163.487 |   1.01 |    1.79 |
+| `BM_HashIndex_Rebuild/16384`                 | 47,935.408 | 48,245.101 | 65,244.564 |   1.01 |    1.36 |
+| `BM_ABIX_LookupCross/uniform/hash_index/16K` |     14.589 |     14.471 |     24.887 |   0.99 |    1.71 |
+| `BM_ABIX_LookupCross/uniform/linear/16K`     |  1,577.676 |  1,573.483 |  5,045.833 |   1.00 |    3.20 |
+
+**引用计数（ns/op）**
+
+| 基准                          |     C20 |      P8 |     E12 | P8/C20 | E12/C20 |
+| ----------------------------- | ------: | ------: | ------: | -----: | ------: |
+| `BM_RefCount/abix_ref`        |   0.373 |   0.377 |   0.599 |   1.01 |    1.60 |
+| `BM_RefCount/abix_shared/1T`  |   6.714 |   6.764 |   8.577 |   1.01 |    1.28 |
+| `BM_RefCount/abix_shared/8T`  | 131.058 | 117.505 | 152.520 |   0.90 |    1.16 |
+| `BM_RefCount/abix_shared/16T` | 232.902 | 227.979 | 325.713 |   0.98 |    1.40 |
+| `BM_RefCount/std_shared/1T`   |   9.388 |   9.381 |  12.493 |   1.00 |    1.33 |
+| `BM_RefCount/std_shared/8T`   | 178.256 | 172.157 | 273.941 |   0.97 |    1.54 |
+| `BM_RefCount/std_shared/16T`  | 319.702 | 321.690 | 573.818 |   1.01 |    1.79 |
+
+**EBR fast path 与 reader 槽位（ns/op）**
+
+| 基准                                |         C20 |          P8 |         E12 | P8/C20 | E12/C20 |
+| ----------------------------------- | ----------: | ----------: | ----------: | -----: | ------: |
+| `BM_EBR_ReaderScalability/1T`       |       6.339 |       6.356 |       9.571 |   1.00 |    1.51 |
+| `BM_EBR_ReaderScalability/8T`       |      54.778 |      47.349 |      81.024 |   0.86 |    1.48 |
+| `BM_EBR_ReaderScalability/16T`      |      63.768 |      38.332 |      82.675 |   0.60 |    1.30 |
+| `BM_EBR_ReaderScalability/20T`      |      70.116 |      38.134 |      71.996 |   0.54 |    1.03 |
+| `BM_EBR_ReaderScalability/32T`      |      59.109 |      39.225 |      64.066 |   0.66 |    1.08 |
+| `BM_EBR_ReaderSlotClaimRelease/1T`  |      23.127 |      23.062 |      27.994 |   1.00 |    1.21 |
+| `BM_EBR_ReaderSlotClaimRelease/16T` |   4,960.176 |   4,907.549 |   9,076.416 |   0.99 |    1.83 |
+| `BM_EBR_ThreadChurn/1T`             |  13,046.371 |   8,885.735 |  16,397.573 |   0.68 |    1.26 |
+| `BM_EBR_ThreadChurn/16T`            | 138,485.901 | 129,594.865 | 248,252.829 |   0.94 |    1.79 |
+
+**EBR 同步、宽限期与回收（ns/op）**
+
+| 基准                                  |         C20 |          P8 |         E12 | P8/C20 | E12/C20 |
+| ------------------------------------- | ----------: | ----------: | ----------: | -----: | ------: |
+| `BM_EBR_Synchronize`                  |       7.361 |       7.255 |      10.210 |   0.99 |    1.39 |
+| `BM_EBR_TryCollect_Empty`             |       4.735 |       4.673 |       5.778 |   0.99 |    1.22 |
+| `BM_EBR_GracePeriod/10`               |      81.349 |      83.451 |     115.287 |   1.03 |    1.42 |
+| `BM_EBR_GracePeriod/1000000`          | 125,012.733 | 125,070.271 | 124,999.094 |   1.00 |    1.00 |
+| `BM_EBR_ReclaimBatch/1`               |      37.569 |      37.463 |      55.022 |   1.00 |    1.46 |
+| `BM_EBR_ReclaimBatch/10000`           | 158,298.703 | 155,949.799 | 259,011.822 |   0.99 |    1.64 |
+| `BM_EBR_SyncPhase/1T`                 |       7.956 |       7.933 |       9.237 |   1.00 |    1.16 |
+| `BM_EBR_SyncPhase/8T`                 |     712.444 |     748.743 |     914.744 |   1.05 |    1.28 |
+| `BM_EBR_SyncPhase/20T`                |   2,876.113 |   4,253.468 |  12,145.183 |   1.48 |    4.22 |
+| `BM_EBR_WriterScalability/8 readers`  |     154.144 |     246.602 |     391.604 |   1.60 |    2.54 |
+| `BM_EBR_WriterScalability/16 readers` |     201.835 |  29,796.988 |   8,247.448 | 147.63 |   40.86 |
+
+**有界 writer（`synchronize_until`，1 ms 上限）**
+
+| 基准                                 |  C20 ns |       P8 ns |     E12 ns | 超时 C20 | 超时 P8 | 超时 E12 |
+| ------------------------------------ | ------: | ----------: | ---------: | -------: | ------: | -------: |
+| `BM_EBR_WriterScalabilityBounded/8`  | 613.939 |   1,135.235 |  1,395.940 |    0.00% |   0.03% |    0.00% |
+| `BM_EBR_WriterScalabilityBounded/16` | 900.646 | 126,659.004 | 67,497.102 |    0.00% |   9.19% |    2.11% |
 
 **多线程竞争（16T，ns/op）**
 
-| 基准                                  | Win P8 | Win E12 | Win C20 | Lin P8 | Lin E12 | Lin C20 |
-| ------------------------------------- | -----: | ------: | ------: | -----: | ------: | ------: |
-| `BM_Atomic_IncShared/threads:16`      | 70.117 |  58.665 |  99.792 | 49.538 | 153.281 | 111.349 |
-| `BM_Atomic_PerThread_Inc/threads:16`  | 53.951 |  46.735 |  89.111 | 51.855 | 142.240 | 121.261 |
-| `BM_Atomic_Inc_Contention/threads:16` |      — |       — |       — | 50.724 | 113.694 | 112.195 |
+| 基准                           |     C20 |      P8 |     E12 | P8/C20 | E12/C20 |
+| ------------------------------ | ------: | ------: | ------: | -----: | ------: |
+| `BM_Atomic_IncShared/16T`      | 110.964 |  89.368 | 206.230 |   0.81 |    1.86 |
+| `BM_Atomic_PerThread_Inc/16T`  | 109.508 | 116.545 | 205.240 |   1.06 |    1.87 |
+| `BM_Atomic_Inc_Contention/16T` | 106.125 | 123.183 | 126.820 |   1.16 |    1.20 |
 
-**EBR 扩展性（ns/op）**
+**接口与热重载（ns/op）**
 
-| 基准                               |  Win P8 | Win E12 |   Win C20 |    Lin P8 |   Lin E12 |   Lin C20 |
-| ---------------------------------- | ------: | ------: | --------: | --------: | --------: | --------: |
-| `EBR_ReaderScalability/threads:1`  |   0.547 |   1.094 |     0.675 |     0.466 |     0.816 |     0.466 |
-| `EBR_ReaderScalability/threads:32` |   0.523 |   1.122 |     0.746 |     0.474 |     0.850 |     0.750 |
-| `EBR_WriterScalability/8/4`        | 202.148 | 661.281 |   150.670 |   377.472 |   285.987 |   317.145 |
-| `EBR_SyncPhase/8T`                 | 562.668 | 347.656 |   730.469 |   769.545 | 1,036.315 |   830.274 |
-| `EBR_SyncPhase/20T`                |       — |       — | 2,906.250 | 1,797.147 | 4,126.695 | 2,895.090 |
+| 基准                               |       C20 |        P8 |        E12 | P8/C20 | E12/C20 |
+| ---------------------------------- | --------: | --------: | ---------: | -----: | ------: |
+| `BM_Interface_Direct`              |     0.188 |     0.189 |      0.303 |   1.01 |    1.61 |
+| `BM_Interface_ProxyCall`           |     0.748 |     0.757 |      0.845 |   1.01 |    1.13 |
+| `BM_Interface_LeaseAcquireRelease` |    10.356 |    10.308 |     14.242 |   1.00 |    1.38 |
+| `BM_Interface_ModuleFindFirst`     |     1.222 |     1.231 |      2.583 |   1.01 |    2.11 |
+| `BM_Interface_ModuleRegister`      |    66.423 |    66.588 |    104.860 |   1.00 |    1.58 |
+| `BM_Reload_SamePath`               |   182.346 |   182.511 |    268.302 |   1.00 |    1.47 |
+| `BM_Reload_AlternatingPaths`       | 3,113.238 | 3,106.624 |  5,718.733 |   1.00 |    1.84 |
+| `BM_Reload_LoadOnly`               | 9,892.413 | 9,903.119 | 18,700.371 |   1.00 |    1.89 |
+| `BM_Object_LoadUnload`             | 3,665.683 | 3,666.954 |  6,999.865 |   1.00 |    1.91 |
 
-**热重载（ns/op）**
+**EBR workload（Mops/s，wall clock）**
 
-| 基准                   |     Win P8 |    Win E12 |    Win C20 |    Lin P8 |    Lin E12 |   Lin C20 |
-| ---------------------- | ---------: | ---------: | ---------: | --------: | ---------: | --------: |
-| `BM_Reload_SamePath`   |  3,632.806 |  5,998.884 |  3,574.916 |   166.428 |    229.334 |   168.319 |
-| `BM_Reload_LoadOnly`   | 48,242.188 | 94,164.323 | 48,759.459 | 8,580.031 | 16,438.093 | 8,502.812 |
-| `BM_Object_LoadUnload` | 12,779.018 | 25,020.870 | 12,555.804 | 3,483.972 |  6,539.611 | 3,509.796 |
+| 负载（Mops/s，wall clock）       |   C20 |    P8 |   E12 | P8/C20 | E12/C20 |
+| -------------------------------- | ----: | ----: | ----: | -----: | ------: |
+| `synthetic_mixed/read_heavy/1T`  | 127.0 | 128.8 |  83.8 |   1.01 |    0.66 |
+| `synthetic_mixed/read_heavy/8T`  | 120.3 | 138.7 |  94.1 |   1.15 |    0.78 |
+| `synthetic_mixed/read_heavy/20T` | 183.0 |  34.4 |  32.1 |   0.19 |    0.18 |
+| `role_based/read_heavy/1T`       | 106.2 | 107.4 |  72.9 |   1.01 |    0.69 |
+| `role_based/read_heavy/8T`       | 152.3 | 167.1 | 113.7 |   1.10 |    0.75 |
+| `role_based/read_heavy/20T`      | 278.3 | 451.7 | 258.2 |   1.62 |    0.93 |
 
-**要点**：
+**要点**
 
-- **单线程：P8 ≈ C20 ≫ E12，且与平台无关**。两个平台上 C20/P8 都落在 1.00× 附近，而 E12/P8 为 1.25–1.36×（原子与调用），在访存密集路径上进一步拉大：Linux 侧 `BM_Resolve_Linear` 4.30×、`BM_Resolve_Linear_80_20` 3.98×、`BM_Interface_ModuleFindFirst` 3.65×、`BM_Strcmp_ShortName` 2.75×；Windows 侧 `BM_Strcmp_ShortName` 6.61×、`BM_ABIX_Call` 3.92×。这说明两个平台的调度器在"不限制"时都把计算密集线程留在 P-core。**单线程性能由核心类型决定，与可用核数无关**。
-- **多线程竞争：两平台结论相反**。16T 的 `IncShared`/`PerThread_Inc` 上，Windows 的 E12 反而优于 P8（58.665 vs 70.117，与"12 个 E-core 之间的通信比跨 P/E 簇更省"一致）；Linux 的 E12 却显著劣于 P8（153.281 vs 49.538，约 3.1×）。C20 在两个平台上都劣于 P8（Windows 99.792、Linux 111.349），即"跨 P/E 簇 + 超额订阅"会抬高一致性成本。这是第 6 节"尚未定论"一栏的近因之一，但**不足以解释 8T 档**——8T 未超出 P-core 数，仍需单独定位。
-- **同步：两平台结论同样相反**。`EBR_SyncPhase/8T` 在 Windows 上 E12 最优（347.656 vs P8 562.668），在 Linux 上 E12 最差（1,036.315 vs P8 769.545）。
-- **热重载**：E12 为 P8 的 1.65–2.09×，C20 与 P8 一致（0.99–1.02×）——该路径同样由核心类型而非核数决定，且与第 5.4 节的平台 loader 差异彼此独立。
-- **引用规则**：亲和性 / 核心类型结论与第 6 节一致，**必须区分平台**；同一平台内以 P8 为基线、用相对值比较，不要把不同平台的 C20/E12 绝对值混排。
+- **单线程：C20 ≈ P8，E12 的代价按路径类型分层。** C20/P8 的比值在 0.99–1.01 之间，说明默认调度本来就把单线程留在 P-core，限制到 8 个 P-core 不改变绝对性能。E12 上原子 load 1.23×、RMW 1.34×、直接调用 1.25×、`strcmp` 2.48×；`CAS` 是 1.00×，说明它由缓存一致性而不是核心频率决定。
+- **RCU reader 快路径的 6.33 ns 是改动前成本，不是协议下限。** 改前 `BM_EBR_EnterExit` 在 C20 上是 6.33 ns（E12 9.69 ns），`BM_ABIX_HandleRcuBracket` 8.18 ns，`BM_ABIX_Call` 9.09 ns。2026-11-29 的 reader 快路径修复用 seq_cst 发布-复查握手换掉了 acquire/release，并把读者链表换成固定槽位；§5.1 里 0.5 ns 的 EnterExit 属于修复前的实现。本次改动（release exit + 缓存 Domain 指针）把这三条路径降到 **4.73 / 4.88 / 5.10 ns**；C20/P8/E12 的刷新值见 §5.8，两批数据不要混用。
+- **分配器：默认表只比 malloc 多约 0.5 ns，但 E12 放大了差距。** `BM_Allocator_AllocFree` 4.01 ns vs `BM_Malloc_Free` 3.54 ns（C20），E12 上分别是 8.46 vs 5.38 ns（2.11× vs 1.52×）——多出来的状态检查与间接调用在 E-core 上更贵。`OwnedText` 首次 assign 比 `std::string` 快（4.16 vs 6.36），复用 assign 反而慢（4.12 vs 3.35）：`OwnedText::assign` 按契约每次释放再分配，`std::string` 保留 capacity。
+- **查找：线性扫描对核心类型最敏感（E12 4.27×），HashIndex 命中/miss 约 1.9×，`BM_Resolve_WithEBR` 只有 1.24×。** 后者被 EBR 括号和短路径主导，访存延迟被摊薄。16K 的 HashIndex build/rebuild 约 47 µs，E12 1.36–1.41×。
+- **引用计数：单线程 `SharedPtr` 6.71 ns，`std::shared_ptr` 9.39 ns；16T 同对象争用时 C20 与 P8 接近（233 vs 228 ns），E12 326 ns（1.40×）。** 多出的核数没有收益，因为所有线程都在同一条 refcount 缓存行上；E-core 的一致性延迟更高。
+- **同步与宽限期：`Synchronize` 7.36 ns、`SyncPhase/1T` 7.96 ns 与旧基线同量级；`GracePeriod/1000000` 三档都是 125 µs**，因为它是 reader 临界区里的 `busy_wait_ns`，与核心类型无关，是一个很好的"测量本身没有被亲和性污染"的对照。`SyncPhase/20T` 在 E12 上 12.1 µs（C20 2.88 µs，4.22×），20 个线程在 12 个 E-core 上超订并在同一个 epoch 行上争用。
+- **reader 数超过物理核数会制造"像死锁"的长等待。** `BM_EBR_WriterScalability/16 readers`：C20 202 ns，P8 29.8 µs（147.6×），E12 8.25 µs（40.9×）。有界版本 `/16` 在 P8 上 126.7 µs、9.19% grace period 超时；E12 67.5 µs、2.11%；C20 0.90 µs、0%。这再次确认是调度器抢占 + 无界 grace wait，而不是 EBR 死锁；reader 数 ≤ 物理核数，或用 `synchronize_until` 给上限。
+- **接口与热重载：C20 ≈ P8，E12 1.38–2.11×；短分支路径例外**（`Interface_CachedCall`/`ProxyCall` 约 1.1×）。重载仍由 OS loader 主导，E12 的 1.9× 与 §5.4 的 Windows/Linux 差异是两件独立的事。
+- **workload：`synthetic_mixed` 的 20T 在 P8 上只有 34.4 Mops/s（C20 183.0），因为 20 个线程在 8 个 P-core 上超订，并在 retire/sync 点互相等待；`role_based` 的纯 reader 负载在 P8 上反而最高（451.7 vs C20 278.3），因为避开了跨 P/E 簇的槽位/epoch 行争用。** Mops/s 由 `real_time` 与固定的 10,000,000 ops/迭代计算，不是 GB 的 `items_per_second`（后者在多线程下的口径会混入线程数）。
+- **引用规则：** 本节是 Linux 单平台数据；跨平台比较仍以 §5.1–5.6 的 2026-10-18 基线为准。reader/EBR 括号数字必须引用 §5.8（改动后）；§5.7 是这些路径的改动前基线。P8/E12 的线程数超过物理核数时只用于观察退化，不作为扩展性上限。
+
+### 5.8 热路径改动后的刷新
+
+5.7 采集之后合入两处实现层改动：`Domain::exit()` 用 release store 发布静止态，不再付第二条 seq_cst `xchg`；`Domain::instance()` 每个镜像缓存一次进程级指针，不再每次访问都跨 C ABI。两者都不改变 RCU 协议、Domain 的所有权或跨 DSO 的同一性契约。正确性论证见 [`docs/abix/api.md`](../abix/api.md) 的读侧内存序说明，`test/rcu/rcu_tso_check.py` 是对发布/退出握手的穷举 TSO 模型，内存序一旦放宽就会失败。
+
+下表于 2026-11-29 在与 5.7 相同的主机和构建配置上重跑（Linux，governor=`performance`，`--repetitions 5`，每家族一个进程，`cpu_time`；C20 = 全部 20 个 CPU，P8 = CPU 0–7，E12 = CPU 8–19）。只列出包含 reader 括号或每次调用 `instance()` 的路径；`Interface_*`、HashIndex、allocator、refcount 与 reload 行没有变化，仍引用 5.7。
+
+| Benchmark                      | 改前（C20） |  C20 |   P8 |   E12 | P8/C20 | E12/C20 |
+| ------------------------------ | ----------: | ---: | ---: | ----: | -----: | ------: |
+| `BM_EBR_EnterExit`             |        6.42 | 4.73 | 4.71 |  5.84 |   1.00 |    1.23 |
+| `BM_EBR_ProtectedLoad`         |        6.47 | 4.73 | 4.73 |  5.56 |   1.00 |    1.18 |
+| `BM_Domain_EnterExit_Instance` |        9.08 | 4.73 | 4.73 |  5.98 |   1.00 |    1.26 |
+| `BM_Domain_EnterExit_Hoisted`  |        6.41 | 4.73 | 4.72 |  5.83 |   1.00 |    1.23 |
+| `BM_ABIX_HandleRcuBracket`     |        8.18 | 4.88 | 4.92 |  6.04 |   1.01 |    1.24 |
+| `BM_ABIX_Call`                 |        9.09 | 5.10 | 5.10 |  6.42 |   1.00 |    1.26 |
+| `BM_ABIX_Resolve/rcu_on/1K`    |        9.10 | 6.38 | 6.38 | 11.73 |   1.00 |    1.84 |
+| `BM_ABIX_Resolve/rcu_on/16K`   |        9.46 | 6.80 | 6.78 | 12.86 |   1.00 |    1.89 |
+| `BM_EBR_ReaderScalability/1T`  |        6.33 | 4.73 | 4.73 |  5.71 |   1.00 |    1.21 |
+
+要点：
+
+- **括号从两条 locked 操作降到一条。** 4.73 ns 是当前"发布-复查"协议的下限：`enter()` 仍需要 seq_cst store 来保证与复查 load 之间的 StoreLoad 顺序，`exit()` 只需要 release。改前的 6.33 ns 是两条 `xchg`，其中 `exit()` 约占 1.7 ns。
+- **每次调用的 Domain 取址成本消失。** `BM_Domain_EnterExit_Instance`（改前 9.08 ns）现在与 `_Hoisted` 相同，都是 4.73 ns，因为 `instance()` 不再每次做两次跨 DSO C ABI 调用。
+- **`BM_ABIX_Call` 5.10 ns，相对改前 9.09 ns 下降 44%。** 引用组合测量值，不要用单项 delta 相加：这些循环受 locked store 的延迟约束，去掉一个串行点的收益取决于还有多少独立工作能填进 store-buffer 窗口。空括号循环是 4.73 ns，而工作更多的 `Call` 循环是 5.10 ns，原因相同——它的校验和间接调用与 locked 操作重叠了。
+- **带 RCU 的 Resolve 在 1K 上是 6.38 ns**（改前 9.10 ns）；`rcu_off` 仍是约 4.4 ns，因此该循环里括号的边际成本从约 4.7 ns 降到约 2 ns。
+- **E12 仍然更贵，但绝对值下降。** `BM_ABIX_Call` 的 E12 从 5.7 的 11.67 ns 降到 6.42 ns；E12/C20 比值从 1.28× 升到 1.48×，是因为 P-core 降得比 E-core 更快。本次没有重测多线程 reader/扩展性行；不要从 1T 行推断它们的新值。
+- **复现：** 在 `build/Release/bin` 下，`taskset -c 0-19|0-7|8-19 ./bench_all --benchmark_filter='^BM_ABIX_Call$' --benchmark_repetitions=5 --benchmark_report_aggregates_only=true`，每个 benchmark 一个进程。
+
+### 5.9 Guarded-Call 探针
+
+本节是决策输入，不是已发布 API。Guarded call 允许调用方用一个 `rcu::LockGuard` 覆盖多次 `Function` 调用，跳过每次调用的 `enter()`/`exit()`。API 现在已经存在（`call(guard, ...)` / `try_call(guard, ...)`），因此探针保留两层：raw adapter（外层 `LockGuard` + `Function::raw().fn`）是下限，guarded 行则包含每次调用的 image/entry 校验。
+
+所有数据为 P-core、每家族一个进程、`--repetitions 5`、`cpu_time`。
+
+| 每次 Guard 的调用数 | 同一 Function（ns/call） | 同 image 四个条目 | 两个 image |
+| ------------------: | -----------------------: | ----------------: | ---------: |
+|                   1 |                     3.78 |              3.97 |       5.67 |
+|                   4 |                     1.37 |              1.28 |       1.70 |
+|                   8 |                     1.25 |              1.04 |       1.21 |
+|                  16 |                     1.19 |              1.02 |       1.13 |
+|                  32 |                     1.16 |              0.98 |       1.09 |
+
+对照：`BM_ABIX_Call`（每次调用的括号 + 校验）4.16 ns，`BM_ABIX_Call_Raw`（无括号、无校验）1.14 ns。raw adapter 在每次 Guard 八次调用时已经接近裸调用下限；剩余的括号成本低于 0.1 ns/call。单次调用的 guarded 行不能读成"比 `BM_ABIX_Call` 更快"：这些循环受 locked publish 的延迟约束，普通调用里的校验工作会填进同一个窗口。
+
+真实 guarded 路径包含每次调用的校验，因此平台高于 raw 下限：
+
+| 每次 Guard 的调用数 | `call(guard, ...)`（ns/call） |
+| ------------------: | ----------------------------: |
+|                   1 |                          4.50 |
+|                   4 |                          2.87 |
+|                   8 |                          2.87 |
+|                  16 |                          2.81 |
+|                  32 |                          2.82 |
+
+括号被摊薄后，约 1.7 ns 的 image/entry 校验会在每次调用上暴露出来。它仍比普通 `BM_ABIX_Call`（§5.8 的 5.10 ns）低约 32%；4.16 ns 是加入 name `strcmp` 之前的采集，并且从四次调用开始就进入平台。单次 guarded 调用（4.50 ns）比普通调用更慢，因此只有批量才值得显式 Guard。
+
+Writer 侧用 `synchronize_eager()` 测量（每次迭代请求一次真实宽限期），读者循环执行 guarded batch。`hold` 是 Guard 内人为的 `busy_wait`，属于最坏情况，不是推荐用法。
+
+| 读者数 | 每次 Guard 调用数 | 额外持有 | Reader p50 | Writer avg |   p50 |   p95 |   p99 |     Max |
+| -----: | ----------------: | -------: | ---------: | ---------: | ----: | ----: | ----: | ------: |
+|      1 |                 1 |        0 |         32 |        207 |   128 |   128 |   128 | 155,840 |
+|      4 |                 1 |        0 |         32 |        427 |   256 |   512 |   512 | 473,348 |
+|      4 |                16 |        0 |         51 |        431 |   256 |   512 |   512 | 275,057 |
+|      4 |               256 |        0 |        256 |        329 |   256 |   256 |   256 | 465,277 |
+|      4 |                 1 |     1 µs |      1,024 |      1,096 | 1,024 | 1,024 | 1,024 | 722,286 |
+|      4 |                 1 |    10 µs |      8,192 |     10,103 | 8,192 | 8,192 | 8,192 | 833,858 |
+
+- 分位数来自现有的 2 的幂延迟桶，因此 p50=1,024 表示"落在 1,024–2,047 ns 之间"。Max 由调度器抢占主导，仅作完整性记录，不能当作尾延迟 SLA。
+- 当人为持有时间占主导时，writer 的 p50 跟随 Guard 持有时间（1 µs → 1,024 ns；10 µs → 8,192 ns 桶）。在四个读者、Guard 很短时，writer 还必须等到四个读者同时都在保护区外的窗口，所以 4/1 的 256 ns 高于单个 reader 自己的 32 ns。
+- 对 API 的含义：显式 `LockGuard&` 参数只有在契约同时规定"只持有有界 batch、不要在 Guard 内阻塞"时才是正确的。真实 guarded 路径在四到八次调用时进入平台；更长的 batch 只会扩大 writer 的等待窗口，因此文档给出 4–8 的推荐范围，而不是"越大越好"。
+
+复现：
+
+```bash
+LD_LIBRARY_PATH=../lib taskset -c 0-7 ./bench_all \
+  --benchmark_filter='^BM_ABIX_Call_(Batch|BatchSameImage|BatchCrossImage|Guarded)' \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+
+LD_LIBRARY_PATH=../lib taskset -c 0-7 ./bench_all \
+  --benchmark_filter='^BM_ABIX_GuardWriterLatency' \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
 
 ## 6. 跨平台差异的来源
 

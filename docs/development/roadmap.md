@@ -86,7 +86,7 @@ These constants are compile-time entry points to existing canonical descriptors.
 
 ### ABIX 0.2.3 — Runtime-only package
 
-Makes the header-only runtime and its CMake package independent of the AMC toolchain:
+Makes the process-wide runtime support library and its CMake package independent of the AMC toolchain:
 
 - `ABIX::runtime` and the ABIX package metadata are installed without AMC, LLVM/Clang or fmt.
 - `ABIX_BUILD_RUNTIME_ONLY=ON` skips AMC, tests, benchmarks and DLLs.
@@ -183,7 +183,10 @@ Current and planned work:
 - Runtime materialization of the metadata image.
 - ABI adaptation / shimming.
 - Dynamic-language boundary layers with differential semantic verification.
-- **Bounded reader registry** — replace the reader list that only grows with a fixed-capacity per-thread slot array plus slot reuse (liburcu's `rcu_register_thread`/`unregister` shape). Today a thread that ever called `enter()` keeps a node with `epoch == 0`, and `readers_passed()` walks all of them on **every** grace-period poll: measured ~3.4 ns per registered node (10 threads ≈ 12 ns, 1,000 ≈ 2 µs, 10,000 ≈ 34 µs per poll), plus one never-returned allocation per thread. A host with thread churn pays both without bound. Slots are never freed, so the "unlink versus a concurrent lock-free walker" hazard disappears by construction; the cost is a documented maximum thread count and a slot allocator on the register path. _Not_ the obvious alternative: unlink plus deferred free is not clearly simpler, because **two** walkers are lock-free (`readers_passed()` and `try_collect()`), so freeing would need either the writer lock held across a walk — which would block the advancement spin — or a second published epoch for scanners. Trigger: a host that recreates threads (thread-per-request servers, rebuilt worker pools). Until then `stats().registered_threads` makes the growth observable, and this is on no release line.
+
+## Delivered
+
+- **Bounded reader registry** — delivered as the fixed reader slot table (`SKL_ABIX_RCU_MAX_READERS`, default 4096). A slot is claimed on first `enter()` and released at thread exit, so `readers_passed()` scans only the claimed high-water range and thread churn neither grows memory nor extends the poll. The capacity is a build-time choice in every image; the runtime layout check rejects a DSO whose value differs from `libabix-runtime` instead of indexing the wrong table. `stats().registered_threads` reports the currently claimed slots.
 
 ## Release History
 

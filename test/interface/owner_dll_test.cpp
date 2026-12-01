@@ -40,7 +40,7 @@ TEST_CASE("13.owner and interface across a DLL", "[interface][owner]") {
         REQUIRE(object.valid());
         REQUIRE(object.leased());
 
-        auto bound = bind_interface(*binding, object.object());
+        auto bound = bind_interface_raw(*binding, object.object());
         REQUIRE(bound.valid());
         using AddFn = int (*)(const void *, int);
         const auto add = bound.ref.method<AddFn>(0);
@@ -93,7 +93,7 @@ TEST_CASE("13b.owner and interface across a cross-CRT MSVC DLL", "[interface][ow
         // Adopt with the module lease: destroy stays in the MSVC DLL's CRT.
         const skl::abix::owner::guard object = skl::abix::owner::guard::adopt(raw, control);
         REQUIRE(object.valid());
-        auto bound = bind_interface(*binding, object.object());
+        auto bound = bind_interface_raw(*binding, object.object());
         REQUIRE(bound.valid());
         using AddFn = int (*)(const void *, int);
         const auto add = bound.ref.method<AddFn>(0);

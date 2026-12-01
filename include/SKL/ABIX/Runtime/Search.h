@@ -22,6 +22,7 @@
 
 #include "SKL/ABIX/Runtime/RuntimeABI.h"
 #include "SKL/ABIX/Util/Atomic.h"
+#include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/Tsan.h"
 
 #include "SKL/MICS/Util/Hash.h"
@@ -110,7 +111,7 @@ inline constexpr bool in_slot_pool_window(uint32_t capacity) noexcept {
 // reclaiming thread and outside that lock, so the pool carries its own.
 // Runtime-support accessor implemented in src/runtime.cpp. It is the only place
 // that owns the process-wide SlotPool; keeping the storage out of this header is
-// what prevents a hidden DSO from instantiating its own recycle bin (RT-01).
+// what prevents a hidden DSO from instantiating its own recycle bin.
 struct RuntimeAccess;
 
 struct SlotPool {
@@ -157,14 +158,14 @@ struct SlotPool {
         unlock();
         // Outside the lock: a free can be arbitrarily slow, and other builds must
         // not queue behind it.
-        delete[] buf;
+        ::skl::abix::mem::dealloc(buf);
     }
 
 private:
     friend struct RuntimeAccess;
 
     SlotPool() noexcept = default;
-    ~SlotPool() { delete[] slots; }
+    ~SlotPool() { ::skl::abix::mem::dealloc(slots); }
     SlotPool(const SlotPool &) = delete;
     SlotPool &operator=(const SlotPool &) = delete;
 
@@ -196,7 +197,8 @@ struct HashIndex {
         mask = capacity - 1;
         if (in_slot_pool_window(capacity)) slots = SlotPool::instance().take(capacity);
         if (!slots) {
-            slots = new (std::nothrow) HashSlot[capacity];
+            slots =
+                static_cast<HashSlot *>(::skl::abix::mem::alloc_array(capacity, sizeof(HashSlot), alignof(HashSlot)));
             if (!slots) {
                 capacity = 0;
                 mask = 0;
@@ -229,7 +231,7 @@ private:
             if (in_slot_pool_window(capacity))
                 SlotPool::instance().offer(slots, capacity);
             else
-                delete[] slots;
+                ::skl::abix::mem::dealloc(slots);
             slots = nullptr;
         }
     }

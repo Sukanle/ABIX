@@ -19,14 +19,14 @@
 namespace {
 quill::Logger *g_quill_logger = nullptr;
 
-void quill_sink(skl::abix::util::LogLevel level, const char *message) {
+void quill_sink(const skl::abix::util::LogRecord *record) {
     if (g_quill_logger == nullptr) return;
 
-    switch (level) {
-        case skl::abix::util::LogLevel::Debug:   LOG_DEBUG(g_quill_logger, "[ABIX] {}", message); break;
-        case skl::abix::util::LogLevel::Info:    LOG_INFO(g_quill_logger, "[ABIX] {}", message); break;
-        case skl::abix::util::LogLevel::Warning: LOG_WARNING(g_quill_logger, "[ABIX] {}", message); break;
-        case skl::abix::util::LogLevel::Error:   LOG_ERROR(g_quill_logger, "[ABIX] {}", message); break;
+    switch (record->level) {
+        case skl::abix::util::LogLevel::Debug:   LOG_DEBUG(g_quill_logger, "[ABIX] {}", record->message); break;
+        case skl::abix::util::LogLevel::Info:    LOG_INFO(g_quill_logger, "[ABIX] {}", record->message); break;
+        case skl::abix::util::LogLevel::Warning: LOG_WARNING(g_quill_logger, "[ABIX] {}", record->message); break;
+        case skl::abix::util::LogLevel::Error:   LOG_ERROR(g_quill_logger, "[ABIX] {}", record->message); break;
         case skl::abix::util::LogLevel::Off:     break;
     }
 }
@@ -46,7 +46,7 @@ TEST_CASE("25.logging_quill_sink", "[log][quill][integration]") {
     g_quill_logger->set_log_level(quill::LogLevel::TraceL3);
 
     skl::abix::util::set_log_level(skl::abix::util::LogLevel::Debug);
-    skl::abix::util::set_log_sink(&quill_sink);
+    skl::abix::util::set_log_record_sink(&quill_sink);
 
     ABIX_LOG_INFO("quill integration %d", 42);
     ABIX_LOG_ERROR("quill error path");
@@ -63,7 +63,7 @@ TEST_CASE("25.logging_quill_sink", "[log][quill][integration]") {
     for (auto &worker : workers)
         worker.join();
 
-    skl::abix::util::set_log_sink(nullptr);
+    skl::abix::util::set_log_record_sink(nullptr);
     g_quill_logger->flush_log();
     quill::Backend::stop();
     g_quill_logger = nullptr;

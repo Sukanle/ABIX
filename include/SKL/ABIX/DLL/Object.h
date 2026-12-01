@@ -25,6 +25,8 @@
 #include "SKL/ABIX/RCU/Domain.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Log.h"
+#include "SKL/ABIX/Util/Mem.h"
+#include "SKL/ABIX/Util/OwnedText.h"
 #include "SKL/ABIX/Util/Tsan.h"
 #include <new>
 #include <string>
@@ -98,7 +100,7 @@ inline void reclaim_image(void *p) noexcept {
     auto *img = static_cast<Image *>(p);
     img->index.destroy();
     unload_module(img->module);
-    delete img;
+    ::skl::abix::mem::destroy(img);
 }
 
 // The index slot array is retired separately from the image it belongs to, so the
@@ -175,7 +177,7 @@ inline void retire_image(Control *c, Image *img) noexcept {
 inline void destroy_control(Control *c) noexcept {
     if (!c) return;
     if (auto *img = c->image) retire_image(c, img);
-    delete c;
+    ::skl::abix::mem::destroy(c);
 }
 }   // namespace detail
 
@@ -191,8 +193,8 @@ public:
 
     SharedPtr<Control> control() const noexcept { return _c; }
 
-    // Compatibility form: the result is the boolean; use the Status overload
-    // when the reason matters.
+    // Convenience form: the result is the boolean; use the Status overload when
+    // the reason matters.
     bool load(const char *path) noexcept {
         Status error;
         return load(path, error);
@@ -250,7 +252,7 @@ public:
         if (img) {
             img->index.destroy();
             detail::unload_module(img->module);
-            delete img;
+            ::skl::abix::mem::destroy(img);
         }
     }
 
@@ -353,7 +355,7 @@ public:
 
 private:
     static SharedPtr<Control> make_control() noexcept {
-        auto *c = new (std::nothrow) Control{};
+        auto *c = ::skl::abix::mem::create<Control>();
         if (!c) return SharedPtr<Control>{};
         return SharedPtr<Control>(c, detail::destroy_control);
     }
@@ -395,10 +397,12 @@ private:
     // load path is also stored under the same lock: concurrent reloads from
     // several writer threads must not race the `std::string`.
     bool publish_image(Image *new_img, rcu::State state, const char *path, Image **retired_out = nullptr) noexcept {
+        OwnedText next_path;
+        if (path != nullptr && !next_path.assign(path)) return false;
         if (!lock_writer(/*bounded=*/true)) return false;
         Image *previous = util::exchange_acq_rel(&_c->image, new_img);
         util::store_release(&_c->state, static_cast<uint32_t>(state));
-        if (path != nullptr) _path = path;
+        if (path != nullptr) _path = static_cast<OwnedText &&>(next_path);
         unlock_writer();
         if (retired_out) *retired_out = previous;
         if (previous) detail::retire_image(_c.get(), previous);
@@ -417,11 +421,14 @@ private:
             detail::unload_module(m);
             return nullptr;
         }
-        auto *img = new (std::nothrow) Image{m, t, {}};
+        auto *img = ::skl::abix::mem::create<Image>();
         if (!img) {
             detail::unload_module(m);
             return nullptr;
         }
+        img->module = m;
+        img->export_table = t;
+        img->index = {};
         if (t && t->count >= SKL_ABIX_HASH_THRESHOLD) img->index.build(*t);
         return img;
     }
@@ -432,7 +439,7 @@ private:
         if (!img) return;
         img->index.destroy();
         detail::unload_module(img->module);
-        delete img;
+        ::skl::abix::mem::destroy(img);
     }
 
     // Detaches the image under the writer lock and retires it outside. `bounded`
@@ -461,7 +468,7 @@ private:
     }
 
     SharedPtr<Control> _c;
-    std::string _path;
+    OwnedText _path;
 };
 
 }   // namespace skl::abix::dll

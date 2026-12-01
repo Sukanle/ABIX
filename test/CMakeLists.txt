@@ -44,11 +44,13 @@ set(ABIX_TEST_SOURCES
     model/hash_test.cpp
     model/map_test.cpp
     model/type_registry_test.cpp
+    model/fnsig_test.cpp
     model/mics_test.cpp
     # dynamic library lifecycle
     dll/basic_test.cpp
     dll/callback_test.cpp
     dll/concurrency_test.cpp
+    dll/guarded_call_test.cpp
     dll/edge_test.cpp
     dll/lookup_test.cpp
     dll/reload_test.cpp
@@ -104,6 +106,12 @@ add_executable(rcu_stats_test rcu/rcu_stats_test.cpp)
 abi_configure_test_target(rcu_stats_test)
 target_compile_definitions(rcu_stats_test PRIVATE SKL_ABIX_RCU_ENABLE_STATS=1)
 
+# A different reader-table size than libabix-runtime must be rejected by the
+# layout probe, not used to index the library's Domain.
+add_executable(rcu_layout_mismatch_test rcu/rcu_layout_mismatch_test.cpp)
+abi_configure_test_target(rcu_layout_mismatch_test)
+target_compile_definitions(rcu_layout_mismatch_test PRIVATE SKL_ABIX_RCU_MAX_READERS=1024)
+
 add_executable(logging_single_thread_test logging/logging_single_thread_test.cpp)
 abi_configure_test_target(logging_single_thread_test)
 
@@ -122,6 +130,22 @@ if(ABIX_ENABLE_QUILL_TEST)
         message(WARNING "ABIX_ENABLE_QUILL_TEST=ON but quill::quill was not found; set ABIX_QUILL_ROOT")
     endif()
 endif()
+
+# ---------------------------------------------------------------------------
+# Process-wide allocator ABI. Each mode is a separate process because the table
+# is set-once and the first allocation seals the default path.
+# ---------------------------------------------------------------------------
+add_executable(abix_allocator_test allocator/allocator_test.cpp)
+target_include_directories(abix_allocator_test PRIVATE ${SKL_ABIX_INC_DIR} ${SKL_ABIX_PROJ_DIR})
+target_link_libraries(abix_allocator_test PRIVATE MICS::MICS libabix-runtime)
+set_target_properties(abix_allocator_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+abix_apply_runtime_contract(abix_allocator_test)
+add_dependencies(abix_allocator_test math_dll)
+add_test(NAME abix-allocator-default COMMAND abix_allocator_test default)
+add_test(NAME abix-allocator-persistent COMMAND abix_allocator_test persistent)
+add_test(NAME abix-allocator-split COMMAND abix_allocator_test split)
+add_test(NAME abix-allocator-late COMMAND abix_allocator_test late)
+add_test(NAME abix-allocator-invalid COMMAND abix_allocator_test invalid)
 
 # ---------------------------------------------------------------------------
 # ABIX-STD v0.4.0 cross-language conformance
@@ -150,6 +174,14 @@ if(Python3_Interpreter_FOUND)
     if(SKL_ABIX_KEEP_TEST_ARTIFACTS)
         set_tests_properties(abix-std-conformance PROPERTIES ENVIRONMENT "KEEP_ARTIFACTS=1")
     endif()
+
+    # The RCU reader publish/exit memory orders are easy to change by accident and
+    # hard to catch with a stress test. This exhaustive TSO model runs in
+    # milliseconds and also verifies that Domain.h still uses the orders it models.
+    add_test(
+        NAME abix-rcu-tso-check COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/rcu/rcu_tso_check.py --header
+                                        ${SKL_ABIX_INC_DIR}/SKL/ABIX/RCU/Domain.h)
+    set_tests_properties(abix-rcu-tso-check PROPERTIES TIMEOUT 30)
 else()
     message(STATUS "Python 3 not found; skipping the ABIX-STD conformance fixture")
 endif()

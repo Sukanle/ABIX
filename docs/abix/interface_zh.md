@@ -446,7 +446,7 @@ ModuleCatalog registry;
 registry.register_module(control, manifest);
 
 const auto *binding = registry.find_first(ivec, 1);
-auto bound = bind_interface(*binding, &object);   // 取模块租约
+auto bound = bind_interface_raw(*binding, &object);   // 取模块租约
 const auto axis = bound.ref.method<AxisFn>(0);
 int x = axis(bound.ref.object(), 0);
 
@@ -742,7 +742,7 @@ int main() {
     void *object = const_cast<void *>(instance());
 
     {
-        auto bound = bind_interface(*binding, object);   // 取模块租约
+        auto bound = bind_interface_raw(*binding, object);   // 取模块租约
         if (!bound.valid()) return 1;
         const auto width = bound.ref.method<canvas::WidthFn>(0);
         printf("width=%d\n", width(bound.ref.object(), 0));   // width=1920
@@ -818,7 +818,7 @@ if (!skl::abix::owner::valid(raw)) return 1;
     const skl::abix::owner::guard object = skl::abix::owner::guard::adopt(raw, control);
     if (registry.unregister_module(control.id) == ModuleStatus::busy) { /* 符合预期 */ }
 
-    auto bound = bind_interface(*binding, object.object());
+    auto bound = bind_interface_raw(*binding, object.object());
     const auto add = bound.ref.method<AddFn>(0);
     printf("add(2)=%d\n", add(bound.ref.object(), 2));   // add(2)=42
 }   // object 析构：调用创建方 destroy，然后归还租约
@@ -891,17 +891,20 @@ registry.unregister_module(control.id);   // 现在可以卸载
 
 哈希种子也与 ABIX 自身的 `fnv1a` 统一：`lo` 使用标准 **FNV-1a 64 offset basis** `0xCBF29CE484222325`，`hi` 使用 FNV prime `0x100000001B3` + 域，`hi` lane 的乘子是 XXH64 的 `PRIME64_2`。`amc-core-test` 用固定向量钉住这些常量，并校验两端一致。
 
-### `Registry.h` —— 绑定期注册表
+### `Catalog.h` —— 绑定期 catalog
 
-`InterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`：固定容量、无分配。默认 256 个接口，宿主可通过宏为更大的插件集覆盖。注册与解析都是 setup 工作，线性扫描即可 ——它永远不在调用路径上。`add()` 是**注册**，`find()` 是**解析**；需要 registry 比调用方 method table 活得更久时用 `add_owned()` 复制。
+`InterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`：固定容量、无分配、只借用。默认 256 个接口，宿主可通过宏为更大的插件集覆盖。注册与解析都是 setup 工作，线性扫描即可 ——它永远不在调用路径上。`add()` 是**注册**，`find()` 是**解析**；catalog 只保存 provider 的方法表指针，不复制。
 
-在 64 位目标上，`InterfaceImplementation` 为 56 字节：两个 128 位 ID、方法表指针、`method_count`、`version`、保留的 `flags` 以及填充。因此 `InterfaceCatalog<8>` 为 464 字节（`8 * 56 + count/lookups`）。这是绑定期内存；通常一个共享 registry 比每个 controller 各带一个更合适。自定义紧凑记录可以去掉未使用的 `flags`（每项 48 字节）或减小容量，但会改变公共记录布局。
+`OwningInterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY, MethodCapacity = Capacity * 4>` 继承借用型 catalog，并增加 `add_owned()`：把 provider 方法表复制到内联存储。只有 registry 必须比调用方 method table 活得更久时才选它；代价是 `MethodCapacity * sizeof(InterfaceMethod)`，因此刻意不做默认。
+
+在 64 位目标上，`InterfaceImplementation` 为 56 字节：两个 128 位 ID、方法表指针、`method_count`、`version`、保留的 `flags` 以及填充。因此 `InterfaceCatalog<8>` 为 464 字节（`8 * 56 + count/lookups`）。只有显式选择 `OwningInterfaceCatalog<8>` 时才增加方法槽：默认 32 个方法时为 1496 字节。这是绑定期内存；通常一个共享 registry 比每个 controller 各带一个更合适。自定义紧凑记录可以去掉未使用的 `flags`（每项 48 字节）或减小容量，但会改变公共记录布局。
 
 `InterfaceCatalog` **不做内部同步**。`add()` 必须由调用方串行化，且不能与 `find()` 并发。registry 填充完成并且不再修改之后，并发调用 `find()` / `find_newest()` / `available()` 是安全的：它们只读取条目数组，诊断用的 lookup 计数器是 relaxed atomic。原子计数器并不会让并发 `add()` 变安全；运行时注册 provider 应使用带模块生命周期/lease 管理的 `ModuleCatalog`，并且其注册调用仍需调用方串行化。
 
 | 方法                                              | 返回值                           | 说明                                                                                                                                                                                           |
 | ------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `add(impl)`                                       | `Status`                         | 注册一个实现。重复的 `(concrete_type, interface_id, version)` 返回 `duplicate_implementation`（冲突而非静默覆盖）；容量满返回 `capacity_exceeded`；id 为空或声明方法却空表返回 `invalid_table` |
+| `add_owned(impl, methods)`（owning 形式）         | `Status`                         | 把方法表复制到 catalog 的内联存储；冲突/容量规则同 `add()`，方法 arena 满时返回 `capacity_exceeded`                                                                                            |
 | `find(concrete_type, interface_id, version = 0)`  | `const InterfaceImplementation*` | `version == 0` 取最新注册版本，否则精确匹配；未找到返回 `nullptr`                                                                                                                              |
 | `find_newest(concrete_type, interface_id)`        | `const InterfaceImplementation*` | 最新版本，或 `nullptr`                                                                                                                                                                         |
 | `available(concrete_type, interface_id, newest&)` | `bool`                           | 是否存在任意版本；`newest` 回填最新版本号——用于区分「未知接口」与「版本不符」，无需二次全扫                                                                                                    |
@@ -965,7 +968,7 @@ provider 对象必须比句柄长寿，且必须正是适配器所针对的对�
 
 ### `Lease.h` —— 模块生命周期与租约
 
-契约头（`Contract.h` 到 `Owner.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`：使用 `InterfaceCatalog`、`InterfaceRef` 或 `UniqueInterfaceProxy` 的消费端不会依赖运行时库。`Runtime/ModuleId.h` 与 `Discovery.h` 属于 loader 层，负责分配模块实例 id 和驱动平台模块句柄，因此只有这一层依赖 Runtime 与 DLL。
+契约头（`Contract.h`、`Catalog.h`、`Ref.h`、`Proxy.h`、`Module.h`、`Declaration.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。`Lease.h` / `Owner.h` / `ModuleCatalog.h` 同样不包含这些头，但它们的手工分配经过 `Util/Allocator.h`，因此生命周期层会链接 allocator ABI。`Runtime/ModuleId.h` 与 `Discovery.h` 属于 loader 层，负责分配模块实例 id 和驱动平台模块句柄，因此只有这一层依赖 Runtime 与 DLL。
 
 生命周期是一个带引用计数的小状态机：
 
@@ -1012,7 +1015,7 @@ loading ──activate──▶ active ──begin_unload──▶ draining ─�
 
 多个模块可实现同一接口，查询返回全部且从不互相覆盖；请求版本精确匹配，`0` 取最新。
 
-`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` —— 已解析绑定 + 保持模块加载的租约；`valid()` 同时要求 `ref.valid()` 与 `lease.valid()`；只要对象存活，经 `ref` 调用就有效。`bind_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` —— 获取租约并解析；模块不再活跃时返回无效绑定（无租约、未解析）。
+`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` —— 已解析绑定 + 保持模块加载的租约；`valid()` 同时要求 `status == ok`、`ref.valid()` 与 `lease.valid()`，绑定失败会释放租约；只要对象存活，经 `ref` 调用就有效。`bind_interface_raw<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` —— 获取租约并解析 provider 表，**不**与调用方契约比对。`bind_interface<Traits, MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` —— 额外校验 `Traits::id`、`Traits::version` 与每个非零 `Traits::signatures` 条目后再解析；不匹配时报 `interface_not_found`、`version_mismatch` 或 `signature_mismatch` 并返回无效绑定。需要校验契约时使用 typed 形式（或 `UniqueInterfaceProxy::bind_methods`）；raw 形式只适用于调用方已经自行确认契约的场景。
 
 ### `Discovery.h` —— 加载即发现
 

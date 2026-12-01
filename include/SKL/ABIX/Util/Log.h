@@ -41,14 +41,9 @@ enum class LogLevel : uint8_t {
     Off = 4,
 };
 
-// Legacy C callback. `message` is a NUL-terminated stack buffer that is valid
-// only for the duration of this call. It carries no explicit truncation flag;
-// use log_record_sink_t when the consumer needs that information.
-using log_sink_t = void (*)(LogLevel level, const char *message);
-
-// Extended C callback. `record` and `record->message` are valid only for the
-// duration of this call. `length` excludes the terminating NUL; `truncated`
-// is true when the formatted message did not fit in the fixed buffer.
+// Callback. `record` and `record->message` are valid only for the duration of
+// this call. `length` excludes the terminating NUL; `truncated` is true when the
+// formatted message did not fit in the fixed buffer.
 struct LogRecord {
     LogLevel level;
     const char *message;
@@ -114,7 +109,6 @@ struct LevelStorage<false> {
 // singleton.
 template<bool ThreadSafe>
 struct LogStateT {
-    detail::SinkStorage<log_sink_t, ThreadSafe> sink;
     detail::SinkStorage<log_record_sink_t, ThreadSafe> record_sink;
     detail::LevelStorage<ThreadSafe> level;
 
@@ -147,17 +141,7 @@ constexpr LogLevel normalize_log_level(LogLevel level) noexcept {
 }
 
 template<bool ThreadSafe>
-inline void set_log_sink(LogStateT<ThreadSafe> &state, log_sink_t sink) noexcept {
-    // Only one callback kind is active at a time.
-    state.record_sink.set(nullptr);
-    state.sink.set(sink);
-}
-
-inline void set_log_sink(log_sink_t sink) noexcept { set_log_sink(default_log_state(), sink); }
-
-template<bool ThreadSafe>
 inline void set_log_record_sink(LogStateT<ThreadSafe> &state, log_record_sink_t sink) noexcept {
-    state.sink.set(nullptr);
     state.record_sink.set(sink);
 }
 
@@ -169,13 +153,6 @@ inline void set_log_level(LogStateT<ThreadSafe> &state, LogLevel level) noexcept
 }
 
 inline void set_log_level(LogLevel level) noexcept { set_log_level(default_log_state(), level); }
-
-template<bool ThreadSafe>
-inline log_sink_t get_log_sink(const LogStateT<ThreadSafe> &state) noexcept {
-    return state.sink.get();
-}
-
-inline log_sink_t get_log_sink() noexcept { return get_log_sink(default_log_state()); }
 
 template<bool ThreadSafe>
 inline log_record_sink_t get_log_record_sink(const LogStateT<ThreadSafe> &state) noexcept {
@@ -210,8 +187,7 @@ inline void log_v(LogStateT<ThreadSafe> &state, LogLevel level, const char *fmt,
     if (fmt == nullptr || !log_level_enabled(state, level)) return;
 
     const auto record_sink = state.record_sink.get();
-    const auto sink = record_sink ? nullptr : state.sink.get();
-    if (record_sink == nullptr && sink == nullptr) return;
+    if (record_sink == nullptr) return;
 
     char buf[log_buffer_size];
     const int written = vsnprintf(buf, sizeof(buf), fmt, args);
@@ -220,14 +196,8 @@ inline void log_v(LogStateT<ThreadSafe> &state, LogLevel level, const char *fmt,
     const bool truncated = static_cast<size_t>(written) >= log_buffer_size;
     const auto length = truncated ? static_cast<uint32_t>(log_buffer_size - 1) : static_cast<uint32_t>(written);
 
-    if (record_sink != nullptr) {
-        const LogRecord record{level, buf, length, truncated};
-        record_sink(&record);
-    } else {
-        // The legacy callback has no length/truncated fields; the message is
-        // always NUL-terminated and remains valid for the duration of the call.
-        sink(level, buf);
-    }
+    const LogRecord record{level, buf, length, truncated};
+    record_sink(&record);
 }
 
 }   // namespace detail

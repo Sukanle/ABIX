@@ -27,10 +27,19 @@
 
 #include "SKL/ABIX/Runtime/RuntimeABI.h"
 
+#include <atomic>
+#include <cstddef>
 #include <new>
+#include <thread>
+
+#if defined(_WIN32)
+#  include <malloc.h>
+#endif
 
 #include "SKL/ABIX/RCU/Domain.h"
+#include "SKL/ABIX/Util/Allocator.h"
 #include "SKL/ABIX/Util/Atomic.h"
+#include "SKL/ABIX/Util/Mem.h"
 
 namespace {
 
@@ -43,11 +52,131 @@ struct RuntimeHandle {
 
 RuntimeHandle g_runtime{ABIX_RUNTIME_ABI_VERSION};
 
+// ---------------------------------------------------------------- allocator
+//
+// Set-once process-wide table. `kUnset` means no allocation has happened and an
+// adapter may still install a table. The first allocation from any DSO seals
+// the default path so a later set() cannot create a free() mismatch.
+
+enum : uint32_t {
+    kAllocatorUnset = 0,
+    kAllocatorSetting = 1,
+    kAllocatorReady = 2,
+    kAllocatorSealedDefault = 3,
+};
+
+std::atomic<uint32_t> g_allocator_state{kAllocatorUnset};
+abix_allocator g_allocator{};
+
+inline size_t normalize_align(size_t align) noexcept {
+    if (align < sizeof(void *)) align = sizeof(void *);
+    if ((align & (align - 1)) != 0) {
+        size_t rounded = 1;
+        while (rounded < align)
+            rounded <<= 1;
+        align = rounded;
+    }
+    return align;
+}
+
+void *default_allocate(size_t size, size_t align) noexcept {
+    if (size == 0) size = 1;
+    align = normalize_align(align);
+#if defined(_WIN32)
+    return _aligned_malloc(size, align);
+#else
+    if (align <= alignof(std::max_align_t)) return ::malloc(size);
+    void *p = nullptr;
+    if (::posix_memalign(&p, align, size) != 0) return nullptr;
+    return p;
+#endif
+}
+
+void default_deallocate(void *ptr) noexcept {
+    if (ptr == nullptr) return;
+#if defined(_WIN32)
+    _aligned_free(ptr);
+#else
+    ::free(ptr);
+#endif
+}
+
+inline uint32_t allocator_state() noexcept { return g_allocator_state.load(std::memory_order_acquire); }
+
+void *allocate_persistent(size_t size, size_t align) noexcept {
+    uint32_t state = allocator_state();
+    for (;;) {
+        if (state == kAllocatorReady) return g_allocator.allocate(g_allocator.context, size, align);
+        if (state == kAllocatorSealedDefault) return default_allocate(size, align);
+        if (state == kAllocatorSetting) {
+            std::this_thread::yield();
+            state = allocator_state();
+            continue;
+        }
+        if (g_allocator_state.compare_exchange_strong(
+                state, kAllocatorSealedDefault, std::memory_order_acq_rel, std::memory_order_acquire))
+            return default_allocate(size, align);
+    }
+}
+
+void *allocate_temporary(size_t size, size_t align) noexcept {
+    uint32_t state = allocator_state();
+    for (;;) {
+        if (state == kAllocatorReady) {
+            if (g_allocator.allocate_temporary != nullptr)
+                return g_allocator.allocate_temporary(
+                    g_allocator.temporary_context != nullptr ? g_allocator.temporary_context : g_allocator.context,
+                    size, align);
+            return g_allocator.allocate(g_allocator.context, size, align);
+        }
+        if (state == kAllocatorSealedDefault) return default_allocate(size, align);
+        if (state == kAllocatorSetting) {
+            std::this_thread::yield();
+            state = allocator_state();
+            continue;
+        }
+        if (g_allocator_state.compare_exchange_strong(
+                state, kAllocatorSealedDefault, std::memory_order_acq_rel, std::memory_order_acquire))
+            return default_allocate(size, align);
+    }
+}
+
+void deallocate_persistent(void *ptr) noexcept {
+    if (ptr == nullptr) return;
+    uint32_t state = allocator_state();
+    while (state == kAllocatorSetting) {
+        std::this_thread::yield();
+        state = allocator_state();
+    }
+    if (state == kAllocatorReady)
+        g_allocator.deallocate(g_allocator.context, ptr);
+    else
+        default_deallocate(ptr);
+}
+
+void deallocate_temporary(void *ptr) noexcept {
+    if (ptr == nullptr) return;
+    uint32_t state = allocator_state();
+    while (state == kAllocatorSetting) {
+        std::this_thread::yield();
+        state = allocator_state();
+    }
+    if (state == kAllocatorReady) {
+        if (g_allocator.deallocate_temporary != nullptr)
+            g_allocator.deallocate_temporary(
+                g_allocator.temporary_context != nullptr ? g_allocator.temporary_context : g_allocator.context, ptr);
+        else
+            g_allocator.deallocate(g_allocator.context, ptr);
+    } else {
+        default_deallocate(ptr);
+    }
+}
+
 skl::abix::rcu::Domain &domain_storage() noexcept {
     // The domain is intentionally immortal. Thread-exit TLS destructors may run
     // after ordinary static destruction; releasing a reader slot must never
     // touch a destroyed Domain.
-    static skl::abix::rcu::Domain *domain = new (std::nothrow) skl::abix::rcu::Domain{};
+    static skl::abix::rcu::Domain *domain = skl::abix::mem::create<skl::abix::rcu::Domain>();
     return *domain;
 }
 
@@ -62,7 +191,7 @@ uint64_t next_module_id() noexcept {
 
 // The per-thread reader slot. The domain owns a fixed slot array; this TLS
 // object claims one slot on first use and releases it at thread exit, so the
-// table is bounded and reusable (RT-04). The destructor lives here, in the
+// table is bounded and reusable. The destructor lives here, in the
 // always-loaded support library, not in whichever DSO first called enter().
 struct ThreadSlot {
     skl::abix::rcu::ThreadState *state = nullptr;
@@ -100,5 +229,53 @@ ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime)
     if (slot.state == nullptr) slot.state = domain_storage().acquire_reader();
     return reinterpret_cast<abix_rcu_thread *>(slot.state);
 }
+
+ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void) {
+    static const abix_rcu_layout layout{
+        ABIX_RUNTIME_RCU_LAYOUT_VERSION,
+        SKL_ABIX_RCU_MAX_READERS,
+        SKL_ABIX_CACHE_LINE_SIZE,
+        static_cast<uint32_t>(sizeof(skl::abix::rcu::ThreadState)),
+        static_cast<uint32_t>(sizeof(skl::abix::rcu::Epoch)),
+        static_cast<uint32_t>(alignof(skl::abix::rcu::Epoch)),
+    };
+    return &layout;
+}
+
+ABIX_ALLOCATOR_API abix_allocator_result abix_allocator_set(const abix_allocator *allocator) {
+    if (allocator == nullptr
+        || allocator->abi_version != ABIX_ALLOCATOR_ABI_VERSION
+        || allocator->struct_size < sizeof(abix_allocator)
+        || allocator->allocate == nullptr
+        || allocator->deallocate == nullptr)
+        return ABIX_ALLOCATOR_INVALID;
+    // The temporary pair is optional, but half a pair is a configuration error.
+    if ((allocator->allocate_temporary == nullptr) != (allocator->deallocate_temporary == nullptr))
+        return ABIX_ALLOCATOR_INVALID;
+
+    uint32_t expected = kAllocatorUnset;
+    if (!g_allocator_state.compare_exchange_strong(
+            expected, kAllocatorSetting, std::memory_order_acq_rel, std::memory_order_acquire)) {
+        if (expected == kAllocatorReady || expected == kAllocatorSetting) return ABIX_ALLOCATOR_ALREADY_SET;
+        return ABIX_ALLOCATOR_TOO_LATE;
+    }
+    g_allocator = *allocator;
+    g_allocator_state.store(kAllocatorReady, std::memory_order_release);
+    return ABIX_ALLOCATOR_OK;
+}
+
+ABIX_ALLOCATOR_API const abix_allocator *abix_allocator_get(void) {
+    return allocator_state() == kAllocatorReady ? &g_allocator : nullptr;
+}
+
+ABIX_ALLOCATOR_API void *abix_allocator_alloc(size_t size, size_t align) { return allocate_persistent(size, align); }
+
+ABIX_ALLOCATOR_API void abix_allocator_free(void *ptr) { deallocate_persistent(ptr); }
+
+ABIX_ALLOCATOR_API void *abix_allocator_alloc_temporary(size_t size, size_t align) {
+    return allocate_temporary(size, align);
+}
+
+ABIX_ALLOCATOR_API void abix_allocator_free_temporary(void *ptr) { deallocate_temporary(ptr); }
 
 }   // extern "C"

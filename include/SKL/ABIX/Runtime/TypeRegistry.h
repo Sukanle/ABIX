@@ -47,7 +47,7 @@ struct RegistryEntry {
     uint32_t version;
 };
 
-// Lifetime contract (API-04): registration borrows the ModuleDescriptor's
+// Lifetime contract: registration borrows the ModuleDescriptor's
 // `types`, `canonical_types`, `canonical_layouts`, `functions` and `symbols`
 // arrays; the registry does not deep-copy them. Generated descriptors are static
 // storage that outlives any registry. A hand-written descriptor must keep those

@@ -42,6 +42,10 @@ enum class CallError : uint8_t {
     // Control writer lock, so a host with a time budget is not left spinning behind
     // another operation. Only reported when a timeout is configured.
     lock_timeout = 10,
+    // The runtime could not provide a reader slot for this image/thread: the
+    // process reader table is full, or the RCU layout of this image does not
+    // match the support library's. The call was not made.
+    runtime_unavailable = 11,
 };
 
 // Stable spelling for diagnostics and logs. Keep this in sync with the enum;
@@ -49,23 +53,26 @@ enum class CallError : uint8_t {
 // be renumbered.
 constexpr const char *to_string(CallError error) noexcept {
     switch (error) {
-        case CallError::none:             return "none";
-        case CallError::not_loaded:       return "not_loaded";
-        case CallError::not_found:        return "not_found";
-        case CallError::sig_mismatch:     return "sig_mismatch";
-        case CallError::version_mismatch: return "version_mismatch";
-        case CallError::stale_handle:     return "stale_handle";
-        case CallError::table_changed:    return "table_changed";
-        case CallError::invalid:          return "invalid";
-        case CallError::load_failed:      return "load_failed";
-        case CallError::unloading:        return "unloading";
-        case CallError::lock_timeout:     return "lock_timeout";
+        case CallError::none:                return "none";
+        case CallError::not_loaded:          return "not_loaded";
+        case CallError::not_found:           return "not_found";
+        case CallError::sig_mismatch:        return "sig_mismatch";
+        case CallError::version_mismatch:    return "version_mismatch";
+        case CallError::stale_handle:        return "stale_handle";
+        case CallError::table_changed:       return "table_changed";
+        case CallError::invalid:             return "invalid";
+        case CallError::load_failed:         return "load_failed";
+        case CallError::unloading:           return "unloading";
+        case CallError::lock_timeout:        return "lock_timeout";
+        case CallError::runtime_unavailable: return "runtime_unavailable";
     }
     return "unknown";
 }
 
 static_assert(static_cast<uint8_t>(CallError::none) == 0, "CallError values are a stable host-side surface");
 static_assert(static_cast<uint8_t>(CallError::lock_timeout) == 10, "CallError values are a stable host-side surface");
+static_assert(
+    static_cast<uint8_t>(CallError::runtime_unavailable) == 11, "CallError values are a stable host-side surface");
 
 }   // namespace skl::abix::dll
 

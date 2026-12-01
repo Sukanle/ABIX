@@ -116,8 +116,8 @@ TEST_CASE("27.logging_in_dll_operations", "[log][integration][prompt27]") {
     log_info("Test 27: logging integration — verify ABIX_LOG_* macros fire during DLL operations");
 
     static int log_events = 0;
-    auto sink = [](skl::abix::util::LogLevel, const char *) { ++log_events; };
-    skl::abix::util::set_log_sink(sink);
+    auto sink = [](const skl::abix::util::LogRecord *) { ++log_events; };
+    skl::abix::util::set_log_record_sink(sink);
     log_events = 0;
 
     skl::abix::dll::Object lib;
@@ -136,15 +136,15 @@ TEST_CASE("27.logging_in_dll_operations", "[log][integration][prompt27]") {
     REQUIRE(log_events > load_events);
     log_info("unload() generated additional log events (total: %d)", log_events);
 
-    skl::abix::util::set_log_sink(nullptr);
+    skl::abix::util::set_log_record_sink(nullptr);
 }
 
 TEST_CASE("28.load_call_unload_roundtrip", "[integration][prompt28]") {
     log_info("Test 28: full roundtrip — load + calls + unload, with the logging sink installed");
 
     static int log_events = 0;
-    auto sink = [](skl::abix::util::LogLevel, const char *) { ++log_events; };
-    skl::abix::util::set_log_sink(sink);
+    auto sink = [](const skl::abix::util::LogRecord *) { ++log_events; };
+    skl::abix::util::set_log_record_sink(sink);
     log_events = 0;
 
     skl::abix::dll::Object lib;
@@ -169,7 +169,7 @@ TEST_CASE("28.load_call_unload_roundtrip", "[integration][prompt28]") {
 
     log_info("full roundtrip: load/call/unload = %d log events", log_events);
 
-    skl::abix::util::set_log_sink(nullptr);
+    skl::abix::util::set_log_record_sink(nullptr);
 }
 
 TEST_CASE("29.force_unload_while_reader_held", "[rcu][prompt29]") {

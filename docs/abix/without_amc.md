@@ -112,12 +112,12 @@ All identity and digest functions share `util::canonical_hash` (the same engine 
 | `model::canonical_type_id`     | type identity                                             | yes — `TypeID`                                     |
 | `poly::method_signature`       | method identity                                           | yes — `Function.signature`                         |
 | `poly::interface_id`           | interface identity                                        | yes — `InterfaceRecord.id`                         |
-| `model::canonical_layout_hash` | Canonical Layout Encoding v1 (cross-tool layout contract) | yes — `LayoutHash`                                 |
+| `model::canonical_layout_hash` | Canonical Layout Encoding v2 (cross-tool layout contract) | yes — `LayoutHash`                                 |
 | `model::abi_signature_hash`    | call ABI (return/params + calling convention/qualifiers)  | not `method_signature`; method identity ≠ call ABI |
 
 Do not collapse these into one value. The same type can keep its `TypeID` while its layout changes across targets; a method's logical identity does not prove that two calling conventions are interchangeable.
 
-`canonical_layout_hash` implements the versioned Canonical Layout Encoding v1 from `ABI-SPEC.md` §11.2: the encoding is name-independent, target-ABI-aware and byte-identical between AMC and ABIX. Every artifact carries the `layout_encoding` section and a reader recomputes each `LayoutHash`; there is no legacy layout rule.
+`canonical_layout_hash` implements the versioned Canonical Layout Encoding v2 from `ABI-SPEC.md` §11.2: the encoding is name-independent, target-ABI-aware and byte-identical between AMC and ABIX. Every artifact carries the `layout_encoding` section and a reader recomputes each `LayoutHash`; there is no legacy layout rule.
 
 `model::type_hash` and `model::signature_hash` were removed: use `canonical_type_id` for type identity and `abi_signature_hash` for the call ABI. The legacy `util::fnv1a` / `Value` / `Descriptor` / `ValueSet` family was also removed; it was a second engine and was not used for identity.
 

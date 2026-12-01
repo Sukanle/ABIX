@@ -33,7 +33,7 @@ using skl::abix::model::TypeId;
 using skl::abix::poly::abix_manifest_version;
 using skl::abix::poly::acquire_lease;
 using skl::abix::poly::activate_module;
-using skl::abix::poly::bind_interface;
+using skl::abix::poly::bind_interface_raw;
 using skl::abix::poly::interface_entry;
 using skl::abix::poly::interface_id;
 using skl::abix::poly::InterfaceCatalog;
@@ -210,7 +210,7 @@ void BM_Interface_BindInterface(benchmark::State &state) {
         return;
     }
     for (auto _ : state) {
-        auto bound = bind_interface<kSlots>(*binding, &f->object);
+        auto bound = bind_interface_raw<kSlots>(*binding, &f->object);
         bool valid = bound.valid();
         benchmark::DoNotOptimize(valid);
     }

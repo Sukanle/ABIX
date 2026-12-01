@@ -36,14 +36,18 @@ endfunction()
 # ---------------------------------------------------------------------------
 add_executable(
     bench_all
+    core/allocator_bench.cpp
     core/atomic_bench.cpp
     core/call_bench.cpp
     core/falseSharing_bench.cpp
     core/lookup_bench.cpp
+    core/refcount_bench.cpp
     core/reload_bench.cpp
     core/stress_bench.cpp
+    core/text_bench.cpp
     abix/abix_lookup_cross_bench.cpp
     abix/abix_resolve_bench.cpp
+    abix/hashindex_bench.cpp
     abix/interface_dispatch_bench.cpp
     abix/interface_lifecycle_bench.cpp
     abix/interface_vtable_bench.cpp

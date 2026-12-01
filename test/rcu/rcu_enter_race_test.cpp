@@ -96,7 +96,10 @@ TEST_CASE("RT-02.readers never observe a reclaimed object across advances", "[rc
                 Probe *observed = slot.load(std::memory_order_acquire);
                 // RCU guarantees that an object visible at the start of this
                 // section is not reclaimed before exit. A stale enter() epoch
-                // can violate that, so ASAN/TSAN flags the delete below.
+                // can violate that, so ASAN/TSAN flags the delete below. This
+                // is also the exit-ordering check: the last access is before
+                // exit(), so an exit store that became visible too early would
+                // let the writer reclaim the object under this reader.
                 CHECK(observed != nullptr);
                 CHECK(observed->live.load(std::memory_order_acquire));
                 reads.fetch_add(1, std::memory_order_relaxed);

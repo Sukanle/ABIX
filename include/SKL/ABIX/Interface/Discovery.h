@@ -47,7 +47,7 @@ namespace detail {
 // POSIX uses RTLD_NOLOAD on the recorded path: that resolves the already-loaded
 // object instead of opening whatever file now sits at the path. On Linux the
 // link_map bases are compared as well, so an atomic file replacement cannot
-// silently pin a different mapping (RT-08). A single reference is held across all
+// silently pin a different mapping. A single reference is held across all
 // leases: it is taken when the first lease is acquired and dropped when the last
 // is released.
 inline bool pin_module(ModuleControl &control) noexcept {

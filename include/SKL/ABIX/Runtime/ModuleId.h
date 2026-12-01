@@ -23,7 +23,7 @@ namespace skl::abix::poly {
 
 // A fresh instance id for every load. Monotonic; never reused. The counter is
 // process-wide in libabix-runtime, not a header-local static: two hidden DSOs
-// must not both hand out id 1 (RT-01).
+// must not both hand out id 1.
 //
 // This helper belongs to the loader layer. The contract layer (`Contract.h`
 // through `Owner.h`) carries a `ModuleInstanceId` in `ModuleControl` but never

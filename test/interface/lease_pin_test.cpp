@@ -7,6 +7,39 @@
 
 #include "SKL/ABIX/Interface/Discovery.h"
 
+namespace {
+
+bool g_pin_reentry_allowed = true;
+bool g_unpin_reentry_allowed = true;
+
+bool reentrant_pin(skl::abix::poly::ModuleControl &control) {
+    g_pin_reentry_allowed = skl::abix::poly::try_acquire_lease(control);
+    return true;
+}
+
+void reentrant_unpin(skl::abix::poly::ModuleControl &control) {
+    g_unpin_reentry_allowed = skl::abix::poly::try_acquire_lease(control);
+}
+
+}   // namespace
+
+TEST_CASE("lease.reentrant_acquire_during_pin_and_unpin_fails_closed", "[lease][pin][reentrancy]") {
+    skl::abix::poly::ModuleControl control;
+    control.name = "reentrant-pin";
+    control.pin = &reentrant_pin;
+    control.unpin = &reentrant_unpin;
+    REQUIRE(skl::abix::poly::activate_module(control));
+
+    auto lease = skl::abix::poly::acquire_lease(control);
+    REQUIRE(lease.valid());
+    CHECK_FALSE(g_pin_reentry_allowed);
+    CHECK(g_unpin_reentry_allowed);   // still true until unpin runs
+
+    lease.release();
+    CHECK_FALSE(g_unpin_reentry_allowed);
+    CHECK(skl::abix::poly::module_lease_count(control) == 0);
+}
+
 #if defined(__linux__)
 #  include <dlfcn.h>
 #  include <unistd.h>

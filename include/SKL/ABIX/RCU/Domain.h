@@ -22,6 +22,7 @@
 #include "SKL/ABIX/RCU/Deadline.h"
 #include "SKL/ABIX/Runtime/RuntimeABI.h"
 #include "SKL/ABIX/Util/Atomic.h"
+#include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/Tsan.h"
 
 #ifndef SKL_ABIX_RCU_EPOCH_BATCH
@@ -151,8 +152,35 @@ public:
     // The process-wide domain is owned by the `libabix-runtime` support library
     // (see Runtime/RuntimeABI.h). Calling through the C ABI instead of a local
     // `static` is what makes two `-fvisibility=hidden` DSOs share one domain.
+    //
+    // The first call in an image still resolves the address through that ABI;
+    // later calls return the cached pointer. This is not a second owner: every
+    // image caches the same address, `abix_runtime_domain()` remains the only
+    // place that decides it, and an image that is unloaded and reloaded resolves
+    // it again in the new image. Without the cache, `Function::call()` pays two
+    // cross-DSO calls per access (four per call, because it enters and exits).
+    // Whether the support library's RCU layout matches this image. The Domain is
+    // process-wide but its reader table, cache-line size and reader/epoch
+    // layouts are compile-time constants in each image; a mismatch would make
+    // one image index another image's table with the wrong stride. Checked once
+    // per image and before any reader/writer operation.
+    static bool shared_layout_ok() noexcept {
+        static const bool ok = [] {
+            const abix_rcu_layout *layout = ::abix_runtime_rcu_layout();
+            return layout != nullptr
+                && layout->version == ABIX_RUNTIME_RCU_LAYOUT_VERSION
+                && layout->max_readers == SKL_ABIX_RCU_MAX_READERS
+                && layout->cache_line_size == SKL_ABIX_CACHE_LINE_SIZE
+                && layout->thread_state_size == sizeof(ThreadState)
+                && layout->epoch_size == sizeof(Epoch)
+                && layout->epoch_align == alignof(Epoch);
+        }();
+        return ok;
+    }
+
     static Domain &instance() noexcept {
-        return *static_cast<Domain *>(::abix_runtime_domain(::abix_runtime_process()));
+        static Domain * const cached = static_cast<Domain *>(::abix_runtime_domain(::abix_runtime_process()));
+        return *cached;
     }
 
     // Enter a read-side critical section. The registration is a two-step
@@ -172,19 +200,34 @@ public:
     // The caller must not load the protected object before this returns. Use
     // `LockGuard::load()` (or load the pointer after constructing the guard),
     // never "load the pointer, then enter".
-    void enter() noexcept {
+    // Returns false when this image or thread cannot take a reader slot (layout
+    // mismatch or a full process table). The caller must not treat that as a
+    // protected section; `LockGuard` reports it through `valid()`.
+    bool enter() noexcept {
         auto *t = get_thread();
+        if (t == nullptr) return false;
         for (;;) {
             const uint64_t epoch = util::load_seq_cst(&_epoch.global);
 #ifdef SKL_ABIX_RCU_TEST_HOOKS
             if (_enter_hook.fn != nullptr) _enter_hook.fn(epoch, _enter_hook.ctx);
 #endif
             util::store_seq_cst(&t->epoch, epoch);
-            if (util::load_seq_cst(&_epoch.global) == epoch) return;
+            if (util::load_seq_cst(&_epoch.global) == epoch) return true;
         }
     }
 
-    void exit() noexcept { util::store_seq_cst(&get_thread()->epoch, 0ULL); }
+    // Leaving the section publishes "this reader is no longer inside" and has to
+    // order that after the reader's last protected access. A release store is
+    // sufficient: the writer's scan loads the slot with acquire semantics, so a
+    // scan that observes 0 has a happens-before edge from the access to the
+    // later reclaim, and a scan that observes a stale epoch simply waits.
+    // seq_cst would add a second locked operation to every bracket for no extra
+    // ordering; the publish in enter() is the store that actually needs it (see
+    // the handshake comment above).
+    void exit() noexcept {
+        auto *t = get_thread();
+        if (t != nullptr) util::store_release(&t->epoch, 0ULL);
+    }
 
     // The epoch this thread has published while inside a read-side section, or 0
     // outside one. Exposed for diagnostics and the registration regression test.
@@ -254,6 +297,7 @@ public:
     bool synchronize_until(Deadline deadline) noexcept;
 
     void try_collect() noexcept {
+        if (!shared_layout_ok()) return;
         // Reclaim callbacks run outside the writer lock; a callback that calls
         // back into the domain must not start a nested collection.
         if (in_reclaim()) return;
@@ -295,6 +339,7 @@ public:
     // libabix-runtime claims one slot per thread and releases it at thread exit.
     // Public only so the support library can call them.
     ThreadState *acquire_reader() noexcept {
+        if (!shared_layout_ok()) return nullptr;
         // Registering a reader must not race an advancement that already scanned
         // the slot table and is about to collect. Holding the writer lock makes
         // the claim visible before the next scan; a reader that arrives while a
@@ -325,7 +370,7 @@ public:
     }
 
     void release_reader(ThreadState *slot) noexcept {
-        if (slot == nullptr) return;
+        if (slot == nullptr || !shared_layout_ok()) return;
         util::store_seq_cst(&slot->epoch, 0ULL);
         util::store_release(&slot->state, 0U);
         util::dec_relaxed(&_reader.active);
@@ -337,6 +382,7 @@ public:
     // is walked. Cheap enough for a diagnostics endpoint, not for a hot loop.
     Stats stats() noexcept {
         Stats snapshot;
+        if (!shared_layout_ok()) return snapshot;
         if constexpr (stats_enabled()) {
             lock_writer();
             snapshot.advance_attempts = util::load_relaxed(&_counters.advance_attempts);
@@ -356,7 +402,7 @@ public:
             }
             // Active claimed reader slots. Slots are reused after thread exit, so
             // this does not grow with the number of threads the host has ever
-            // created (RT-04).
+            // created.
             snapshot.registered_threads = util::load_relaxed(&_reader.active);
             unlock_writer();
         }
@@ -382,7 +428,7 @@ private:
     // when the node could not be allocated (nothing was queued in that case).
     uint64_t retire_impl(void *object, ReclaimFn reclaim, ReclaimClass cls) noexcept {
         uint64_t current_epoch = util::load_relaxed(&_epoch.global);
-        auto *r = new (std::nothrow) RetiredNode{object, current_epoch, reclaim, cls, nullptr};
+        auto *r = ::skl::abix::mem::create_temporary<RetiredNode>(object, current_epoch, reclaim, cls, nullptr);
         if (!r) return 0;
         if constexpr (stats_enabled()) {
             r->retired_at_ns = detail::monotonic_now_ns();
@@ -410,9 +456,9 @@ private:
         };
         thread_local cache w;
         if (w.t) return w.t;
+        if (!shared_layout_ok()) return nullptr;
 
         w.t = reinterpret_cast<ThreadState *>(::abix_runtime_rcu_thread(::abix_runtime_process()));
-        if (!w.t) abort();
         return w.t;
     }
 
@@ -590,7 +636,7 @@ private:
             RetiredNode *node = batch.head;
             batch.head = node->next;
             if (node->reclaim && node->object) node->reclaim(node->object);
-            delete node;
+            ::skl::abix::mem::destroy_temporary(node);
         }
         --depth;
 
@@ -667,14 +713,82 @@ private:
 //
 // `load()` is deliberately the sanctioned way to take the protected pointer: the
 // guard has already entered the section, so the caller cannot accidentally
-// publish an object pointer before `enter()` (the ordering that RT-02 fixes).
+// publish an object pointer before `enter()` (the ordering that the seq_cst
+// publish-and-recheck handshake fixes).
+class LockGuard;
+
+#ifndef NDEBUG
+namespace detail {
+
+// Debug-only ownership ledger for LockGuard. It lives in TLS, so membership is
+// the calling thread's identity: a guard passed to another thread (or used after
+// its destructor) is not in that thread's ledger and is rejected. This uses the
+// thread-local block itself, not an OS thread id that can be reused.
+class GuardLedger {
+public:
+    static constexpr size_t capacity = 16;
+
+    void push(const LockGuard *guard) noexcept {
+        if (_depth < capacity) _guards[_depth] = guard;
+        ++_depth;
+    }
+
+    void pop(const LockGuard *guard) noexcept {
+        if (_depth == 0) return;
+        --_depth;
+        if (_depth < capacity && _guards[_depth] != guard) {
+            // Destructor order does not match construction. Fail closed: no
+            // guarded call on this thread may trust the ledger after this.
+            _depth = 0;
+        }
+    }
+
+    bool contains(const LockGuard *guard) const noexcept {
+        const size_t count = _depth < capacity ? _depth : capacity;
+        for (size_t i = 0; i < count; ++i) {
+            if (_guards[i] == guard) return true;
+        }
+        return false;
+    }
+
+private:
+    const LockGuard *_guards[capacity]{};
+    size_t _depth = 0;
+};
+
+inline GuardLedger &guard_ledger() noexcept {
+    static thread_local GuardLedger ledger;
+    return ledger;
+}
+
+}   // namespace detail
+#endif
+
+// Not an ABI type: a header-only C++ scope object holding one `Domain&`, with no
+// virtual functions and no path through the C ABI. Debug ownership state lives in
+// a thread-local ledger outside the object, so its layout is the same in every
+// build configuration.
 class LockGuard {
 public:
     explicit LockGuard(Domain &d) noexcept
-        : _Domain(d) {
-        _Domain.enter();
+        : _Domain(&d) {
+        if (!_Domain->enter()) {
+            _Domain = nullptr;   // no slot or layout mismatch: not protected
+            return;
+        }
+#ifndef NDEBUG
+        detail::guard_ledger().push(this);
+#endif
     }
-    ~LockGuard() noexcept { _Domain.exit(); }
+
+    ~LockGuard() noexcept {
+#ifndef NDEBUG
+        if (_Domain != nullptr) detail::guard_ledger().pop(this);
+#endif
+        if (_Domain != nullptr) _Domain->exit();
+        _Domain = nullptr;   // a later valid() must fail in every build
+    }
+
     LockGuard(const LockGuard &) noexcept = delete;
     LockGuard &operator=(const LockGuard &) noexcept = delete;
 
@@ -689,11 +803,27 @@ public:
         return util::load_acquire(&slot);
     }
 
+    // The domain this guard protects. Only call this while `valid()` is true.
+    Domain &domain() const noexcept { return *_Domain; }
+
+    // False once the guard has been destroyed. Debug also requires this exact
+    // object to be on the calling thread's construction ledger, which catches a
+    // guard used across threads. Thread affinity remains a documented
+    // precondition in Release, not an unchecked semantic.
+    bool valid() const noexcept {
+#ifndef NDEBUG
+        return _Domain != nullptr && detail::guard_ledger().contains(this);
+#else
+        return _Domain != nullptr;
+#endif
+    }
+
 private:
-    Domain &_Domain;
+    Domain *_Domain;
 };
 
 inline void Domain::synchronize_impl(bool eager) noexcept {
+    if (!shared_layout_ok()) return;
     if (in_reclaim()) return;
     lock_writer();
     publish_local_batch_locked();
@@ -745,6 +875,7 @@ inline void Domain::synchronize() noexcept { synchronize_impl(false); }
 inline void Domain::synchronize_eager() noexcept { synchronize_impl(true); }
 
 inline bool Domain::synchronize_until(Deadline deadline) noexcept {
+    if (!shared_layout_ok()) return false;
     if (in_reclaim()) return false;
     // Diagnostics: the wait for the advancement is timed from the first contended
     // attempt, so a first-try success records nothing (there was no wait). Only the

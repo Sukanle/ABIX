@@ -26,7 +26,7 @@
 //
 // The runtime is split by state ownership:
 //
-//   abix-runtime-rcu          Domain, reader TLS, module ids
+//   abix-runtime-rcu          Domain, reader TLS, module ids, allocator table
 //   abix-runtime-pool         hash-index slot-buffer pool
 //
 // Consumers link the aggregate `ABIX::runtime` target, which carries both.
@@ -34,6 +34,8 @@
 // and DLL/Object.h call through this ABI, so every DSO observes the same state.
 
 #include <stdint.h>
+
+#include "SKL/ABIX/Util/Allocator.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,7 +89,28 @@ ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime);
 
 // The calling thread's process-wide RCU reader registration. The returned
 // object is owned by the support library and stays valid until the thread exits.
+// Returns null when the process reader table is full or when the caller's RCU
+// layout does not match the library's; the caller must report the failure rather
+// than dereference it.
 ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime);
+
+// The RCU layout the support library was built with. `SKL_ABIX_RCU_MAX_READERS`,
+// the cache-line size and the reader/epoch layouts are compile-time choices in
+// every image, but the Domain object is process-wide: a mismatch would make one
+// image index another image's reader table with the wrong stride. A consumer
+// compares this record with its own constants before it enters a section.
+#define ABIX_RUNTIME_RCU_LAYOUT_VERSION UINT32_C(1)
+
+typedef struct abix_rcu_layout {
+    uint32_t version;
+    uint32_t max_readers;
+    uint32_t cache_line_size;
+    uint32_t thread_state_size;
+    uint32_t epoch_size;
+    uint32_t epoch_align;
+} abix_rcu_layout;
+
+ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void);
 
 #ifdef __cplusplus
 }

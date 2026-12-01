@@ -44,33 +44,33 @@ Currency: Windows 11, i7-14700K (20 physical cores, HT off, Defender real-time o
 
 These are the measured rungs a "call into a plugin" can sit on. Any framework's hot path is built out of some combination of them.
 
-| Class                                                                     | ABIX benchmark                                      |               ns/call |
-| ------------------------------------------------------------------------- | --------------------------------------------------- | --------------------: |
-| Direct call (inlined)                                                     | `BM_DirectCall`                                     |                 0.093 |
-| Call through a function pointer                                           | `BM_FunctionPointerCall`                            |                 0.092 |
-| `std::function`                                                           | `BM_StdFunctionCall`                                |                 0.757 |
-| ABIX Interface, path cached                                               | `BM_Interface_CachedCall`                           |                 0.946 |
-| ABIX Interface, table probed per call                                     | `BM_Interface_ResolvePerCall`                       |                 1.680 |
-| ABIX call, RCU bracket + direct call (no revalidation)                    | `BM_ABIX_Call_Raw`                                  |                 1.551 |
-| ABIX read-side bracket alone                                              | `BM_Domain_EnterExit_Instance` / `BM_EBR_EnterExit` |         0.539 / 0.527 |
-| **ABIX `Function::operator()` (name + signature revalidated every call)** | `BM_ABIX_Call`                                      |             **2.763** |
-| name hash (6 / 16 chars)                                                  | `BM_Hash_Name_6ch` / `_16ch`                        |         1.959 / 5.218 |
-| symbol lookup via hash index / linear scan (16K entries, uniform)         | `BM_ABIX_LookupCross`                               |     14.753 / 1569.475 |
-| resolve through the index (16K, RCU bracket on)                           | `BM_ABIX_Resolve/rcu_on`                            |                 6.473 |
-| same-path hot reload                                                      | `BM_Reload_SamePath`                                |               3,545.6 |
-| a/b alternating reload                                                    | `BM_Reload_AlternatingPaths`                        |              18,492.0 |
-| `LoadLibrary` alone / `FreeLibrary` alone                                 | `BM_Reload_LoadOnly` / `FreeOnly`                   |    36,829.7 / 6,194.2 |
-| retire + synchronize (the RCU part of an unload)                          | `BM_Reload_RetireSync`                              |                  48.0 |
-| EBR `synchronize()` on an empty domain                                    | `BM_EBR_Synchronize`                                |                 6.390 |
-| EBR sync phase, 1T → 20T                                                  | `BM_EBR_SyncPhase`                                  |         6.4 → 2,831.3 |
-| reclaim a batch of 1 → 10,000 retired nodes                               | `BM_EBR_ReclaimBatch`                               |        77.0 → 322,323 |
-| grace period with 10 → 1M pending nodes                                   | `BM_EBR_GracePeriod`                                |       100.4 → 125,000 |
-| atomic load / store / inc                                                 | `BM_Atomic_*`                                       | 0.183 / 0.187 / 3.390 |
+| Class                                                                 | ABIX benchmark                                      |               ns/call |
+| --------------------------------------------------------------------- | --------------------------------------------------- | --------------------: |
+| Direct call (inlined)                                                 | `BM_DirectCall`                                     |                 0.093 |
+| Call through a function pointer                                       | `BM_FunctionPointerCall`                            |                 0.092 |
+| `std::function`                                                       | `BM_StdFunctionCall`                                |                 0.757 |
+| ABIX Interface, path cached                                           | `BM_Interface_CachedCall`                           |                 0.946 |
+| ABIX Interface, table probed per call                                 | `BM_Interface_ResolvePerCall`                       |                 1.680 |
+| ABIX call, RCU bracket + direct call (no revalidation)                | `BM_ABIX_Call_Raw`                                  |                  1.14 |
+| ABIX read-side bracket alone                                          | `BM_Domain_EnterExit_Instance` / `BM_EBR_EnterExit` |         0.539 / 0.527 |
+| **ABIX `Function::call()` (name + signature revalidated every call)** | `BM_ABIX_Call`                                      |              **5.10** |
+| name hash (6 / 16 chars)                                              | `BM_Hash_Name_6ch` / `_16ch`                        |         1.959 / 5.218 |
+| symbol lookup via hash index / linear scan (16K entries, uniform)     | `BM_ABIX_LookupCross`                               |     14.753 / 1569.475 |
+| resolve through the index (16K, RCU bracket on)                       | `BM_ABIX_Resolve/rcu_on`                            |                 6.473 |
+| same-path hot reload                                                  | `BM_Reload_SamePath`                                |               3,545.6 |
+| a/b alternating reload                                                | `BM_Reload_AlternatingPaths`                        |              18,492.0 |
+| `LoadLibrary` alone / `FreeLibrary` alone                             | `BM_Reload_LoadOnly` / `FreeOnly`                   |    36,829.7 / 6,194.2 |
+| retire + synchronize (the RCU part of an unload)                      | `BM_Reload_RetireSync`                              |                  48.0 |
+| EBR `synchronize()` on an empty domain                                | `BM_EBR_Synchronize`                                |                 6.390 |
+| EBR sync phase, 1T → 20T                                              | `BM_EBR_SyncPhase`                                  |         6.4 → 2,831.3 |
+| reclaim a batch of 1 → 10,000 retired nodes                           | `BM_EBR_ReclaimBatch`                               |        77.0 → 322,323 |
+| grace period with 10 → 1M pending nodes                               | `BM_EBR_GracePeriod`                                |       100.4 → 125,000 |
+| atomic load / store / inc                                             | `BM_Atomic_*`                                       | 0.183 / 0.187 / 3.390 |
 
 Two facts fall out immediately, and they frame everything else:
 
 1. **The indirect-call floor is the same everywhere.** A pointer call is 0.09 ns; ABIX's own Interface fast path (0.95 ns) and a `std::function` (0.76 ns) are in the same class. No framework wins or loses on "how fast is an indirect call".
-2. **ABIX's whole premium is 2.67 ns/call** — 2.763 ns for the fully revalidated `Function::operator()` versus 0.093 ns for a direct call, and 1.21 ns versus its own `Call_Raw`. That premium is exactly what buys hot reload: the handle re-checks the cached image, name hash and signature on every call, so a reloaded module can never make it jump into the retired image.
+2. **ABIX's whole premium is 5.01 ns/call** — 5.10 ns for the fully revalidated `Function::call()` versus 0.093 ns for a direct call, and 3.96 ns versus its own `Call_Raw`. That premium is exactly what buys hot reload: the handle re-checks the cached image, name hash and signature on every call, so a reloaded module can never make it jump into the retired image.
 
 ## 3. Head to head
 
@@ -111,7 +111,7 @@ For each framework: what happens per call, what it is good at, what it costs, an
 |                               |                                                                                                                                                                                                                                                                                                        |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Per-call work (architectural) | managed ↔ native transition, optional argument/string marshalling, plus managed bookkeeping (GC, `MonoBehaviour` reflection/serialization). IL2CPP removes the interpreter but not the marshalling or the GC                                                                                           |
-| ABIX analogue (measured)      | none — ABIX has no managed boundary. Its closest analogue is `BM_ABIX_Call` 2.763 ns, which is the _entire_ cost of a fully validated call                                                                                                                                                             |
+| ABIX analogue (measured)      | none — ABIX has no managed boundary. Its closest analogue is `BM_ABIX_Call` 5.10 ns, which is the _entire_ cost of a fully validated call                                                                                                                                                              |
 | Strengths                     | fast iteration on gameplay code; huge asset/editor ecosystem; cross-platform builds; GC removes most manual lifetime bugs; Burst/Jobs for data-parallel work                                                                                                                                           |
 | Weaknesses                    | crossing into native code is the expensive direction (marshalling + transition, orders of magnitude above a vtable call); GC pauses; the ABI you expose to the C# side is the runtime's, not C++'s; native hot reload is not provided (script reload reloads the domain or requires an IL2CPP rebuild) |
 | ABIX gap                      | ABIX does not run managed code and offers no marshalling. In exchange, a call costs nanoseconds rather than a transition, and unload safety is explicit (`unload()` refuses while handles are alive) rather than delegated to a GC                                                                     |
@@ -125,7 +125,7 @@ For each framework: what happens per call, what it is good at, what it costs, an
 |                               |                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Per-call work (architectural) | a native-to-native `UFunction` call is close to a plain C++ call; anything reached from Blueprint or through reflection adds a reflection dispatch and parameter marshalling                                                                                                                                                                          |
-| ABIX analogue (measured)      | the native-to-native end: `BM_DirectCall` 0.093 ns / `BM_ABIX_Call` 2.763 ns. The reflection end has no ABIX analogue                                                                                                                                                                                                                                 |
+| ABIX analogue (measured)      | the native-to-native end: `BM_DirectCall` 0.093 ns / `BM_ABIX_Call` 5.10 ns. The reflection end has no ABIX analogue                                                                                                                                                                                                                                  |
 | Strengths                     | a complete engine (renderer, physics, networking, editor); reflection enables the editor to drive C++ types generically; Live Coding gives short iteration loops without a full restart                                                                                                                                                               |
 | Weaknesses                    | `UObject` layout and module ABI are **not stable across engine versions** — plugins are rebuilt with the engine; Live Coding patches code but does not change layouts, and "hot reload" in UE has well-known limitations; the reflection/GC layer is mandatory for the object model, i.e. you pay for it even when you only wanted a function pointer |
 | ABIX gap                      | ABIX's boundary is versioned by _metadata content_ and verified at load/verify time, and its handles survive a module swap; UE's boundary is "same engine build"                                                                                                                                                                                      |
@@ -139,16 +139,16 @@ For each framework: what happens per call, what it is good at, what it costs, an
 | **WebAssembly Component Model**   | sandboxed module with an interface-typed boundary and generated bindings | stronger isolation and language neutrality; pays a boundary/serialization cost and needs a wasm runtime; ABIX is in-process and zero-copy                               |
 | **FlatBuffers / Protobuf / gRPC** | serialized messages over a buffer, pipe or socket                        | language-neutral and decouples versions; per-message encode/decode cost is far above a function call — a different problem (data interchange, not function binding)     |
 | **P/Invoke, ctypes, CFFI, JNI**   | one language's foreign-function mechanism                                | the same "call native code" goal, one binding at a time, with marshalling; ABIX adds metadata verification, a name+sig table, hash-index lookup and reload-safe handles |
-| **libffi / vtable hand-rolling**  | build the boundary yourself                                              | maximum control, no metadata, no verification, no reload story; ABIX's per-call premium (2.67 ns) is what you would otherwise have to write                             |
+| **libffi / vtable hand-rolling**  | build the boundary yourself                                              | maximum control, no metadata, no verification, no reload story; ABIX's per-call premium (5.01 ns) is what you would otherwise have to write                             |
 
 ## 4. Where the performance gap actually is
 
 1. **Per-call indirection: no meaningful gap.** Pointer call 0.09 ns, cached Interface 0.95 ns, `std::function` 0.76 ns. Anyone claiming a hot-path win at this level is measuring their own bookkeeping, not the call.
-2. **Per-call validation: ABIX pays, deliberately.** +2.67 ns over a bare call. Nothing in COM/Qt pays this per call (they validate once, or never), and nothing in COM/Qt can therefore survive a module swap the way ABIX does.
-3. **Managed/VM boundaries: the real order-of-magnitude step.** P/Invoke, Blueprint reflection and marshalling are transitions, not calls — tens to hundreds of nanoseconds at best, microseconds once reflection or serialization is involved, against ABIX's 2.76 ns. This is where a managed-engine plugin differs from ABIX by one to three orders of magnitude, and it is a deliberate trade for GC and authoring speed, not a defect.
+2. **Per-call validation: ABIX pays, deliberately.** +5.01 ns over a bare call. Nothing in COM/Qt pays this per call (they validate once, or never), and nothing in COM/Qt can therefore survive a module swap the way ABIX does.
+3. **Managed/VM boundaries: the real order-of-magnitude step.** P/Invoke, Blueprint reflection and marshalling are transitions, not calls — tens to hundreds of nanoseconds at best, microseconds once reflection or serialization is involved, against ABIX's 5.10 ns. This is where a managed-engine plugin differs from ABIX by one to three orders of magnitude, and it is a deliberate trade for GC and authoring speed, not a defect.
 4. **Load/unload is OS-bound, plus a small RCU tax.** `LoadLibrary` 36.8 µs, `FreeLibrary` 6.2 µs, and the RCU part of an unload (retire + synchronize) is **48 ns** — under 1 % of the loader cost. Every framework here pays the loader cost; ABIX's grace-period safety is not what makes unloading expensive.
 5. **Hot reload is where the models separate.** ABIX: **3.5 µs** same path, **18.5 µs** a/b alternating. Qt: rebuild plugins per Qt version. COM: new IID, rebuild consumers. UE Live Coding: patches, no layout change, seconds-scale loops. Unity: domain reload or IL2CPP rebuild.
-6. **Concurrency bookkeeping is the scaling cost, and it is visible.** `synchronize()` is 6.4 ns on an empty domain but `BM_EBR_SyncPhase` is 2,831 ns at 20 threads (≈ 440×): EBR must wait for every active epoch, so a high-frequency, many-thread writer side is ABIX's weakest axis. `ReclaimBatch` (77 ns → 322 µs for 1 → 10,000 nodes) shows the same for reclamation work. A reader registry entry is never removed either — a thread that ever entered stays in the scan list with `epoch == 0`, and every grace-period poll walks all of them: ~3.4 ns per registered node, i.e. 12 ns at 10 threads but **34 µs per poll at 10,000**, inside a spin loop.
+6. **Concurrency bookkeeping is the scaling cost, and it is visible.** `synchronize()` is 6.4 ns on an empty domain but `BM_EBR_SyncPhase` is 2,831 ns at 20 threads (≈ 440×): EBR must wait for every active epoch, so a high-frequency, many-thread writer side is ABIX's weakest axis. `ReclaimBatch` (77 ns → 322 µs for 1 → 10,000 nodes) shows the same for reclamation work. The reader table is fixed and reusable: `SKL_ABIX_RCU_MAX_READERS` slots are claimed on first `enter()` and released at thread exit, so thread churn does not grow the scan. The writer still scales with the number of concurrently active readers; a host that needs more than the configured capacity must raise the macro in lockstep across DSOs, and the runtime layout check rejects a mismatch.
 7. **Lookup is O(1) by design.** At 16K entries: hash index **14.8 ns** vs linear scan **1,569 ns** (106×) uniform, and 6.3 vs 36.7 ns (5.8×) zipf. Above `SKL_ABIX_HASH_THRESHOLD` the index is built at load time (77.8 ns at 64 entries → 49.5 µs at 16K), which is why a 16K-entry module's load is dominated by index construction rather than by the loader.
 
 ## 5. Scenario matrix
@@ -174,12 +174,12 @@ Stated plainly, because a comparison that only lists wins is useless:
 - **No fairness guarantee for the advancement right.** A writer that keeps losing the race retries without a bound (F0). The plan for a cancellable FIFO exists but is deliberately not implemented — 100+ isolated-process runs found no sustained starvation.
 - **Unprotected escape hatches exist and are documented as such:** `Function::raw()`, `Object::resolve()` and closures carry no read-side protection. A callee must not let an exception escape a call (the bracket is released after the call returns).
 - **`ForceLeak` and per-entry `reload_until()`/`unload_until()` are not implemented.** A timeout defers a retired image (Safe) rather than leaking it.
-- **The reader registry only grows**, and the writer side scales with thread count (see §4.6). A thread that ever called `enter()` keeps a node for the process lifetime, and every grace-period poll walks all of them: ~3.4 ns per registered node, so 12 ns at 10 threads but **34 µs per poll at 10,000**, with one never-returned allocation per thread. Bounding it needs a fixed-capacity slot array ([roadmap, Research](../development/roadmap.md#research--experimental)); `stats().registered_threads` makes the growth observable today.
+- **The reader table is fixed and reusable**, and the writer side scales with concurrently active readers (see §4.6). A slot is claimed on first `enter()` and released at thread exit, so thread churn neither grows the scan nor allocates per thread. `stats().registered_threads` reports the currently claimed slots; capacity is `SKL_ABIX_RCU_MAX_READERS`, which must match across DSOs and is enforced by the runtime layout check.
 - **No out-of-process or sandboxed mode.** Everything is in-process; a hostile plugin is not contained.
 
 ## 7. References
 
 - [`benchmark.md`](benchmark.md) — the ABIX numbers quoted above, with method and environment.
 - [`docs/development/competitors.md`](../development/competitors.md) — the tooling landscape (libabigail, ABI Compliance Checker, Conan, vcpkg, Wasm CM, bindgen/SWIG, gRPC, CMake/Bazel) and ABIX's positioning against it.
-- [`docs/abix/api.md`](../abix/api.md) — the actual contract: `Domain`, `Deadline`, `Function::operator()`, `Object` and `ReclaimOutcome`.
+- [`docs/abix/api.md`](../abix/api.md) — the actual contract: `Domain`, `Deadline`, `Function::call()`, `Object` and `ReclaimOutcome`.
 - `tools/run_bench.py` — reproduce any row in §2 with `python tools/run_bench.py <family> --no-extra --repetitions 5`.

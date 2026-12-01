@@ -201,21 +201,53 @@ template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 struct BoundInterface {
     InterfaceRef<MaxMethods> ref;
     ModuleLease lease;
+    Status status = InterfaceStatus::interface_not_found;
 
-    bool valid() const noexcept { return ref.valid() && lease.valid(); }
+    bool valid() const noexcept { return status == InterfaceStatus::ok && ref.valid() && lease.valid(); }
 };
 
-// Resolve a discovered module interface against a provider object and hold a
-// lease. Returns an invalid binding (no lease, unresolved ref) when the module
-// is no longer active.
+// Raw discovery binding: resolves the provider's method table without comparing
+// it to a caller contract. Use it only when the caller has already established
+// the contract by other means; `bind_interface<Traits>` is the checked form.
 template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
-inline BoundInterface<MaxMethods> bind_interface(const ModuleInterface &binding, void *object) noexcept {
+inline BoundInterface<MaxMethods> bind_interface_raw(const ModuleInterface &binding, void *object) noexcept {
     BoundInterface<MaxMethods> result;
     if (binding.control == nullptr) return result;
     result.lease = acquire_lease(*binding.control);
-    if (!result.lease.valid()) return result;
-    (void)result.ref.resolve_methods(
+    if (!result.lease.valid()) {
+        result.status = InterfaceStatus::invalid_table;
+        return result;
+    }
+    result.status = result.ref.resolve_methods(
         binding.interface_id, binding.version, binding.methods, binding.method_count, object);
+    if (result.status != InterfaceStatus::ok) result.lease.release();
+    return result;
+}
+
+// Checked binding: verifies the interface id, version and every declared method
+// signature before returning a usable `BoundInterface`. The lease is released
+// on any mismatch, so an invalid result owns nothing.
+template<typename Traits, size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
+inline BoundInterface<MaxMethods> bind_interface(const ModuleInterface &binding, void *object) noexcept {
+    static_assert(Traits::signatures.size() <= MaxMethods, "interface contract exceeds the binding capacity");
+    BoundInterface<MaxMethods> result;
+    if (binding.control == nullptr) return result;
+    if (binding.interface_id != Traits::id) {
+        result.status = InterfaceStatus::interface_not_found;
+        return result;
+    }
+    if (binding.version != Traits::version) {
+        result.status = InterfaceStatus::version_mismatch;
+        return result;
+    }
+    result.lease = acquire_lease(*binding.control);
+    if (!result.lease.valid()) {
+        result.status = InterfaceStatus::invalid_table;
+        return result;
+    }
+    result.status = result.ref.resolve_methods(
+        binding.interface_id, binding.version, binding.methods, binding.method_count, object, Traits::signatures);
+    if (result.status != InterfaceStatus::ok) result.lease.release();
     return result;
 }
 

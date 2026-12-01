@@ -79,7 +79,7 @@ graph TD
     R --> C["ABI Identity"]
     R --> D["String Table"]
     R --> E["Type Table"]
-    R --> F["Layout Table"]
+    R --> F["Type Table: LayoutHash + field range"]
     R --> G["Field Table"]
     R --> H["Function Table"]
     R --> I["Parameter Table"]
@@ -87,9 +87,10 @@ graph TD
     R --> K["Compat Table"]
     R --> L["Map Table"]
     R --> M["Map Operation Table"]
-    R --> N["Dependency Table"]
-    R --> O["Hash Cache (optional)"]
-    R --> P["Extensions"]
+    R --> N["Hash Records"]
+    R --> O["Type Elements"]
+    R --> P["Call ABI"]
+    R --> Q["Function Symbols"]
 ```
 
 相比初始设计的变更：
@@ -97,9 +98,9 @@ graph TD
 | 移除/变更                                       | 原因                                                                        |
 | ----------------------------------------------- | --------------------------------------------------------------------------- |
 | `Target` 节                                     | 合并入 `ABI Identity`，职责统一为"此 artifact 的编译环境"                   |
-| `Hash Table`                                    | 当前 AMC v4 required section，保存 HashDescriptor 与 canonical hash records |
-| `Compat Table` 中的 `source/target_layout_hash` | 由 source/target TypeId 查 Type Table → Layout Table 推导                   |
-| Type Table 中的 `field_begin` / `field_count`   | 通过 `layout_index` 从 Layout Table 获取                                    |
+| `Hash Records`                                  | 当前 AMC v5 required section，保存 HashDescriptor 与 canonical hash records |
+| `Compat Table` 中的 `source/target_layout_hash` | 由 source/target TypeId 查 Type Table → LayoutHash 推导                     |
+| Type Table 中的 `field_begin` / `field_count`   | 保存在 Type record 中；v5 没有独立 Layout Table                             |
 | Symbol Table 中的 `target_hash`                 | 改为 `(target_kind, target_index)` typed index                              |
 | Parameter Table 中的 `position`                 | 由数组顺序推导                                                              |
 | Field Table 中的 `size`                         | 默认从字段 TypeId 对应的 Layout 推导（仅数组/opaque 等特殊情况保留）        |
@@ -111,7 +112,7 @@ graph TD
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u16   format_version     = 3
+0x04    u16   format_version     = 5
 0x06    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
 0x08    u32   flags
@@ -123,13 +124,23 @@ Hash 算法明确记录在 Header 中，而非隐含在实现里，从而使 `.a
 
 新增 Section Directory 替代固定的 `*_offset` 字段，避免新增 section 时修改 Header 布局。
 
-### 当前 AMC v4 实现 Profile
+### 当前 AMC v5 实现 Profile
 
-当前开发版本的 `amc-core` 已实现并且只读取 `format_version = 4`。早期 v1/v2/v3 artifact 在 devel 阶段被主动废弃，不提供兼容读取。v4 使用本节 Header 与 Section Directory，当前 required sections 的 ID 为：`1 Strings`、`2 Identity`、`13 Target`、`3 Types`、`4 Fields`、`5 Functions`、`6 Parameters`、`7 Symbols`、`8 HashDescriptor`、`9 HashTable`。
+当前工具链写出并读取 `format_version = 5`。Header 为 20 字节，Section Directory 每条记录 24 字节。required sections 为：
 
-`layout_encoding`（section id 28）携带一个 big-endian `u32`，当前为 `1`（Canonical Layout Encoding v1）。本工具链写出的每个 artifact 都包含它；reader 必须拒绝缺少它的 artifact，并在接受 artifact 前从布局记录独立复算每个 `LayoutHash`。
+`1 Strings`、`2 Identity`、`13 Target`、`3 Types`、`4 Fields`、`5 Functions`、`6 Parameters`、`7 Symbols`、`8 HashDescriptor`、`9 HashRecords`。
 
-已实现的 string 引用一律为 `(offset, length)`；Identity record 还携带 package name 和 package version 的该引用。读者会拒绝错误目录范围、错误 required entry size、越界字符串引用、非法 TypeKind/SymbolKind，以及不满足 Core layout/type 引用不变量的 artifact。 Hash Table 已作为当前 required profile 实现；Compat、Map IR、Dependency 和目录项为 `{section_id, offset, byte_length, count, entry_size, flags}`。`flags.required` 要求 reader 认识该 section；未知 optional section 会被安全跳过。Compat、Map 和 MapOperation 当前是 optional section。Hash Cache sections 仍为后续扩展。
+`layout_encoding`（section id 28）是 reader 必须理解的 section，携带一个 little-endian `u32`，值为 `2`（Canonical Layout Encoding v2）。缺少或版本不匹配的 artifact 会被拒绝；reader 在接受前必须从 type/field 记录复算每个 `LayoutHash`。
+
+optional sections 为 `31 TypeElements`（稀疏数组元素 TypeID）、`32 CallAbi`（按完整 function identity 索引的 call-ABI digest）、`33 FunctionSymbols`（每函数 linker symbol），以及下面的 contract/projection 表（`10`–`12`、`14`–`27`、`29`–`30`）。
+
+string 引用一律为 `(offset, length)`；Identity record 还携带 package name 和 package version。reader 会拒绝错误目录范围、错误 required entry size、越界字符串引用、非法 TypeKind/SymbolKind、重复 function identity/symbol，以及不满足 Core layout/type 引用不变量的 artifact。
+
+Directory entry 为 `{section_id, offset, byte_length, count, entry_size, flags}`。`flags.required` 要求 reader 认识该 section；未知 optional section 可以安全跳过。v5 reader 也接受 `format_version = 4`，但 v4 没有 `TypeElements`、`CallAbi` 或 `FunctionSymbols`。
+
+### v4 legacy 迁移
+
+v4 artifact 没有 `FunctionSymbols`：空 symbol 表示“使用函数源码名”。它也没有 `TypeElements`，因此没有显式元素身份的数组类型不会被猜测。v4 的 `CallAbi` record 按逻辑 signature 索引；v5 reader 在加载时把它迁移为完整 `function_identity`。新 artifact 始终写 identity。v1–v3 artifact 不读取。
 
 运行时集成使用 `SKL/ABIX/Metadata/Descriptor.h` 的固定布局 descriptor。MICS Runtime 的 `TypeId` 与 ABIX `model::TypeId` 均为完整 Hash128；跨命名空间转换必须通过显式的 `SKL/ABIX/Bridge/MICS.h` 函数完成，禁止将 ABI 身份截断为单个 `uint64_t`。
 
@@ -139,10 +150,17 @@ Hash 算法明确记录在 Header 中，而非隐含在实现里，从而使 `.a
 
 ```
 Offset  Size  Field             (per entry)
-0x00    u32   section_id        = 1 (string_table) | 2 (abi_identity) | 3 (type_table)
-                            | 4 (field_table) | 5 (function_table) | 6 (parameter_table)
-                            | 7 (symbol_table) | 8 (map_table) | 9 (map_op_table)
-                            | 10 (dependency_table) | 11 (hash_cache) | ...
+0x00    u32   section_id        = 1 Strings | 2 Identity | 3 Types | 4 Fields
+                            | 5 Functions | 6 Parameters | 7 Symbols
+                            | 8 HashDescriptor | 9 HashRecords | 10 Compatibility
+                            | 11 Maps | 12 MapOperations | 13 Target | 14 Sources
+                            | 15 Owned | 16 Contracts | 17 Errors | 18 Platform
+                            | 19 Lowering | 20 Pointees | 21 ViewAdapters
+                            | 22 RangeAdapters | 23 Instantiations | 24 Interfaces
+                            | 25 InterfaceMethods | 26 Implementations
+                            | 27 MethodBindings | 28 LayoutEncoding
+                            | 29 ErrorSets | 30 ErrorCodes | 31 TypeElements
+                            | 32 CallAbi | 33 FunctionSymbols
 0x04    u32   offset            ← 该 section 在文件中的偏移
 0x08    u32   byte_length       ← section 的完整字节长度
 0x0C    u32   count             ← 该 section 的记录数
@@ -161,15 +179,14 @@ Offset  Size  Field
 0x08    u32   compiler           = 0 (gcc) | 1 (clang) | 2 (msvc) | ...
 0x0C    u32   calling_convention = 0 (sysv_abi) | 1 (ms_abi) | 2 (aapcs) | ...
 0x10    u32   abi_flags
-0x14    u64   artifact_identity_hash_lo  ← 当前为 package identity hash，Canonical ABIHash 后续实现
-0x1C    u64   artifact_identity_hash_hi
+0x14    Hash128 artifact_identity_hash   ← artifact 的 Canonical ABIHash
 0x24    u32   package_name_offset
 0x28    u32   package_name_length
 0x2C    u32   package_version_offset
 0x30    u32   package_version_length
 ```
 
-后续 Canonical ABIHash 将定义为 `hash(全部 ABI Identity 字段 + 所有 Type/Layout/Function/Symbol)`，使用 Hash128。当前 v2 profile 的该字段保存完整 canonical ABIHash。
+该字段保存 canonical `ABIHash`：`hash(全部 ABI Identity 字段 + 所有 Type/Layout/Function/Symbol)`，使用 Hash128；package name/version 不参与。
 
 ### String Table
 
@@ -182,215 +199,278 @@ Offset  Size  Field
 
 所有名称通过 `(offset, length)` 引用 String Table 中的子串，避免重复存储。
 
-### Type Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   type_hash_lo      ← TypeId 低 64 位
-0x08    u64   type_hash_hi      ← TypeId 高 64 位
-0x10    u64   layout_hash_lo    ← LayoutHash 低 64 位
-0x18    u64   layout_hash_hi    ← LayoutHash 高 64 位
-0x20    u32   name_offset       ← String Table 偏移
-0x24    u32   name_length
-0x28    u32   kind
-0x2C    u32   flags
-0x30    u32   size
-0x34    u32   align
-0x38    u32   field_begin
-0x3C    u32   field_count
-0x40    u32   array_count
-```
-
-当前 AMC v2 profile 的 Type record 为 68 字节，并直接携带 LayoutHash、布局尺寸和字段范围。独立 Layout Table 及多继承 Base Table 保留为后续 schema 扩展。
-
-当前 AMC devel profile 为支持成员级 projection，在 Field record 前增加 Hash128 `owner_type`，Field record 为 48 字节；在 Function record 前增加 Hash128 `owner_type`， Function record 为 72 字节。free function 使用零值 owner。
-
-**多继承支持**：`base_type_index` 改为 `base_begin` + `base_count`，指向 Base Table（或内联在 Type Table 末尾的基类索引数组）。
-
-### Layout Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   layout_hash_lo    ← LayoutHash 低 64 位
-0x08    u64   layout_hash_hi    ← LayoutHash 高 64 位
-0x10    u32   size              ← sizeof
-0x14    u32   alignment         ← alignof
-0x18    u32   field_begin       ← Field Table 起始索引
-0x1C    u32   field_count
-0x20    u32   padding           ← 内部填充字节数
-0x24    u32   vtable_offset     ← vtable 偏移（UINT32_MAX = 无 vtable）
-0x28    u64   base_layout_hash_lo ← 主基类 LayoutHash 低 64 位（0 = 无基类）
-0x30    u64   base_layout_hash_hi ← 主基类 LayoutHash 高 64 位
-```
-
-字段范围信息**仅在 Layout Table 中保存一份**，Type Table 通过 `layout_index` 引用。
-
-### Field Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset
-0x04    u32   name_length
-0x08    u64   type_hash_lo      ← 字段类型 TypeId 低 64 位
-0x10    u64   type_hash_hi      ← 字段类型 TypeId 高 64 位
-0x18    u32   offset            ← offsetof
-0x1C    u32   flags             ← static / mutable / bitfield / array / opaque / ...
-0x20    u32   bitfield_width    ← bitfield 宽度（0 = 非 bitfield）
-0x24    u32   bitfield_offset   ← bitfield 偏移
-0x28    u32   array_count       ← 数组元素数（0 = 非数组）
-0x2C    u32   explicit_size     ← 仅当 flags 含 opaque/array 时有效，否则为 0
-```
-
-**精简**：移除 `size` 字段。常规字段大小由 TypeId → Layout Table 推导。仅 `opaque` / `array` 等特殊情况通过 `explicit_size` 保存。
-
-AMC 的 `owner_type` 使 `Foo::field` 选择不依赖成员名称猜测。
-
-### Function Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset
-0x04    u32   name_length
-0x08    u64   signature_hash_lo ← SignatureHash 低 64 位
-0x10    u64   signature_hash_hi ← SignatureHash 高 64 位
-0x18    u64   return_type_hash_lo ← 返回类型 TypeId 低 64 位
-0x20    u64   return_type_hash_hi ← 返回类型 TypeId 高 64 位
-0x28    u32   param_begin       ← Parameter Table 起始索引
-0x2C    u32   param_count
-0x30    u32   calling_convention
-0x34    u32   flags             ← static / virtual / const / noexcept / ...
-0x38    u32   vtable_index      ← vtable 索引（UINT32_MAX = 非 virtual）
-```
-
-AMC 当前 profile 在上述字段前增加 Hash128 `owner_type`。零值表示 namespace/free function；选择 `Foo` 保留全部成员，选择 `Foo::method` 只保留指定方法。
-
-AMC-M8 frontend 目前将 namespace 和 typedef/alias 作为独立 Type record（kind `namespace` / `alias`）。Field flags 使用 `field_bitfield`、`field_base`、visibility 位域以及 bit offset/width 位域记录 bitfield、继承和访问级别；具体模板特化按其实例化类型记录，依赖模板主体不作为可布局 ABI 输出。Function flags 记录访问级别，`calling_convention` 使用稳定的 AMC 编号（C、stdcall、fastcall、thiscall、aarch64 SVE）。
-
-### Parameter Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset
-0x04    u32   name_length
-0x08    u64   type_hash_lo      ← 参数类型 TypeId 低 64 位
-0x10    u64   type_hash_hi      ← 参数类型 TypeId 高 64 位
-0x18    u32   flags             ← in / out / inout / default / ...
-```
-
-**精简**：移除 `position`，由数组顺序推导参数位置。
-
-### Symbol Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset       ← linker symbol 名
-0x04    u32   name_length
-0x08    u32   mangled_offset    ← mangled 名
-0x0C    u32   mangled_length
-0x10    u32   target_kind       = 0 (type) | 1 (field) | 2 (function)
-0x14    u32   target_index      ← 对应表中的索引
-0x18    u32   visibility        = 0 (public) | 1 (protected) | 2 (private)
-0x1C    u32   binding           = 0 (local) | 1 (global) | 2 (weak)
-```
-
-**精简**：`target_hash` 改为 `(target_kind, target_index)` typed index。Hash 和 index 同时保存没有必要——index 更快且无碰撞风险。
-
-### Compat Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   source_type_hash_lo
-0x08    u64   source_type_hash_hi
-0x10    u64   target_type_hash_lo
-0x18    u64   target_type_hash_hi
-0x20    u32   compatibility     = 0 (identical) | 1 (layout_compatible)
-                            | 2 (map_compatible) | 3 (incompatible)
-0x24    u32   map_index         ← 指向 Map Table 的索引（UINT32_MAX = 无映射）
-0x28    u32   flags
-```
-
-**精简**：移除 `source_layout_hash` / `target_layout_hash`。LayoutHash 由 source/target TypeId → Type Table → Layout Table 推导，无需冗余存储。
-
-### Map Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   source_type_hash_lo
-0x08    u64   source_type_hash_hi
-0x10    u64   target_type_hash_lo
-0x18    u64   target_type_hash_hi
-0x20    u32   source_name_offset
-0x24    u32   source_name_length
-0x28    u32   target_name_offset
-0x2C    u32   target_name_length
-0x30    u32   operation_begin   ← Map Operation Table 起始索引
-0x34    u32   operation_count
-0x38    u32   flags             ← bidirectional / lossy / ...
-```
-
-当前 AMC v2 Map record 为 60 字节。兼容性报告可跨两个 artifact 保存，因此 Map record 同时保存 source/target 的稳定名称，避免 source TypeId 必须存在于 target artifact 的 Type Table。
-
-### Map Operation Table (ABI IR)
-
-`.abix` 中保存的是 **Map IR**（语言无关的操作码），而非 C++ 代码：
-
-| Opcode | 名称              | source_idx | target_idx | auxiliary | 说明                                     |
-| ------ | ----------------- | :--------: | :--------: | :-------: | ---------------------------------------- |
-| 0x00   | `COPY_FIELD`      |     ✓      |     ✓      |     —     | 按偏移拷贝字段                           |
-| 0x01   | `CONVERT_INT`     |     ✓      |     ✓      |     ✓     | 整数类型转换，aux = 目标类型 TypeId      |
-| 0x02   | `CONVERT_FLOAT`   |     ✓      |     ✓      |     ✓     | 浮点类型转换，aux = 目标类型 TypeId      |
-| 0x03   | `DEFAULT_FIELD`   |     —      |     ✓      |     ✓     | 用默认值填充，aux = 默认值编码           |
-| 0x04   | `RENAME_FIELD`    |     ✓      |     ✓      |     —     | 字段重命名                               |
-| 0x05   | `PTR_REINTERPRET` |     ✓      |     ✓      |     ✓     | 指针重新解释，aux = 目标 TypeId          |
-| 0x06   | `CALL_CONVERTER`  |     ✓      |     ✓      |     ✓     | 调用转换器，aux = 转换函数 SignatureHash |
-| 0x07   | `SKIP_FIELD`      |     ✓      |     —      |     —     | 跳过字段（源有目标无）                   |
-| 0x08   | `ADD_DEFAULT`     |     —      |     ✓      |     ✓     | 添加默认字段，aux = 默认值编码           |
-| 0x09   | `NESTED_MAP`      |     ✓      |     ✓      |     ✓     | 递归映射，aux = 嵌套 Map Table 索引      |
-
-**opcode-specific payload**：不同 opcode 实际需要的字段不同。无效字段设为 `UINT32_MAX`（sentinel），而非浪费空间存储无用数据。
-
-每条 Map Operation 的编码：
+### Type Table（id 3，required，72 字节）
 
 ```
 Offset  Size  Field
-0x00    u8    opcode
-0x01    u8    flags             ← 保留
-0x02    u16   reserved
-0x04    u32   source_field_index ← UINT32_MAX = 不使用
-0x08    u32   target_field_index ← UINT32_MAX = 不使用
-0x0C    u64   auxiliary_lo      ← 附加数据低 64 位
-0x14    u64   auxiliary_hi      ← 附加数据高 64 位
+0x00    16    type_id            ← TypeID（Hash128）
+0x10    16    layout_hash        ← CLE v2 LayoutHash（Hash128）
+0x20    4     name_offset
+0x24    4     name_length
+0x28    4     kind               ← TypeKind
+0x2C    4     flags              ← template/opaque/polymorphic/non-standard-layout
+0x30    4     size
+0x34    4     align
+0x38    4     field_begin
+0x3C    4     field_count
+0x40    4     array_count
+0x44    4     primitive_abi      ← primitive ABI kind/width/format，0 = 无
 ```
 
-Runtime 执行 Map 时必须先验证 source/target Layout、字段索引以及 `offset + copy_size <= layout.size`，验证失败不得执行部分写入。当前核心执行器支持 `COPY_FIELD`、`RENAME_FIELD`、`DEFAULT_FIELD`、`ADD_DEFAULT` 和 `SKIP_FIELD`；`CONVERT_INT`、`CONVERT_FLOAT`、`CALL_CONVERTER` 通过已注册的无异常 Converter 回调执行。RuntimeKey 或任何单独的 hash 不能替代这些边界和类型检查。
+`layout_hash` 是 Canonical Layout Encoding v2 值。字段范围、size、align 直接保存在 Type record 中；v5 没有独立 Layout Table。数组元素的 TypeID 稀疏保存在 `TypeElements`。
 
-### Dependency Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   dependency_hash_lo ← 依赖的 .abix 的 ABIHash 低 64 位
-0x08    u64   dependency_hash_hi ← 依赖的 .abix 的 ABIHash 高 64 位
-0x10    u32   name_offset
-0x14    u32   name_length
-0x18    u32   version_min
-0x1C    u32   version_max
-```
-
-### Hash Cache（可选）
+### Type Elements（id 31，optional，20 字节）
 
 ```
-Offset  Size  Field             (per record)
-0x00    u64   hash_lo           ← TypeId / SignatureHash 低 64 位
-0x08    u64   hash_hi           ← TypeId / SignatureHash 高 64 位
-0x10    u32   table_kind        = 0 (type) | 1 (function) | 2 (symbol)
-0x14    u32   index             ← 对应表中的索引
+0x00 u32     type_index          ← Type Table 索引
+0x04 Hash128 element_type        ← 元素 TypeID
 ```
 
-**非 canonical 数据**。这是主表可重建的索引，用于 Runtime 快速查找。可由 Runtime 按需构建，或在 .abix 中作为可选 cache section 预生成。
+只写出元素身份非零的数组类型。v4 artifact 没有该 section；缺少元素身份的数组保持 unsupported，不根据源码拼写猜测。
+
+### Field Table（id 4，required，48 字节）
+
+```
+0x00 Hash128 owner_type
+0x10 u32     name_offset
+0x14 u32     name_length
+0x18 Hash128 type_id
+0x28 u32     offset              ← 字节偏移（bit offset 在 flags 中）
+0x2C u32     flags               ← field_bitfield / field_base / visibility / bit offset+width
+```
+
+`owner_type` 为零表示非成员字段。bitfield 的位偏移与位宽打包在 `flags` 高位，仍保持固定大小记录。
+
+### Function Table（id 5，required，72 字节）
+
+```
+0x00 Hash128 owner_type          ← 零表示 namespace/free function
+0x10 u32     name_offset
+0x14 u32     name_length
+0x18 Hash128 signature           ← 逻辑 ABI signature
+0x28 Hash128 return_type
+0x38 u32     parameter_begin
+0x3C u32     parameter_count
+0x40 u32     calling_convention
+0x44 u32     flags               ← variadic / has_this / visibility
+```
+
+`signature` 是逻辑身份，与 ABIX `poly::method_signature` 一致。call-shape（`variadic`、`this`、calling convention）与 linker symbol 分开：二者组合为 `function_identity`，分别记录在 `CallAbi` 与 `FunctionSymbols`。
+
+### Function Symbols（id 33，optional，8 字节）
+
+```
+0x00 u32 name_offset
+0x04 u32 name_length
+```
+
+每个 Function Table 条目对应一条，顺序一致。它是投影必须绑定的 linker symbol（例如 `_Z1fi`）；空记录表示“使用函数名”。v4 artifact 省略该 section。投影 C++ overload 时，reader 必须拒绝重复的 effective symbol，而不能任选一个。
+
+### Parameter Table（id 6，required，28 字节）
+
+```
+0x00 u32     name_offset
+0x04 u32     name_length
+0x08 Hash128 type_id
+0x18 u32     flags
+```
+
+function 与 interface method 参数共用此表；各自保存 `parameter_begin` + `parameter_count` 范围。参数位置由数组顺序决定。
+
+### Symbol Table（id 7，required，16 字节）
+
+```
+0x00 u32 name_offset
+0x04 u32 name_length
+0x08 u32 kind               ← 0 type | 1 field | 2 function
+0x0C u32 target_index       ← 对应表索引
+```
+
+Symbol Table 是 query/projection 索引，不是 linker symbol 表；实际链接名在 `FunctionSymbols`。
+
+### Hash Descriptor（id 8，required，16 字节）
+
+```
+0x00 u16 algorithm          ← 0 = AMC Hash128
+0x02 u16 algorithm_version  ← 1
+0x04 u32 canonical_version  ← 1
+0x08 u32 flags
+0x0C u32 reserved
+```
+
+### Hash Records（id 9，required，32 字节）
+
+```
+0x00 u32     kind           ← 0 artifact | 1 type_id | 2 layout | 3 signature
+0x04 u32     target_kind    ← 0 module | 1 type | 2 function
+0x08 u32     target_index
+0x0C u32     flags
+0x10 Hash128 value
+```
+
+Hash table 是可重建索引；迭代顺序不属于 wire contract，消费者不得从记录顺序推导身份。
+
+### Compatibility（id 10，optional，44 字节）
+
+```
+0x00 Hash128 source_type
+0x10 Hash128 target_type
+0x20 u32     kind          ← identical/layout_compatible/map_compatible/incompatible
+0x24 u32     map_index     ← UINT32_MAX = 无
+0x28 u32     flags
+```
+
+### Maps（id 11，optional，60 字节）与 Map Operations（id 12，optional，40 字节）
+
+```
+Map:
+0x00 Hash128 source_type
+0x10 Hash128 target_type
+0x20 u32     source_name_offset
+0x24 u32     source_name_length
+0x28 u32     target_name_offset
+0x2C u32     target_name_length
+0x30 u32     operation_begin
+0x34 u32     operation_count
+0x38 u32     flags
+
+Map operation:
+0x00 u8      opcode
+0x01 u8      flags
+0x02 u16     reserved
+0x04 u32     source_field
+0x08 u32     target_field
+0x0C u32     source_offset
+0x10 u32     target_offset
+0x14 u32     byte_count
+0x18 Hash128 auxiliary
+```
+
+### Target（id 13，required，12 字节）
+
+```
+0x00 u32 arch
+0x04 u32 os
+0x08 u32 target_abi
+```
+
+### Sources（id 14，optional，32 字节）
+
+```
+0x00 Hash128 type_id
+0x10 u32     file_offset
+0x14 u32     file_length
+0x18 u32     line
+0x1C u32     column
+```
+
+仅用于调试的源码来源，不参与 ABIHash。
+
+### Ownership 与 error contracts（ids 15–17）
+
+```
+Owned（52）:
+0x00 Hash128 type_id
+0x10 Hash128 create
+0x20 Hash128 destroy
+0x30 u32     flags
+
+Contract（32）:
+0x00 u32     target          ← parameter/return
+0x04 u32     target_index
+0x08 u32     mode
+0x0C u32     flags
+0x10 Hash128 release
+
+Error（56）:
+0x00 u32     function_index
+0x04 u32     status_source
+0x08 u32     status_parameter
+0x0C u32     value_parameter
+0x10 s64     success_value
+0x18 u32     flags
+0x1C u32     reserved
+0x20 u64     domain
+0x28 u32     condition
+0x2C u32     reserved2
+0x30 Hash128 error_set
+```
+
+这些是 contract 而非 layout fact，不参与 ABIHash。
+
+### Platform（18）、Lowering（19）、Pointees（20）、View/Range adapters（21/22）、Instantiations（23）
+
+```
+Platform（8）:       u32 pointer_bits; u32 endianness
+Lowering（52）:      Hash128 type_id; Hash128 contract_type; u32 kind; u32 status;
+                    u32 reason; u32 pointer_field; u32 length_field
+Pointee（36）:       Hash128 pointer; Hash128 pointee; u32 flags
+ViewAdapter（64）:   Hash128 source_type; Hash128 target_type;
+                    Hash128 data_accessor; Hash128 size_accessor
+RangeAdapter（48）:  Hash128 source_type; Hash128 size_accessor; Hash128 at_accessor
+Instantiation（32）: Hash128 request; Hash128 type
+```
+
+### Interfaces（ids 24–27）
+
+```
+Interface（40）:          Hash128 id; u32 name_offset; u32 name_length; u32 version;
+                         u32 method_begin; u32 method_count; u32 flags
+InterfaceMethod（72）:    Hash128 interface_id; u32 name_offset; u32 name_length;
+                         Hash128 signature; Hash128 return_type; u32 parameter_begin;
+                         u32 parameter_count; u32 slot; u32 flags
+Implementation（44）:     Hash128 interface_id; Hash128 concrete_type;
+                         u32 binding_begin; u32 binding_count; u32 flags
+MethodBinding（56）:      Hash128 interface_id; Hash128 method_signature;
+                         Hash128 native_function; u32 slot; u32 flags
+```
+
+Interface method 参数在共享 Parameter Table 中取范围。
+
+### Layout Encoding（id 28，reader 必须理解，4 字节）
+
+```
+0x00 u32 version            ← 2（CLE v2），little-endian
+```
+
+当前工具链写出的每个 artifact 都包含该 section。reader 拒绝缺失/不支持的版本，并在接受 artifact 前从 type/field 记录复算每个 `LayoutHash`。
+
+### Error Sets（id 29，48 字节）与 Error Codes（id 30，36 字节）
+
+```
+ErrorSet（48）:
+0x00 Hash128 id
+0x10 u32     name_offset
+0x14 u32     name_length
+0x18 u64     domain
+0x20 u32     condition
+0x24 u32     flags
+0x28 u32     code_begin
+0x2C u32     code_count
+
+ErrorCode（36）:
+0x00 Hash128 set_id
+0x10 u32     name_offset
+0x14 u32     name_length
+0x18 u32     value
+0x1C u32     condition
+0x20 u32     flags
+```
+
+### Call ABI（id 32，optional，40 字节）
+
+```
+0x00 Hash128 function_identity  ← 逻辑 signature + variadic/this/CC
+0x10 u32     target             ← 0 SysV x86-64 | 1 Win64 x64
+0x14 u32     reserved           ← record version
+0x18 Hash128 call_abi
+```
+
+`function_identity` 不是 `Function.signature`：逻辑 signature 相同但 call shape 不同的函数拥有不同 identity 和不同 record。v4 artifact 按逻辑 signature 索引；v5 reader 在加载时迁移。
 
 ### Extensions
 
-保留区域，用于未来扩展。Section Directory 中 `section_id = 255` 指向此区域。
+optional 表使用各自的 section ID；当前 profile 没有保留的 `section_id = 255` extension block。未知 optional section 只有在目录边界合法时才跳过；标记 required 的 section 必须被理解，否则 artifact 被拒绝。
 
 ## Type / Layout / Function / Symbol 分离
 
@@ -437,7 +517,7 @@ struct Hash128 {
 
 ### HashDescriptor 与 Hash Domain
 
-AMC 当前 v2 使用固定的 HashDescriptor section（ID `8`，16 字节）：
+AMC 当前 v5 profile 使用固定的 HashDescriptor section（ID `8`，16 字节）：
 
 ```text
 u16 algorithm              = 0 (AMC Hash128)
@@ -447,7 +527,7 @@ u32 flags
 u32 reserved
 ```
 
-Hash Table section（ID `9`）使用 32 字节记录：
+Hash Records section（ID `9`）使用 32 字节记录：
 
 ```text
 u32 hash_kind               = 0 artifact | 1 type_id | 2 layout | 3 signature

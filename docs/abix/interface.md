@@ -448,7 +448,7 @@ ModuleCatalog registry;
 registry.register_module(control, manifest);
 
 const auto *binding = registry.find_first(ivec, 1);
-auto bound = bind_interface(*binding, &object);   // acquires a module lease
+auto bound = bind_interface_raw(*binding, &object);   // acquires a module lease
 const auto axis = bound.ref.method<AxisFn>(0);
 int x = axis(bound.ref.object(), 0);
 
@@ -749,7 +749,7 @@ int main() {
     void *object = const_cast<void *>(instance());
 
     {
-        auto bound = bind_interface(*binding, object);   // acquires the module lease
+        auto bound = bind_interface_raw(*binding, object);   // acquires the module lease
         if (!bound.valid()) return 1;
         const auto width = bound.ref.method<canvas::WidthFn>(0);
         printf("width=%d\n", width(bound.ref.object(), 0));   // width=1920
@@ -826,7 +826,7 @@ if (!skl::abix::owner::valid(raw)) return 1;
     const skl::abix::owner::guard object = skl::abix::owner::guard::adopt(raw, control);
     if (registry.unregister_module(control.id) == ModuleStatus::busy) { /* expected */ }
 
-    auto bound = bind_interface(*binding, object.object());
+    auto bound = bind_interface_raw(*binding, object.object());
     const auto add = bound.ref.method<AddFn>(0);
     printf("add(2)=%d\n", add(bound.ref.object(), 2));   // add(2)=42
 }   // object destructs: calls the creator's destroy, then drops the lease
@@ -899,17 +899,20 @@ The seeds are shared with ABIX's own `fnv1a`: `lo` starts from the standard **FN
 
 `InterfaceStatus`: `ok`, `invalid_table`, `duplicate_implementation`, `capacity_exceeded`, `interface_not_found`, `version_mismatch`, `method_not_found`, `method_capacity_exceeded`.
 
-### `Registry.h` — binding-time registry
+### `Catalog.h` — binding-time catalog
 
-`InterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`: fixed capacity, allocation-free. The default is 256 interfaces, and a host overrides the macro for a larger plugin set. Adding and resolving are setup work, so a linear scan is fine — it never runs on the call path. `add()` **registers**, `find()` **resolves**; `add_owned()` copies the method table when the registry must outlive the caller's table.
+`InterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`: fixed capacity, allocation-free, borrowing only. The default is 256 interfaces, and a host overrides the macro for a larger plugin set. Adding and resolving are setup work, so a linear scan is fine — it never runs on the call path. `add()` **registers** and `find()` **resolves**; the catalog stores the provider's method pointer and never copies it.
 
-On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the method pointer, `method_count`, `version`, the reserved `flags` and padding. `InterfaceCatalog<8>` is therefore 464 bytes (`8 * 56 + count/lookups`). This is bind-time memory; one shared registry is usually preferable to one per controller. A custom compact record can drop the unused `flags` field (48 bytes per entry) or use a smaller capacity, but that changes the public record layout.
+`OwningInterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY, MethodCapacity = Capacity * 4>` derives from the borrowing catalog and adds `add_owned()`, which copies the provider's method table into inline storage. Choose it only when the catalog must outlive the caller's table: it costs `MethodCapacity * sizeof(InterfaceMethod)` and is deliberately not the default.
+
+On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the method pointer, `method_count`, `version`, the reserved `flags` and padding. `InterfaceCatalog<8>` is therefore 464 bytes (`8 * 56 + count/lookups`). `OwningInterfaceCatalog<8>` adds the method slots only when the owning form is requested: 1496 bytes with the default `32` methods. This is bind-time memory; one shared registry is usually preferable to one per controller. A custom compact record can drop the unused `flags` field (48 bytes per entry) or use a smaller capacity, but that changes the public record layout.
 
 `InterfaceCatalog` is **not internally synchronized**. `add()` must be serialized by the caller and must not race a `find()`. Once the registry is populated and no longer mutated, concurrent `find()` / `find_newest()` / `available()` calls are safe: they only read the entry array, and the diagnostic lookup counter is a relaxed atomic. The atomic counter does not make concurrent `add()` safe; for runtime provider registration use `ModuleCatalog` (which adds module lifetime/lease management) and still serialize its registration calls.
 
 | Method                                            | Return                           | Description                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `add(impl)`                                       | `Status`                         | Register one implementation. A repeated `(concrete_type, interface_id, version)` returns `duplicate_implementation` (a conflict, not a silent overwrite); a full registry returns `capacity_exceeded`; an empty id or a zero method table with a nonzero count returns `invalid_table` |
+| `add_owned(impl, methods)` (owning form)          | `Status`                         | Copy the method table into the catalog's inline storage; the same conflict/capacity rules as `add()`, plus `capacity_exceeded` when the owning method arena is full                                                                                                                    |
 | `find(concrete_type, interface_id, version = 0)`  | `const InterfaceImplementation*` | `version == 0` selects the newest registered version, otherwise an exact match; `nullptr` when absent                                                                                                                                                                                  |
 | `find_newest(concrete_type, interface_id)`        | `const InterfaceImplementation*` | Newest version, or `nullptr`                                                                                                                                                                                                                                                           |
 | `available(concrete_type, interface_id, newest&)` | `bool`                           | Whether any version exists; `newest` receives the newest version — lets a caller distinguish "unknown interface" from "wrong version" without a second full scan                                                                                                                       |
@@ -973,7 +976,7 @@ The provider's object must outlive the handle and must be the object the adapter
 
 ### `Lease.h` — module lifecycle and leases
 
-The contract headers (`Contract.h` through `Owner.h`) are header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`: a consumer of `InterfaceCatalog`, `InterfaceRef` or `UniqueInterfaceProxy` stays free of the runtime library. `Runtime/ModuleId.h` and `Discovery.h` are the loader layer: they allocate the module instance id and drive the platform module handle, so only that layer depends on Runtime and DLL.
+The contract headers (`Contract.h`, `Catalog.h`, `Ref.h`, `Proxy.h`, `Module.h`, `Declaration.h`) are header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. `Lease.h` / `Owner.h` / `ModuleCatalog.h` are also free of those headers, but their manual allocations go through `Util/Allocator.h`, so the lifecycle layer links the allocator ABI. `Runtime/ModuleId.h` and `Discovery.h` are the loader layer: they allocate the module instance id and drive the platform module handle, so only that layer depends on Runtime and DLL.
 
 The lifecycle is a small state machine with a lease count:
 
@@ -1020,7 +1023,7 @@ A lease is held for the duration of an active call or a live object handle. This
 
 Several modules may implement one interface; queries return all of them and never overwrite one with another; a version is exact when requested and "newest" when `0` is requested.
 
-`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` — a resolved binding plus the lease that keeps its module loaded; `valid()` requires both `ref.valid()` and `lease.valid()`. Calling through `ref` is only valid while this object is alive. `bind_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` — acquires the lease and resolves; returns an invalid binding (no lease, unresolved ref) when the module is no longer active.
+`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` — a resolved binding plus the lease that keeps its module loaded; `valid()` requires `status == ok`, `ref.valid()` and `lease.valid()`, and a failed bind releases its lease. Calling through `ref` is only valid while this object is alive. `bind_interface_raw<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` — acquires the lease and resolves the provider table **without** comparing it to a caller contract. `bind_interface<Traits, MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` — additionally verifies `Traits::id`, `Traits::version` and every non-zero `Traits::signatures` entry, then resolves; a mismatch reports `interface_not_found`, `version_mismatch` or `signature_mismatch` and returns an invalid binding. Use the typed form (or `UniqueInterfaceProxy::bind_methods`) when the contract must be verified; the raw form is for callers that have already established it.
 
 ### `Discovery.h` — load and discover
 

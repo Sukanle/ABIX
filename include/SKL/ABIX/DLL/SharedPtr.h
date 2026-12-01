@@ -52,7 +52,7 @@ public:
     explicit SharedPtr(T *p = nullptr, void (*d)(T *) = nullptr) noexcept
         : _cb(nullptr) {
         if (!p) return;
-        void *mem = skl::abix::mem::alloc(sizeof(ControlBlock));
+        void *mem = skl::abix::mem::alloc_aligned(sizeof(ControlBlock), alignof(ControlBlock));
         if (!mem) return;
         _cb = new (mem) ControlBlock{p, d, 1ULL, SKL_ABIX_MAGIC64};
     }
@@ -114,7 +114,7 @@ private:
         if (--_cb->strongs == 0) {
             if (_cb->destroy) _cb->destroy(_cb->ptr);
             _cb->ptr = nullptr;
-            skl::abix::mem::dealloc(_cb);
+            skl::abix::mem::dealloc_aligned(_cb);
         }
         _cb = nullptr;
     }

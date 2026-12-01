@@ -23,18 +23,18 @@ namespace {
 struct LogSinkInitializer {
     LogSinkInitializer() {
         skl::abix::util::set_log_level(skl::abix::util::LogLevel::Debug);
-        skl::abix::util::set_log_sink([](skl::abix::util::LogLevel level, const char *msg) {
+        skl::abix::util::set_log_record_sink([](const skl::abix::util::LogRecord *record) {
             static std::mutex log_mutex;
             std::lock_guard<std::mutex> lock(log_mutex);
             const char *level_str = "UNKNOWN";
-            switch (level) {
+            switch (record->level) {
                 case skl::abix::util::LogLevel::Debug:   level_str = "DEBUG"; break;
                 case skl::abix::util::LogLevel::Info:    level_str = "INFO"; break;
                 case skl::abix::util::LogLevel::Warning: level_str = "WARNING"; break;
                 case skl::abix::util::LogLevel::Error:   level_str = "ERROR"; break;
                 case skl::abix::util::LogLevel::Off:     level_str = "OFF"; break;
             }
-            fprintf(stderr, "[ABIX_%s] %s\n", level_str, msg);
+            fprintf(stderr, "[ABIX_%s] %s\n", level_str, record->message);
         });
     }
 };

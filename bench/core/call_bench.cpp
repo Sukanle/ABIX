@@ -168,6 +168,109 @@ static void BM_ABIX_Call(benchmark::State &state) {
 }
 BENCHMARK(BM_ABIX_Call);
 
+// --- Guarded-call probe: amortising the read-side bracket -------------------
+//
+// A future `Function::call(LockGuard&, ...)` would skip the per-call enter/exit
+// and let the caller hold one section across a batch. The API does not exist
+// yet, so these benchmarks use the raw adapter and an outer LockGuard to
+// measure the floor that such an API can reach: bracket / batch + raw call.
+// They are deliberately not a replacement for BM_ABIX_Call, which still does the
+// per-call image/entry validation.
+static void BM_ABIX_Call_Batch(benchmark::State &state) {
+    if (!setup_call_bench(state)) return;
+    const auto batch = state.range(0);
+    auto fn = g_add.raw().fn;
+    if (fn == nullptr) {
+        state.SkipWithError("add adapter is not available");
+        return;
+    }
+    auto &dom = skl::abix::rcu::Domain::instance();
+    int a = 1, b = 2;
+    int64_t sink = 0;
+    for (auto _ : state) {
+        skl::abix::rcu::LockGuard guard(dom);
+        for (int64_t i = 0; i < batch; ++i)
+            sink += fn(a, b);
+    }
+    benchmark::DoNotOptimize(sink);
+    state.SetItemsProcessed(state.iterations() * batch);
+}
+BENCHMARK(BM_ABIX_Call_Batch)->Arg(1)->Arg(4)->Arg(8)->Arg(16)->Arg(32);
+
+// Same image, four different entries: a batch that alternates adapters instead
+// of hitting one hot entry. The pointers are resolved once, outside the loop.
+static void BM_ABIX_Call_BatchSameImage(benchmark::State &state) {
+    if (!setup_call_bench(state)) return;
+    const auto batch = state.range(0);
+    using IntFn = int (*)(int);
+    const IntFn fns[4] = {
+        g_e_0000.raw().fn,
+        skl::abix::dll::Function<int(int)>(*g_hotcache_lib, "e_0001").raw().fn,
+        skl::abix::dll::Function<int(int)>(*g_hotcache_lib, "e_0002").raw().fn,
+        skl::abix::dll::Function<int(int)>(*g_hotcache_lib, "e_0003").raw().fn,
+    };
+    for (const auto fn : fns) {
+        if (fn == nullptr) {
+            state.SkipWithError("hotcache adapter is not available");
+            return;
+        }
+    }
+    auto &dom = skl::abix::rcu::Domain::instance();
+    int64_t sink = 0;
+    for (auto _ : state) {
+        skl::abix::rcu::LockGuard guard(dom);
+        for (int64_t i = 0; i < batch; ++i)
+            sink += fns[i & 3](1);
+    }
+    benchmark::DoNotOptimize(sink);
+    state.SetItemsProcessed(state.iterations() * batch);
+}
+BENCHMARK(BM_ABIX_Call_BatchSameImage)->Arg(1)->Arg(4)->Arg(8)->Arg(16)->Arg(32);
+
+// Two modules: math_dll's add and hotcache_dll's e_0000. This is the case a
+// single-function microbenchmark overstates, because the adapters and the
+// module images are different cache lines.
+static void BM_ABIX_Call_BatchCrossImage(benchmark::State &state) {
+    if (!setup_call_bench(state)) return;
+    const auto batch = state.range(0);
+    using AddFn = int (*)(int, int);
+    using ElemFn = int (*)(int);
+    const AddFn add = g_add.raw().fn;
+    const ElemFn elem = g_e_0000.raw().fn;
+    if (add == nullptr || elem == nullptr) {
+        state.SkipWithError("cross-image adapters are not available");
+        return;
+    }
+    auto &dom = skl::abix::rcu::Domain::instance();
+    int64_t sink = 0;
+    for (auto _ : state) {
+        skl::abix::rcu::LockGuard guard(dom);
+        for (int64_t i = 0; i < batch; ++i)
+            sink += (i & 1) ? add(1, 2) : elem(1);
+    }
+    benchmark::DoNotOptimize(sink);
+    state.SetItemsProcessed(state.iterations() * batch);
+}
+BENCHMARK(BM_ABIX_Call_BatchCrossImage)->Arg(1)->Arg(4)->Arg(8)->Arg(16)->Arg(32);
+
+// The real guarded path, including the image/entry validation that the raw
+// probes above omit. The guard is hoisted; the batch is the only thing that
+// changes between rows.
+static void BM_ABIX_Call_Guarded(benchmark::State &state) {
+    if (!setup_call_bench(state)) return;
+    const auto batch = state.range(0);
+    auto &dom = skl::abix::rcu::Domain::instance();
+    int64_t sink = 0;
+    for (auto _ : state) {
+        skl::abix::rcu::LockGuard guard(dom);
+        for (int64_t i = 0; i < batch; ++i)
+            sink += *g_add.call(guard, 1, 2);
+    }
+    benchmark::DoNotOptimize(sink);
+    state.SetItemsProcessed(state.iterations() * batch);
+}
+BENCHMARK(BM_ABIX_Call_Guarded)->Arg(1)->Arg(4)->Arg(8)->Arg(16)->Arg(32);
+
 static void BM_ABIX_TinyFunction(benchmark::State &state) {
     if (!setup_call_bench(state)) return;
     int a = 1, b = 2;

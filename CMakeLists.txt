@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(AbiCrossDllTests VERSION 0.4.0 LANGUAGES C CXX)
+project(AbiCrossDllTests VERSION 0.5.0 LANGUAGES C CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(ABIX_IS_TOP_LEVEL ON)
@@ -281,7 +281,13 @@ function(abix_add_runtime_library name source export_name)
 endfunction()
 
 abix_add_runtime_library(abix-runtime-rcu ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Core.cpp runtime_rcu)
+# The allocator table is part of the rcu library; only that TU exports it.
+target_compile_definitions(abix-runtime-rcu PRIVATE ABIX_ALLOCATOR_BUILDING=1)
 abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Pool.cpp runtime_pool)
+# The slot pool frees through the process-wide allocator implemented by the rcu
+# library, so the pool carries an explicit link dependency instead of relying on
+# the final executable to provide the symbol.
+target_link_libraries(abix-runtime-pool PUBLIC abix-runtime-rcu)
 
 add_library(libabix-runtime INTERFACE)
 target_compile_features(libabix-runtime INTERFACE cxx_std_17)
@@ -416,18 +422,34 @@ endif()
 # Expose compile_commands.json at the build root (the parent of the per-config build directory) for tooling such as
 # clangd. A symlink is used where supported; on Windows (no SeCreateSymbolicLinkPrivilege by default) the file is
 # refreshed as a copy at build time, because the compiler database is only produced during generation.
+#
+# The root entry is shared by every build tree under the build root (Release, tsan, ...), so only a tree that actually
+# compiles the benchmarks and tests may claim it. Without that rule, configuring a benchmarks-off tree such as the TSAN
+# build last would take the database away from the tree that has the bench/test translation units, and clangd would stop
+# resolving those files even though a complete database exists next door. Each tree keeps its own database at
+# <build>/<config>/compile_commands.json either way.
 if(CMAKE_EXPORT_COMPILE_COMMANDS)
-    if(WIN32)
-        add_custom_target(
-            abix-compile-commands
-            ALL
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/compile_commands.json
-                    ${CMAKE_BINARY_DIR}/../compile_commands.json
-            COMMENT "Refreshing compile_commands.json at the build root")
-    else()
-        file(
-            CREATE_LINK ${CMAKE_BINARY_DIR}/compile_commands.json ${CMAKE_BINARY_DIR}/../compile_commands.json SYMBOLIC)
+    set(_abix_db_covers_bench_and_test ON)
+    if(NOT (BUILD_BENCHMARKS AND ABIX_benchmark_FOUND))
+        set(_abix_db_covers_bench_and_test OFF)
     endif()
+    if(NOT (BUILD_TESTING AND ABIX_Catch2_FOUND))
+        set(_abix_db_covers_bench_and_test OFF)
+    endif()
+    if(_abix_db_covers_bench_and_test OR NOT EXISTS ${CMAKE_BINARY_DIR}/../compile_commands.json)
+        if(WIN32)
+            add_custom_target(
+                abix-compile-commands
+                ALL
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/compile_commands.json
+                        ${CMAKE_BINARY_DIR}/../compile_commands.json
+                COMMENT "Refreshing compile_commands.json at the build root")
+        else()
+            file(CREATE_LINK ${CMAKE_BINARY_DIR}/compile_commands.json ${CMAKE_BINARY_DIR}/../compile_commands.json
+                 SYMBOLIC)
+        endif()
+    endif()
+    unset(_abix_db_covers_bench_and_test)
 endif()
 
 # ---------------------------------------------------------------------------

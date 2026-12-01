@@ -40,7 +40,7 @@ TEST_CASE("12.interface discovery and dispatch across a DLL", "[interface]") {
     REQUIRE(object != nullptr);
 
     {
-        auto bound = bind_interface(*binding, object);
+        auto bound = bind_interface_raw(*binding, object);
         REQUIRE(bound.valid());
         using AddFn = int (*)(const void *, int);
         const auto add = bound.ref.method<AddFn>(0);
@@ -84,7 +84,7 @@ TEST_CASE("12b.interface lease keeps the module mapped across unload", "[interfa
     void *object = const_cast<void *>(instance());
 
     {
-        auto bound = bind_interface(*binding, object);
+        auto bound = bind_interface_raw(*binding, object);
         REQUIRE(bound.valid());
         using AddFn = int (*)(const void *, int);
         const auto add = bound.ref.method<AddFn>(0);

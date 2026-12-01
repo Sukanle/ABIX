@@ -18,63 +18,89 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include <cstddef>
 #include <string.h>
 
-#include "SKL/ABIX/Util/Config.h"
+#include <new>
+#include <type_traits>
+#include <utility>
 
-#ifdef SKL_ABIX_WINDOWS
-#  include <heapapi.h>
-#  include <malloc.h>
-#else
-#  include <stdlib.h>
-#endif
+#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/Util/Config.h"
 
 namespace skl::abix::mem {
 
-inline void *alloc(size_t n) noexcept {
-#ifdef SKL_ABIX_WINDOWS
-    return HeapAlloc(GetProcessHeap(), 0, n);
-#else
-    return ::malloc(n);
-#endif
+// All ABIX-internal allocation goes through the process-wide abix_allocator
+// table. The default implementation is malloc/HeapAlloc; a host installs its own
+// table with abix_allocator_set() before creating any ABIX object.
+
+inline void *alloc_aligned(size_t n, size_t align) noexcept { return ::abix_allocator_alloc(n, align); }
+
+inline void *alloc_temporary_aligned(size_t n, size_t align) noexcept {
+    return ::abix_allocator_alloc_temporary(n, align);
 }
+
+inline void *alloc(size_t n) noexcept { return alloc_aligned(n, alignof(std::max_align_t)); }
+
+inline void *alloc_temporary(size_t n) noexcept { return alloc_temporary_aligned(n, alignof(std::max_align_t)); }
 
 inline void *zalloc(size_t n) noexcept {
-    void *p = ::calloc(1, n);
+    void *p = alloc(n);
+    if (p) memset(p, 0, n);
     return p;
 }
 
-inline void *alloc_array(size_t count, size_t elem) noexcept {
+inline void *alloc_array(size_t count, size_t elem, size_t align = alignof(std::max_align_t)) noexcept {
     if (elem != 0 && count > SIZE_MAX / elem) return nullptr;
-    return alloc(count * elem);
+    return alloc_aligned(count * elem, align);
 }
 
-inline void *alloc_aligned(size_t n, size_t align) noexcept {
-#ifdef SKL_ABIX_WINDOWS
-    return _aligned_malloc(n, align);
-#else
-    void *p = nullptr;
-    if (::posix_memalign(&p, align, n) != 0) return nullptr;
-    return p;
-#endif
-}
-
-inline void dealloc(void *p) noexcept {
-    if (!p) return;
-#ifdef SKL_ABIX_WINDOWS
-    HeapFree(GetProcessHeap(), 0, p);
-#else
-    ::free(p);
-#endif
+inline void *alloc_array_temporary(size_t count, size_t elem, size_t align = alignof(std::max_align_t)) noexcept {
+    if (elem != 0 && count > SIZE_MAX / elem) return nullptr;
+    return alloc_temporary_aligned(count * elem, align);
 }
 
 inline void dealloc_aligned(void *p) noexcept {
+    if (p) ::abix_allocator_free(p);
+}
+
+inline void dealloc(void *p) noexcept { dealloc_aligned(p); }
+
+inline void dealloc_temporary_aligned(void *p) noexcept {
+    if (p) ::abix_allocator_free_temporary(p);
+}
+
+inline void dealloc_temporary(void *p) noexcept { dealloc_temporary_aligned(p); }
+
+// Placement construction helpers for the fixed-capacity runtime objects. The
+// destructor is paired with the same allocator that produced the storage.
+template<typename T, typename... Args>
+inline T *create(Args &&...args) noexcept {
+    void *p = alloc_aligned(sizeof(T), alignof(T));
+    if (!p) return nullptr;
+    return ::new (p) T{static_cast<Args &&>(args)...};
+}
+
+template<typename T>
+inline void destroy(T *p) noexcept {
     if (!p) return;
-#ifdef SKL_ABIX_WINDOWS
-    _aligned_free(p);
-#else
-    ::free(p);
-#endif
+    p->~T();
+    dealloc_aligned(p);
+}
+
+template<typename T, typename... Args>
+inline T *create_temporary(Args &&...args) noexcept {
+    void *p = alloc_temporary_aligned(sizeof(T), alignof(T));
+    if (!p) return nullptr;
+    return ::new (p) T{static_cast<Args &&>(args)...};
+}
+
+template<typename T>
+inline void destroy_temporary(T *p) noexcept {
+    if (!p) return;
+    p->~T();
+    dealloc_temporary_aligned(p);
 }
 
 }   // namespace skl::abix::mem

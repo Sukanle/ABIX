@@ -2,6 +2,36 @@
 
 All notable changes to ABIX are recorded here. Older releases are available in the GitHub release history.
 
+## Unreleased
+
+### Documentation
+
+- `docs/abix/abix.md` and `docs/abix/without_amc.md` now describe `format_version = 5`, CLE v2, the full section-id map, `TYPE_ELEMENTS`, `CALL_ABI` and `FUNCTION_SYMBOLS`, the current record layouts, and the v4 legacy migration rules.
+
+### Breaking
+
+- Removed the legacy `log_sink_t` callback and the `set_log_sink` / `get_log_sink` accessors. `LogState` now carries one `log_record_sink_t`; use `LogRecord::length` / `truncated` for what the old callback could not report.
+- Removed the historical `model::TypeInfo` alias; use `model::TypeDesc`.
+- Removed the backward-compatible `SKL_ABIX_INTERFACE_DATA` macro; use `SKL_ABIX_INTERFACE_UNIQUE_DATA` or `SKL_ABIX_INTERFACE_DECLARE(UNIQUE, ...)`.
+- Removed `RawFunction::operator FnPtr`; take `.fn` after `valid()`.
+- Renamed the untyped discovery binding to `bind_interface_raw`; it no longer claims to verify a contract. The checked form is `bind_interface<Traits>`, which rejects `interface_not_found`, `version_mismatch` and `signature_mismatch` and releases its lease on failure. `BoundInterface::valid()` now also requires `status == ok`.
+- The package version is now `0.5.0` with `SameMinorVersion` compatibility: `find_package(ABIX 0.5.0)` succeeds, while `0.4.x` and `0.5.1` requests fail.
+
+### Added
+
+- `dll::Function::call(LockGuard&, ...)` and `try_call(LockGuard&, ...)` let one read-side section cover a batch of calls while keeping the per-call image/entry validation.
+- `rcu::LockGuard::domain()` / `valid()` and a Debug-only thread-ownership check for guarded calls.
+- `rcu::Domain::shared_layout_ok()` and the `abix_rcu_layout` C ABI record: `SKL_ABIX_RCU_MAX_READERS`, the cache-line size and the reader/epoch layouts are validated against `libabix-runtime` before any reader/writer operation. A full reader table or a layout mismatch makes `enter()` return false and `dll::Function::call()` report `CallError::runtime_unavailable` instead of aborting.
+- Variadic function types are part of `dll::FnSig` identity, so `int(int)` and `int(int, ...)` cannot share one resolved entry.
+- The `Function::call` fast path now revalidates the entry name with `strcmp` in addition to the 32-bit name hash. The hash is a filter/checksum, not the identity; a collision or a reused index cannot dispatch the wrong function.
+- Lease `pin`/`unpin` loader hooks now run outside the control mutex. A re-entrant lease acquire from a module initializer/destructor fails closed instead of deadlocking; a dedicated reentrancy test covers the pin and unpin transitions.
+
+### Changed
+
+- `rcu::Domain::instance()` caches the process-wide pointer once per image, and `rcu::Domain::exit()` publishes quiescence with a release store. On the reference host `BM_ABIX_Call` moves from 9.09 ns to 4.16 ns (5.10 ns after the name `strcmp`) and `BM_EBR_EnterExit` from 6.42 ns to 4.73 ns.
+- `dll::Function` now holds its read-side section in a `rcu::LockGuard` internally; the public call semantics are unchanged.
+- README, roadmap, competitors and API docs now describe the fixed/reusable reader table, the 0.5.0 version and the checked/raw interface binding split instead of the pre-0.4 reader model.
+
 ## v0.4.0 — Breaking ABIX-STD layouts and advanced cross-language contracts (2026-11-09)
 
 ### Breaking
@@ -163,7 +193,7 @@ Packaging and diagnostics release: the header-only runtime and its CMake package
 - `ABIX::ABIX` is always available: it is runtime-only in a runtime-only package and gains the optional libraries in a full build.
 - Subproject defaults for tests, benchmarks, AMC, DLL variants and bundled MICS installation are now OFF. `MICS_INSTALL` is no longer forced.
 - Global build-type, compiler-option and compile-command settings are limited to top-level builds.
-- The logging default threshold is `Warning`; callers that need `Info`/`Debug` must lower it. The legacy `log_sink_t` callback remains source-compatible.
+- The logging default threshold is `Warning`; callers that need `Info`/`Debug` must lower it. The legacy `log_sink_t` callback was retained in v0.4.0.
 - Log macros no longer rely on the GNU `##__VA_ARGS__` extension.
 
 ### Compatibility

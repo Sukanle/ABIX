@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "SKL/ABIX/ABIX.h"
+#include "bench_common.hpp"
 #include "bench_fmt.hpp"
 
 inline void busy_wait_ns(uint64_t ns) {
@@ -73,6 +74,46 @@ static void report_latency(benchmark::State &state, const LatencyStats &s, const
     state.counters[buf] = (double)s.count;
 }
 
+static LatencyStats merge_latency(const std::vector<LatencyStats> &parts) {
+    LatencyStats total;
+    for (const auto &s : parts) {
+        total.count += s.count;
+        total.total_ns += s.total_ns;
+        if (s.min_ns < total.min_ns) total.min_ns = s.min_ns;
+        if (s.max_ns > total.max_ns) total.max_ns = s.max_ns;
+        for (int b = 0; b < 32; ++b)
+            total.buckets[b] += s.buckets[b];
+    }
+    return total;
+}
+
+// Readers that spin in a tight enter/exit loop. This is the worst case for a
+// writer: a reader the scheduler preempts between `enter()` and `exit()` keeps
+// the grace period open until it is scheduled again. `synchronize()` has no upper
+// bound on that wait, so on a loaded host the unbounded writer benchmark below can
+// look like a hang. `BM_EBR_WriterScalabilityBounded` measures the same shape with
+// a deadline and a timeout counter instead.
+static std::vector<std::thread> start_reader_storm(
+    skl::abix::rcu::Domain &dom, std::atomic<bool> &running, int readers) {
+    std::vector<std::thread> workers;
+    workers.reserve(static_cast<size_t>(readers));
+    for (int i = 0; i < readers; ++i) {
+        workers.emplace_back([&dom, &running]() {
+            while (running.load(std::memory_order_acquire)) {
+                dom.enter();
+                dom.exit();
+            }
+        });
+    }
+    return workers;
+}
+
+static void stop_reader_storm(std::atomic<bool> &running, std::vector<std::thread> &workers) {
+    running.store(false, std::memory_order_release);
+    for (auto &w : workers)
+        w.join();
+}
+
 static void BM_EBR_ReaderScalability(benchmark::State &state) {
     auto &dom = skl::abix::rcu::Domain::instance();
     uint64_t ops = 0;
@@ -92,28 +133,53 @@ BENCHMARK(BM_EBR_ReaderScalability)
     ->Threads(20)
     ->Threads(32);
 
+// Slot management instead of the steady-state read path: every call claims a
+// fixed reader slot under the writer lock and gives it back. This is the cost a
+// thread pays on its first enter and on exit, and the contention a burst of new
+// threads creates; BM_EBR_ReaderScalability covers the cached path after that.
+static void BM_EBR_ReaderSlotClaimRelease(benchmark::State &state) {
+    auto &dom = skl::abix::rcu::Domain::instance();
+    for (auto _ : state) {
+        auto *slot = dom.acquire_reader();
+        benchmark::DoNotOptimize(slot);
+        dom.release_reader(slot);
+    }
+}
+BENCHMARK(BM_EBR_ReaderSlotClaimRelease)->Threads(1)->Threads(2)->Threads(4)->Threads(8)->Threads(16);
+
+// A thread's whole read-side lifetime: create, first enter (which claims a slot
+// under the writer lock), exit, join. Reader slots are fixed and reused, so this
+// path must stay flat as the process churns through threads; it also shows how
+// much a burst of new readers contends on the claim lock.
+static void BM_EBR_ThreadChurn(benchmark::State &state) {
+    auto &dom = skl::abix::rcu::Domain::instance();
+    const int threads = (int)state.range(0);
+    for (auto _ : state) {
+        std::vector<std::thread> workers;
+        workers.reserve(static_cast<size_t>(threads));
+        for (int i = 0; i < threads; ++i) {
+            workers.emplace_back([&dom]() {
+                dom.enter();
+                dom.exit();
+            });
+        }
+        for (auto &w : workers)
+            w.join();
+    }
+}
+BENCHMARK(BM_EBR_ThreadChurn)->Arg(1)->Arg(4)->Arg(16);
+
 static void BM_EBR_WriterScalability(benchmark::State &state) {
     const int readers = (int)state.range(0);
     auto &dom = skl::abix::rcu::Domain::instance();
     std::atomic<bool> running{true};
-    std::vector<std::thread> workers;
-
-    for (int i = 0; i < readers; ++i) {
-        workers.emplace_back([&]() {
-            while (running.load(std::memory_order_acquire)) {
-                dom.enter();
-                dom.exit();
-            }
-        });
-    }
+    auto workers = start_reader_storm(dom, running, readers);
 
     for (auto _ : state) {
         dom.synchronize();
     }
 
-    running.store(false, std::memory_order_release);
-    for (auto &w : workers)
-        w.join();
+    stop_reader_storm(running, workers);
 }
 BENCHMARK(BM_EBR_WriterScalability)
     ->Args({0, 1})
@@ -129,6 +195,41 @@ BENCHMARK(BM_EBR_WriterScalability)
     ->Args({4, 4})
     ->Args({8, 4})
     ->Args({16, 4});
+
+// Bounded counterpart to BM_EBR_WriterScalability: every iteration asks for one
+// real grace period, capped at 1 ms, instead of taking `synchronize()`'s 1-in-8
+// batch gate. Two consequences, both intended:
+//
+//   * the reported iteration time is the advancement latency itself, not an
+//     eighth of it;
+//   * a preempted reader can no longer stretch the run indefinitely - the wait
+//     turns into a counted timeout, so the benchmark always makes progress.
+//
+// A high `timeout_pct` means the host is oversubscribed (readers competing with
+// the writer for CPUs), not that the domain deadlocked.
+static void BM_EBR_WriterScalabilityBounded(benchmark::State &state) {
+    const int readers = (int)state.range(0);
+    auto &dom = skl::abix::rcu::Domain::instance();
+    std::atomic<bool> running{true};
+    auto workers = start_reader_storm(dom, running, readers);
+
+    uint64_t proven = 0;
+    uint64_t timed_out = 0;
+    for (auto _ : state) {
+        if (dom.synchronize_until(skl::abix::rcu::Deadline::after_ms(1)))
+            ++proven;
+        else
+            ++timed_out;
+    }
+
+    stop_reader_storm(running, workers);
+
+    const uint64_t total = proven + timed_out;
+    state.counters["grace_proven"] = (double)proven;
+    state.counters["grace_timeouts"] = (double)timed_out;
+    state.counters["timeout_pct"] = total == 0 ? 0.0 : 100.0 * (double)timed_out / (double)total;
+}
+BENCHMARK(BM_EBR_WriterScalabilityBounded)->Arg(0)->Arg(1)->Arg(4)->Arg(8)->Arg(16)->Arg(32);
 
 static void BM_EBR_ReadWriteRatio(benchmark::State &state) {
     const int readers = (int)state.range(0);
@@ -254,6 +355,79 @@ static void BM_EBR_GracePeriod(benchmark::State &state) {
     state.counters["reader_dur_ns"] = (double)reader_ns;
 }
 BENCHMARK(BM_EBR_GracePeriod)->Arg(10)->Arg(100)->Arg(1'000)->Arg(10'000)->Arg(100'000)->Arg(1'000'000);
+
+// Guarded-call probe: what a caller-visible batch does to the writer.
+//
+// A batch of calls under one LockGuard amortises the reader bracket, but it also
+// widens the window in which a grace period cannot be proven. This measures both
+// sides: the readers record how long each guard is held, and the writer records
+// synchronize_eager() latency. Eager skips the 1-in-8 batch gate, so every
+// iteration asks for a real grace period. Args: readers, calls per guard, extra
+// hold in ns. The hold>0 rows are a deliberate worst case, not a recommended
+// pattern.
+ABIX_NOINLINE static int guard_call_probe(int a, int b) { return a + b; }
+
+static void BM_ABIX_GuardWriterLatency(benchmark::State &state) {
+    const int readers = (int)state.range(0);
+    const int64_t batch = state.range(1);
+    const uint64_t hold_ns = (uint64_t)state.range(2);
+    auto &dom = skl::abix::rcu::Domain::instance();
+
+    std::atomic<bool> running{true};
+    std::atomic<bool> start{false};
+    std::atomic<uint64_t> ready{0};
+    std::vector<LatencyStats> reader_stats(static_cast<size_t>(readers));
+    std::vector<std::thread> workers;
+    auto fn = &guard_call_probe;
+
+    for (int i = 0; i < readers; ++i) {
+        workers.emplace_back([&, i]() {
+            ready.fetch_add(1, std::memory_order_release);
+            while (!start.load(std::memory_order_acquire)) {}
+            int64_t sink = 0;
+            while (running.load(std::memory_order_acquire)) {
+                auto t1 = std::chrono::high_resolution_clock::now();
+                {
+                    skl::abix::rcu::LockGuard guard(dom);
+                    for (int64_t k = 0; k < batch; ++k)
+                        sink += fn(1, 2);
+                    if (hold_ns != 0) busy_wait_ns(hold_ns);
+                }
+                auto t2 = std::chrono::high_resolution_clock::now();
+                reader_stats[i].record((uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count());
+            }
+            benchmark::DoNotOptimize(sink);
+        });
+    }
+
+    while (ready.load(std::memory_order_acquire) < (uint64_t)readers) {}
+    start.store(true, std::memory_order_release);
+
+    LatencyStats writer_stats;
+    for (auto _ : state) {
+        auto t1 = std::chrono::high_resolution_clock::now();
+        dom.synchronize_eager();
+        auto t2 = std::chrono::high_resolution_clock::now();
+        writer_stats.record((uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count());
+    }
+
+    running.store(false, std::memory_order_release);
+    for (auto &w : workers)
+        w.join();
+
+    report_latency(state, merge_latency(reader_stats), "reader");
+    report_latency(state, writer_stats, "writer");
+    state.counters["readers"] = (double)readers;
+    state.counters["calls_per_guard"] = (double)batch;
+    state.counters["hold_ns"] = (double)hold_ns;
+}
+BENCHMARK(BM_ABIX_GuardWriterLatency)
+    ->Args({1, 1, 0})
+    ->Args({4, 1, 0})
+    ->Args({4, 16, 0})
+    ->Args({4, 256, 0})
+    ->Args({4, 1, 1'000})
+    ->Args({4, 1, 10'000});
 
 static void BM_EBR_ReclaimBatch(benchmark::State &state) {
     const int batch = (int)state.range(0);

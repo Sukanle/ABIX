@@ -50,6 +50,17 @@ struct FnSigCC<C, Ret(Args...)> : detail::FnSigImpl<C, Ret, Args...> {};
 template<cc::tag C, typename Ret, typename... Args>
 struct FnSigCC<C, Ret (*)(Args...)> : detail::FnSigImpl<C, Ret, Args...> {};
 
+// A variadic function is a distinct ABI identity from the same fixed prefix:
+// `int(int)` and `int(int, ...)` must not resolve to the same table entry, and a
+// generated binding must not give both the same symbol name.
+template<cc::tag C, typename Ret, typename... Args>
+struct FnSigCC<C, Ret(Args..., ...)> : detail::FnSigImpl<C, Ret, Args...> {
+    static constexpr runtime::sig_t value =
+        skl::mics::util::mix(detail::FnSigImpl<C, Ret, Args...>::value, skl::mics::util::cstr64("variadic"));
+};
+template<cc::tag C, typename Ret, typename... Args>
+struct FnSigCC<C, Ret (*)(Args..., ...)> : FnSigCC<C, Ret(Args..., ...)> {};
+
 #if defined(_MSC_VER) && !defined(_M_X64)
 template<cc::tag C, typename Ret, typename... Args>
 struct FnSigCC<C, Ret(__cdecl)(Args...)> : detail::FnSigImpl<C, Ret, Args...> {};
@@ -59,6 +70,14 @@ template<cc::tag C, typename Ret, typename... Args>
 struct FnSigCC<C, Ret(__stdcall)(Args...)> : detail::FnSigImpl<C, Ret, Args...> {};
 template<cc::tag C, typename Ret, typename... Args>
 struct FnSigCC<C, Ret(__stdcall *)(Args...)> : detail::FnSigImpl<C, Ret, Args...> {};
+template<cc::tag C, typename Ret, typename... Args>
+struct FnSigCC<C, Ret(__cdecl)(Args..., ...)> : FnSigCC<C, Ret(Args..., ...)> {};
+template<cc::tag C, typename Ret, typename... Args>
+struct FnSigCC<C, Ret(__cdecl *)(Args..., ...)> : FnSigCC<C, Ret(Args..., ...)> {};
+template<cc::tag C, typename Ret, typename... Args>
+struct FnSigCC<C, Ret(__stdcall)(Args..., ...)> : FnSigCC<C, Ret(Args..., ...)> {};
+template<cc::tag C, typename Ret, typename... Args>
+struct FnSigCC<C, Ret(__stdcall *)(Args..., ...)> : FnSigCC<C, Ret(Args..., ...)> {};
 #endif
 
 template<typename Sig, cc::tag C>

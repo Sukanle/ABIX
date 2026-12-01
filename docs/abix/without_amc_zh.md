@@ -112,12 +112,12 @@ const std::string &square_name(const void *self) {
 | `model::canonical_type_id`     | 类型身份                                       | 是——`TypeID`                                 |
 | `poly::method_signature`       | 方法身份                                       | 是——`Function.signature`                     |
 | `poly::interface_id`           | 接口身份                                       | 是——`InterfaceRecord.id`                     |
-| `model::canonical_layout_hash` | Canonical Layout Encoding v1（跨工具布局契约） | 是——`LayoutHash`                             |
+| `model::canonical_layout_hash` | Canonical Layout Encoding v2（跨工具布局契约） | 是——`LayoutHash`                             |
 | `model::abi_signature_hash`    | 调用 ABI（返回/参数 + 调用约定/限定符）        | 不是 `method_signature`；方法身份 ≠ 调用 ABI |
 
 不要把这几者压成同一个值。同一个类型可以保持 `TypeID` 不变，而布局随目标平台变化；方法的逻辑身份相同，也不能证明两种调用约定可以安全互调。
 
-`canonical_layout_hash` 实现了 `ABI-SPEC.md` §11.2 的 Canonical Layout Encoding v1：编码与名字无关、带目标 ABI 约束，且 AMC 与 ABIX 逐字节一致。每个 artifact 都携带 `layout_encoding` section，reader 会复算每个 `LayoutHash`；不存在旧的布局规则。
+`canonical_layout_hash` 实现了 `ABI-SPEC.md` §11.2 的 Canonical Layout Encoding v2：编码与名字无关、带目标 ABI 约束，且 AMC 与 ABIX 逐字节一致。每个 artifact 都携带 `layout_encoding` section，reader 会复算每个 `LayoutHash`；不存在旧的布局规则。
 
 `model::type_hash` 与 `model::signature_hash` 已移除：类型身份用 `canonical_type_id`，调用 ABI 用 `abi_signature_hash`。旧的 `util::fnv1a` / `Value` / `Descriptor` / `ValueSet` 系列也一并移除；它是第二套引擎，且并不用于身份生成。
 

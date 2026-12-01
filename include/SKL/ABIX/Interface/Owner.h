@@ -93,7 +93,7 @@ inline handle make_copied(
 // Runtime owner guard: the creator's POD handle plus a module lease that keeps
 // the destroying module loaded for as long as the object lives.
 //
-// API-07: an owned/copied handle can only be adopted with the creating module's
+// An owned/copied handle can only be adopted with the creating module's
 // lifecycle control, and the adoption fails (returns an invalid ref) when a
 // lease cannot be acquired. The invariant is therefore "owns() implies
 // leased()", which is what makes release safe: if the module is already

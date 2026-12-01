@@ -505,7 +505,7 @@ TEST_CASE("API-04.InterfaceCatalog can own a copied method table") {
     const TypeId concrete{0x3333, 0x4444};
     InterfaceImplementation impl{id, concrete, methods, 2, 1, 0};
 
-    InterfaceCatalog<4> registry;
+    OwningInterfaceCatalog<4, 8> registry;
     REQUIRE(registry.add_owned(impl, methods) == InterfaceStatus::ok);
 
     // Mutating the caller's table must not change what the registry resolves.
@@ -516,4 +516,10 @@ TEST_CASE("API-04.InterfaceCatalog can own a copied method table") {
     REQUIRE(entry->methods != methods);
     CHECK(entry->methods[0].entry == 100);
     CHECK(entry->methods[1].entry == 200);
+
+    // The owning form derives from the borrowing catalog, so it feeds the
+    // ordinary Ref/Proxy path without a copy or a special overload.
+    InterfaceRef<4> ref;
+    int object = 0;
+    CHECK(ref.resolve(registry, &object, concrete, id, 1) == InterfaceStatus::ok);
 }
