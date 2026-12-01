@@ -125,6 +125,7 @@
 #include <utility>
 
 #include "SKL/ABIX/Interface/Proxy.h"   // IWYU pragma: keep
+#include "SKL/ABIX/Util/Version.h"      // IWYU pragma: keep
 
 namespace skl::abix::poly {
 
@@ -218,21 +219,10 @@ struct member_adapter<Member> {
     {interface##Traits::id, type, std::data(interface##Methods), std::size(interface##Methods), \
         interface##Traits::version, flags}
 
-// Pack a semantic version into one unsigned integer:
-//   major * 10'000'000 + minor * 100'000 + patch
-// `major` and `minor` are reduced to two decimal digits, `patch` to five.
-#define SKL_ABIX_VERSION_NUMBER(major, minor, patch) \
-    ((((major) % 100U) * 10'000'000U) + (((minor) % 100U) * 100'000U) + ((patch) % 100'000U))
-
-// Unpack a value produced by SKL_ABIX_VERSION_NUMBER into three unsigned int
-// variables. The caller supplies the trailing semicolon:
-//
-//   SKL_ABIX_VERSION_EXTRACT(version, major, minor, patch);
-//
-#define SKL_ABIX_VERSION_EXTRACT(version, major, minor, patch) \
-    major = ((version) / 10'000'000U);                         \
-    minor = (((version) / 100'000U) % 100U);                   \
-    patch = ((version) % 100'000U)
+// Version helpers for interface declarations. `SKL_ABIX_VERSION_NUMBER` and
+// `SKL_ABIX_VERSION_EXTRACT` live in `SKL/ABIX/Util/Version.h`, the single
+// source of truth for the project and container versions; they are included
+// above because interface declarations are their main consumer.
 
 #define SKL_ABIX_INTERFACE_METHOD(fn, ret_t, reg_ret_t, ...) \
     skl::abix::poly::method_signature(#fn, reg_ret_t, skl::mics::util::array __VA_ARGS__),

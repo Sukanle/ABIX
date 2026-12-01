@@ -68,7 +68,7 @@ flowchart TB
 
 ## ABI 元数据运行时与 AMC
 
-下文的 POD DLL 导出表仍是 ABIX 的公共调用 ABI。AMC 元数据与该表分离：它将选定的原生 C++ ABI 接口描述为 `.abix` v4 artifact，并可将 record 投影为 C++17 `constexpr` descriptor。artifact 包含 type/layout、field、function、symbol、hash、compatibility 和 map 数据；wire format 见 [`.abix` 格式说明](abix.md)。
+下文的 POD DLL 导出表仍是 ABIX 的公共调用 ABI。AMC 元数据与该表分离：它将选定的原生 C++ ABI 接口描述为 `.abix` artifact，并可将 record 投影为 C++17 `constexpr` descriptor。artifact 包含 type/layout、field、function、symbol、hash、compatibility 和 map 数据；wire format 见 [`.abix` 格式说明](abix.md)。
 
 ### 构建、检查与比较 artifact
 
@@ -85,7 +85,7 @@ amc-dump diff old.abix new.abix --json compatibility.json
 
 `amc diff` 为 type 记录 identical、layout-compatible、map-compatible 或 incompatible。生成的 `MapPrivate<A, B>` 计划执行 copy/default 操作；整数和浮点转换必须提供显式 native converter，绝不会静默重解释数值。
 
-`amc-dump diff` 是面向人工/JSON 检查的对应命令：它复用 core 的 compatibility 计算而不写出 artifact，并同时打印两端 artifact identity、compatibility record 与 Map operation。普通 `amc-dump` 现已反映全部已定义的 `.abix` v4 section，包括可选的 compatibility、map 和 map-operation section。
+`amc-dump diff` 是面向人工/JSON 检查的对应命令：它复用 core 的 compatibility 计算而不写出 artifact，并同时打印两端 artifact identity、compatibility record 与 Map operation。普通 `amc-dump` 现已反映全部已定义的 `.abix` section，包括可选的 compatibility、map 和 map-operation section。
 
 ### `runtime::TypeRegistry`
 

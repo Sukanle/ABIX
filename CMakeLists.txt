@@ -1,5 +1,26 @@
 cmake_minimum_required(VERSION 3.20)
-project(AbiCrossDllTests VERSION 0.5.0 LANGUAGES C CXX)
+
+# Version system: include/SKL/ABIX/Util/Version.h owns the numeric triple and
+# CMake reads it here, so PROJECT_VERSION, ABIX_VERSION in the installed
+# package and the C/C++ macros cannot drift apart.
+file(
+    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/SKL/ABIX/Util/Version.h" _abix_version_lines
+    REGEX "^#define SKL_ABIX_VERSION_(MAJOR|MINOR|PATCH) "
+)
+foreach(_abix_version_part MAJOR MINOR PATCH)
+    string(REGEX MATCH "#define SKL_ABIX_VERSION_${_abix_version_part} ([0-9]+)" _abix_version_match
+           "${_abix_version_lines}")
+    if(NOT _abix_version_match)
+        message(FATAL_ERROR "SKL_ABIX_VERSION_${_abix_version_part} is missing from include/SKL/ABIX/Util/Version.h")
+    endif()
+    set(ABIX_VERSION_${_abix_version_part} "${CMAKE_MATCH_1}")
+endforeach()
+math(
+    EXPR ABIX_VERSION_NUMBER
+    "(${ABIX_VERSION_MAJOR} % 100) * 10000000 + (${ABIX_VERSION_MINOR} % 100) * 100000 + (${ABIX_VERSION_PATCH} % 100000)"
+)
+
+project(AbiCrossDllTests VERSION ${ABIX_VERSION_MAJOR}.${ABIX_VERSION_MINOR}.${ABIX_VERSION_PATCH} LANGUAGES C CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(ABIX_IS_TOP_LEVEL ON)

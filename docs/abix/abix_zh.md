@@ -95,15 +95,15 @@ graph TD
 
 相比初始设计的变更：
 
-| 移除/变更                                       | 原因                                                                        |
-| ----------------------------------------------- | --------------------------------------------------------------------------- |
-| `Target` 节                                     | 合并入 `ABI Identity`，职责统一为"此 artifact 的编译环境"                   |
-| `Hash Records`                                  | 当前 AMC v5 required section，保存 HashDescriptor 与 canonical hash records |
-| `Compat Table` 中的 `source/target_layout_hash` | 由 source/target TypeId 查 Type Table → LayoutHash 推导                     |
-| Type Table 中的 `field_begin` / `field_count`   | 保存在 Type record 中；v5 没有独立 Layout Table                             |
-| Symbol Table 中的 `target_hash`                 | 改为 `(target_kind, target_index)` typed index                              |
-| Parameter Table 中的 `position`                 | 由数组顺序推导                                                              |
-| Field Table 中的 `size`                         | 默认从字段 TypeId 对应的 Layout 推导（仅数组/opaque 等特殊情况保留）        |
+| 移除/变更                                       | 原因                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------- |
+| `Target` 节                                     | 合并入 `ABI Identity`，职责统一为"此 artifact 的编译环境"            |
+| `Hash Records`                                  | required section，保存 HashDescriptor 与 canonical hash records      |
+| `Compat Table` 中的 `source/target_layout_hash` | 由 source/target TypeId 查 Type Table → LayoutHash 推导              |
+| Type Table 中的 `field_begin` / `field_count`   | 保存在 Type record 中；没有独立 Layout Table                         |
+| Symbol Table 中的 `target_hash`                 | 改为 `(target_kind, target_index)` typed index                       |
+| Parameter Table 中的 `position`                 | 由数组顺序推导                                                       |
+| Field Table 中的 `size`                         | 默认从字段 TypeId 对应的 Layout 推导（仅数组/opaque 等特殊情况保留） |
 
 ## 各节详解
 
@@ -112,21 +112,24 @@ graph TD
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u16   format_version     = 5
-0x06    u16   hash_algorithm     = 0 (AMC Core development Hash128)
+0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION（0.4.0 时为 400 000）
+0x08    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
-0x08    u32   flags
-0x0C    u32   section_count      ← Section Directory 条目数
-0x10    u32   section_dir_offset ← Section Directory 偏移
+0x0A    u16   reserved           = 0
+0x0C    u32   flags
+0x10    u32   section_count      ← Section Directory 条目数
+0x14    u32   section_dir_offset ← Section Directory 偏移
 ```
+
+`format_version` 是 [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h) 定义的打包数值版本：`major * 10'000'000 + minor * 100'000 + patch`。`.abix` 容器的编号从 0.4.0（400 000）重新开始，只在 wire 布局变化时前进，与项目版本相互独立。先前的 `u16` 计数器（1–5）不再读写：reader 只接受 `SKL_ABIX_FORMAT_VERSION` 本身，其余一律拒绝。
 
 Hash 算法明确记录在 Header 中，而非隐含在实现里，从而使 `.abix` 保持为稳定的 ABI artifact。
 
 新增 Section Directory 替代固定的 `*_offset` 字段，避免新增 section 时修改 Header 布局。
 
-### 当前 AMC v5 实现 Profile
+### 当前实现 Profile
 
-当前工具链写出并读取 `format_version = 5`。Header 为 20 字节，Section Directory 每条记录 24 字节。required sections 为：
+Header 为 24 字节，Section Directory 每条记录 24 字节。required sections 为：
 
 `1 Strings`、`2 Identity`、`13 Target`、`3 Types`、`4 Fields`、`5 Functions`、`6 Parameters`、`7 Symbols`、`8 HashDescriptor`、`9 HashRecords`。
 
@@ -136,11 +139,17 @@ optional sections 为 `31 TypeElements`（稀疏数组元素 TypeID）、`32 Cal
 
 string 引用一律为 `(offset, length)`；Identity record 还携带 package name 和 package version。reader 会拒绝错误目录范围、错误 required entry size、越界字符串引用、非法 TypeKind/SymbolKind、重复 function identity/symbol，以及不满足 Core layout/type 引用不变量的 artifact。
 
-Directory entry 为 `{section_id, offset, byte_length, count, entry_size, flags}`。`flags.required` 要求 reader 认识该 section；未知 optional section 可以安全跳过。v5 reader 也接受 `format_version = 4`，但 v4 没有 `TypeElements`、`CallAbi` 或 `FunctionSymbols`。
+Directory entry 为 `{section_id, offset, byte_length, count, entry_size, flags}`。`flags.required` 要求 reader 认识该 section；未知 optional section 可以安全跳过。
 
-### v4 legacy 迁移
+### 旧格式
 
-v4 artifact 没有 `FunctionSymbols`：空 symbol 表示“使用函数源码名”。它也没有 `TypeElements`，因此没有显式元素身份的数组类型不会被猜测。v4 的 `CallAbi` record 按逻辑 signature 索引；v5 reader 在加载时把它迁移为完整 `function_identity`。新 artifact 始终写 identity。v1–v3 artifact 不读取。
+数值版本系统之前的 artifact 在 `0x04` 处是 16 位计数器 `1`–`5`，`0x06` 处是 hash 算法。这类文件不再读取：Header 布局已变化（version 字段扩为 `u32`，Header 从 20 字节变为 24 字节），旧 artifact 会在 magic/version 检查处直接失败，而不是按猜测的偏移解码。`v4`/`v5` 兼容规则与按逻辑 signature 索引的旧 `CallAbi` 迁移已移除；`CallAbi` record 始终按完整 `function_identity` 索引，逻辑 signature key 会被拒绝。
+
+optional section 的语义与版本迁移无关，保持不变：
+
+- 缺少 `FunctionSymbols` section（或记录为空）表示“使用函数源码名”；
+- 缺少 `CallAbi` section 表示该 artifact 不携带 call-ABI digest；
+- 缺少 `TypeElements` section 表示没有数组携带元素身份，因此缺少元素身份的数组类型保持 unsupported，而不是猜测。
 
 运行时集成使用 `SKL/ABIX/Metadata/Descriptor.h` 的固定布局 descriptor。MICS Runtime 的 `TypeId` 与 ABIX `model::TypeId` 均为完整 Hash128；跨命名空间转换必须通过显式的 `SKL/ABIX/Bridge/MICS.h` 函数完成，禁止将 ABI 身份截断为单个 `uint64_t`。
 
@@ -217,7 +226,7 @@ Offset  Size  Field
 0x44    4     primitive_abi      ← primitive ABI kind/width/format，0 = 无
 ```
 
-`layout_hash` 是 Canonical Layout Encoding v2 值。字段范围、size、align 直接保存在 Type record 中；v5 没有独立 Layout Table。数组元素的 TypeID 稀疏保存在 `TypeElements`。
+`layout_hash` 是 Canonical Layout Encoding v2 值。字段范围、size、align 直接保存在 Type record 中；没有独立 Layout Table。数组元素的 TypeID 稀疏保存在 `TypeElements`。
 
 ### Type Elements（id 31，optional，20 字节）
 
@@ -226,7 +235,7 @@ Offset  Size  Field
 0x04 Hash128 element_type        ← 元素 TypeID
 ```
 
-只写出元素身份非零的数组类型。v4 artifact 没有该 section；缺少元素身份的数组保持 unsupported，不根据源码拼写猜测。
+只写出元素身份非零的数组类型。缺少元素身份的数组保持 unsupported，不根据源码拼写猜测。
 
 ### Field Table（id 4，required，48 字节）
 
@@ -264,7 +273,7 @@ Offset  Size  Field
 0x04 u32 name_length
 ```
 
-每个 Function Table 条目对应一条，顺序一致。它是投影必须绑定的 linker symbol（例如 `_Z1fi`）；空记录表示“使用函数名”。v4 artifact 省略该 section。投影 C++ overload 时，reader 必须拒绝重复的 effective symbol，而不能任选一个。
+每个 Function Table 条目对应一条，顺序一致。它是投影必须绑定的 linker symbol（例如 `_Z1fi`）；空记录表示“使用函数名”。投影 C++ overload 时，reader 必须拒绝重复的 effective symbol，而不能任选一个。
 
 ### Parameter Table（id 6，required，28 字节）
 
@@ -466,7 +475,7 @@ ErrorCode（36）:
 0x18 Hash128 call_abi
 ```
 
-`function_identity` 不是 `Function.signature`：逻辑 signature 相同但 call shape 不同的函数拥有不同 identity 和不同 record。v4 artifact 按逻辑 signature 索引；v5 reader 在加载时迁移。
+`function_identity` 不是 `Function.signature`：逻辑 signature 相同但 call shape 不同的函数拥有不同 identity 和不同 record。record 始终按完整 `function_identity` 索引，不存在需要迁移的旧 signature key。
 
 ### Extensions
 
@@ -517,7 +526,7 @@ struct Hash128 {
 
 ### HashDescriptor 与 Hash Domain
 
-AMC 当前 v5 profile 使用固定的 HashDescriptor section（ID `8`，16 字节）：
+当前 profile 使用固定的 HashDescriptor section（ID `8`，16 字节）：
 
 ```text
 u16 algorithm              = 0 (AMC Hash128)

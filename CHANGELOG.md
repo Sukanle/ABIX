@@ -6,16 +6,21 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 
 ### Documentation
 
-- `docs/abix/abix.md` and `docs/abix/without_amc.md` now describe `format_version = 5`, CLE v2, the full section-id map, `TYPE_ELEMENTS`, `CALL_ABI` and `FUNCTION_SYMBOLS`, the current record layouts, and the v4 legacy migration rules.
+- `docs/abix/abix.md` and `docs/abix/without_amc.md` now describe the packed `format_version`, CLE v2, the full section-id map, `TYPE_ELEMENTS`, `CALL_ABI` and `FUNCTION_SYMBOLS`, and the current record layouts. The v4/v5 migration rules were removed with the old numbering.
+
+### Added
+
+- `SKL/ABIX/Util/Version.h` is the single version system: `SKL_ABIX_VERSION_NUMBER(major, minor, patch)` packs `major * 10'000'000 + minor * 100'000 + patch`, `SKL_ABIX_VERSION_EXTRACT` unpacks it, and `SKL_ABIX_PROJECT_VERSION`, `SKL_ABIX_PROJECT_VERSION_STRING` and `SKL_ABIX_FORMAT_VERSION` are derived from it. The release macros avoid the existing `SKL_ABIX_VERSION(x)` DLL-token macro. `CMakeLists.txt` reads the triple from this header, so `project(... VERSION ...)`, `ABIX_VERSION` and the macros cannot drift; `ABIXConfig.cmake` additionally exports `ABIX_VERSION_NUMBER`.
 
 ### Breaking
 
+- `.abix` container versioning moved to the packed numeric scheme and restarts at `0.4.0` (`SKL_ABIX_FORMAT_VERSION == 400000`). The header field widened from `u16` to `u32` and the header grew from 20 to 24 bytes (`hash_algorithm` moved to `0x08`, a reserved `u16` at `0x0A`, directory at `0x14`). Artifacts written with the previous `1`–`5` counter are no longer readable, and `format_version = 4` compatibility is gone.
 - Removed the legacy `log_sink_t` callback and the `set_log_sink` / `get_log_sink` accessors. `LogState` now carries one `log_record_sink_t`; use `LogRecord::length` / `truncated` for what the old callback could not report.
 - Removed the historical `model::TypeInfo` alias; use `model::TypeDesc`.
 - Removed the backward-compatible `SKL_ABIX_INTERFACE_DATA` macro; use `SKL_ABIX_INTERFACE_UNIQUE_DATA` or `SKL_ABIX_INTERFACE_DECLARE(UNIQUE, ...)`.
 - Removed `RawFunction::operator FnPtr`; take `.fn` after `valid()`.
 - Renamed the untyped discovery binding to `bind_interface_raw`; it no longer claims to verify a contract. The checked form is `bind_interface<Traits>`, which rejects `interface_not_found`, `version_mismatch` and `signature_mismatch` and releases its lease on failure. `BoundInterface::valid()` now also requires `status == ok`.
-- The package version is now `0.5.0` with `SameMinorVersion` compatibility: `find_package(ABIX 0.5.0)` succeeds, while `0.4.x` and `0.5.1` requests fail.
+- The package version is now `0.4.0` with `SameMinorVersion` compatibility: `find_package(ABIX 0.4.0)` succeeds, while `0.3.x` and `0.4.1` requests fail.
 
 ### Added
 
@@ -30,7 +35,7 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 
 - `rcu::Domain::instance()` caches the process-wide pointer once per image, and `rcu::Domain::exit()` publishes quiescence with a release store. On the reference host `BM_ABIX_Call` moves from 9.09 ns to 4.16 ns (5.10 ns after the name `strcmp`) and `BM_EBR_EnterExit` from 6.42 ns to 4.73 ns.
 - `dll::Function` now holds its read-side section in a `rcu::LockGuard` internally; the public call semantics are unchanged.
-- README, roadmap, competitors and API docs now describe the fixed/reusable reader table, the 0.5.0 version and the checked/raw interface binding split instead of the pre-0.4 reader model.
+- README, roadmap, competitors and API docs now describe the fixed/reusable reader table, the 0.4.0 version and the checked/raw interface binding split instead of the pre-0.4 reader model.
 
 ## v0.4.0 — Breaking ABIX-STD layouts and advanced cross-language contracts (2026-11-09)
 

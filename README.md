@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.5.0-orange.svg" alt="Status: 0.5.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.4.0-orange.svg" alt="Status: 0.4.0 (unstable)">
 </p>
 
 <p align="center">
@@ -540,9 +540,9 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 
 ## Current Status
 
-**ABIX 0.5.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
+**ABIX 0.4.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
 
-- **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` v4 reader/writer.
+- **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` reader/writer (packed format version `400000`, CLE v2).
 - **ABI workflow**: inspection, query, context, diff, compatibility classification, verification, adapter generation and `.abic.toml` configuration.
 - **Metadata**: three modes, an embedded pointer-free Metadata Region, `.abix.meta`, a symbol server, and ELF / Mach-O / PE inspection.
 - **Runtime**: type/function registry, native DLL binding, RCU hot reload, and the BinaryImage capability layer.
@@ -551,7 +551,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.5.0` carries the post-0.4.0 runtime work: the RCU domain, module identity, hash-index pool and allocator table live in `libabix-runtime` so hidden-visibility DSOs share one process-wide state; guarded calls let one reader section cover a batch of `dll::Function` calls; and the reader bracket uses one locked store instead of two.
+`ABIX 0.4.0` carries the process-wide runtime work: the RCU domain, module identity, hash-index pool and allocator table live in `libabix-runtime` so hidden-visibility DSOs share one process-wide state; guarded calls let one reader section cover a batch of `dll::Function` calls; and the reader bracket uses one locked store instead of two.
 
 Current focus:
 
@@ -575,8 +575,7 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.2.3 — Runtime-only package** (installable `ABIX::runtime` without AMC/LLVM/fmt; host-owned diagnostics)
 - **ABIX 0.2.4 — No-exception runtime** (ABIX runtime without exceptions or RTTI; AMC keeps both)
 - **ABIX 0.3.0 — Ecosystem** (AMC split into an independent project, Interface devirtualization, LSP, package management; advanced MCP/agent tools under discussion)
-- **ABIX 0.4.0 — Breaking ABIX-STD layouts and advanced cross-language contracts** (released)
-- **ABIX 0.5.0 — Process-wide runtime and guarded calls** (current; RCU layout validation and caller-scoped call batches)
+- **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (current; RCU layout validation and caller-scoped call batches)
 
 ```mermaid
 graph LR

@@ -830,18 +830,20 @@ registry.unregister_module(control.id);   // 现在可以卸载
 
 以下符号由 `SKL/ABIX/ABIX.h` 引入；除 Owner ABI（`skl::abix::owner`）外，其余都在命名空间 `skl::abix::poly`。要单独引入整层，`#include "SKL/ABIX/Interface/Interface.h"`。
 
-| 头文件                               | 内容                                                                                                      |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `SKL/ABIX/Interface/Contract.h`      | 接口身份、`InterfaceMethod` / `InterfaceImplementation`、`InterfaceStatus`、`interface_entry`             |
-| `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` —— 绑定期实现的注册与解析                                                              |
-| `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` —— 一次解析、按槽位缓存的原生调用句柄                                                      |
-| `SKL/ABIX/Interface/Module.h`        | 固定入口 `abix_module_query_v1`、`ModuleManifest`、`validate_manifest`                                    |
-| `SKL/ABIX/Interface/Lease.h`         | `ModuleControl` 状态机与 RAII `ModuleLease`                                                               |
-| `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` —— 动态发现模块的接口登记与查询                                                           |
-| `SKL/ABIX/Interface/Discovery.h`     | `discover_module` —— 加载 → 校验 → 注册                                                                   |
-| `SKL/ABIX/Interface/Owner.h`         | Owner ABI —— `handle` / `ref` 的借用/拥有/复制语义                                                        |
-| `SKL/ABIX/Interface/Proxy.h`         | C++ 代理 API —— `UniqueInterfaceProxy<Traits>`、`bind`/`call`、签名校验                                   |
-| `SKL/ABIX/Interface/Declaration.h`   | 声明糖 —— `SKL_ABIX_INTERFACE_DECLARE`；版本辅助宏 `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT` |
+| 头文件                               | 内容                                                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `SKL/ABIX/Interface/Contract.h`      | 接口身份、`InterfaceMethod` / `InterfaceImplementation`、`InterfaceStatus`、`interface_entry`                                 |
+| `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` —— 绑定期实现的注册与解析                                                                                  |
+| `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` —— 一次解析、按槽位缓存的原生调用句柄                                                                          |
+| `SKL/ABIX/Interface/Module.h`        | 固定入口 `abix_module_query_v1`、`ModuleManifest`、`validate_manifest`                                                        |
+| `SKL/ABIX/Interface/Lease.h`         | `ModuleControl` 状态机与 RAII `ModuleLease`                                                                                   |
+| `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` —— 动态发现模块的接口登记与查询                                                                               |
+| `SKL/ABIX/Interface/ModuleTable.h`   | `ModuleTable` —— host 实例表，锁不跨越 pin/unpin hook；`Reservation` 作为 unregister 门禁                                     |
+| `SKL/ABIX/Interface/Discovery.h`     | `discover_module` —— 加载 → 校验 → 注册                                                                                       |
+| `SKL/ABIX/Interface/Owner.h`         | Owner ABI —— `handle` / `ref` 的借用/拥有/复制语义                                                                            |
+| `SKL/ABIX/Interface/Proxy.h`         | C++ 代理 API —— `UniqueInterfaceProxy<Traits>`、`bind`/`call`、签名校验                                                       |
+| `SKL/ABIX/Interface/Declaration.h`   | 声明糖 —— `SKL_ABIX_INTERFACE_DECLARE`；转发版本辅助宏                                                                        |
+| `SKL/ABIX/Util/Version.h`            | 唯一版本系统 —— `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT`、`SKL_ABIX_PROJECT_VERSION`、`SKL_ABIX_FORMAT_VERSION` |
 
 ### `Contract.h` —— 接口身份与方法
 
@@ -986,7 +988,7 @@ loading ──activate──▶ active ──begin_unload──▶ draining ─�
 | `try_acquire_lease(control)`      | `bool`             | 仅在 `active` 时租用；0→1 转换在控制锁下取一次 OS 级引用（`pin`），pin 失败会回滚并让本次 acquire 失败。并发租用者不会看到没有 pin 的租约                                                         |
 | `release_lease(control)`          | `bool`             | 释放一次租约；下溢（重复 release）返回 `false` 且计数不变。最后一个租约执行 unpin 并唤醒 `wait_for_idle`                                                                                          |
 | `begin_unload(control)`           | `bool`             | 停止接受新租约（进入 `draining`）；已 draining/unloaded 返回 `true`，从未激活返回 `false`                                                                                                         |
-| `wait_for_idle(control, timeout)` | `bool`             | 在控制对象的条件变量上等待所有租约释放，由 `timeout` 限制（默认 100 ms）；`max_spins` 重载保留为嵌入式 fallback                                                                                   |
+| `wait_for_idle(control, timeout)` | `bool`             | 在控制对象的条件变量上等待“没有租约且没有 pin/unpin hook 在运行”，由 `timeout` 限制（默认 100 ms）；`max_spins` 重载使用同一谓词作为嵌入式 fallback                                               |
 | `mark_unloaded(control)`          | `void`             | 置为 `unloaded`                                                                                                                                                                                   |
 | `ModuleLease`                     | RAII 类            | 可移动、不可拷贝；`valid()`、`release()`；析构释放；释放未持有的租约是无操作                                                                                                                      |
 | `acquire_lease(control)`          | `ModuleLease`      | 模块非 `active` 时返回无效租约（绝不返回半成品）                                                                                                                                                  |
@@ -1829,7 +1831,7 @@ if (shape.bind_methods(ShapeTraits::id, ShapeTraits::version, methods, 2, &box)
 - `interface_id(#type, version, signatures)` 的身份计算
 - registry 注册时的版本匹配
 
-小版本迭代可以直接写整数；需要语义版本时使用辅助宏：
+小版本迭代可以直接写整数；需要语义版本时使用 `SKL/ABIX/Util/Version.h` 提供的全包统一打包宏：
 
 ```cpp
 constexpr unsigned int version = SKL_ABIX_VERSION_NUMBER(1, 2, 3);
@@ -1847,6 +1849,8 @@ major * 10'000'000 + minor * 100'000 + patch
 ```
 
 `major` / `minor` 只保留两位十进制数字，`patch` 保留五位。`SKL_ABIX_VERSION_EXTRACT` 是它的逆操作，必须传入三个可赋值的变量，且调用方补末尾分号。
+
+同一套打包还用于 ABIX 自身版本（`SKL_ABIX_PROJECT_VERSION`）和 `.abix` 容器版本（`SKL_ABIX_FORMAT_VERSION`），见 [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h)。
 
 接口身份与版本的关系：
 

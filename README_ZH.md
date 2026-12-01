@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.5.0-orange.svg" alt="Status: 0.5.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.4.0-orange.svg" alt="Status: 0.4.0 (unstable)">
 </p>
 
 <p align="center">
@@ -540,9 +540,9 @@ amc context build/demo/build/amc_test.abix --format llm
 
 ## 当前状态
 
-**ABIX 0.5.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
+**ABIX 0.4.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
 
-- **ABI 模型与 artifact**：`TypeID` / `LayoutHash` / `ABIHash`、规范化哈希、规范化布局编码，以及 `.abix` v4 读写。
+- **ABI 模型与 artifact**：`TypeID` / `LayoutHash` / `ABIHash`、规范化哈希、规范化布局编码，以及 `.abix` 读写（打包格式版本 `400000`，CLE v2）。
 - **ABI 工作流**：inspect、query、context、diff、兼容性分类、verify、adapter 生成与 `.abic.toml` 配置。
 - **Metadata**：三种模式、内嵌的 pointer-free Metadata Region、`.abix.meta`、symbol server，以及 ELF / Mach-O / PE 检查。
 - **Runtime**：类型/函数 registry、原生 DLL 绑定、RCU 热重载与 BinaryImage 能力层。
@@ -551,7 +551,7 @@ amc context build/demo/build/amc_test.abix --format llm
 - **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影，均由 AMC 工具链交付。
 - **Aue**：实验性 Lua 边界层与差分一致性测试。
 
-`ABIX 0.5.0` 承载 0.4.0 之后的运行时工作：RCU 域、模块身份、哈希索引池与分配器表移入 `libabix-runtime`，让 hidden visibility 的 DSO 共享同一份进程级状态；guarded call 让一个读侧临界区覆盖多次 `dll::Function` 调用；读侧括号从两条 locked 操作降到一条。
+`ABIX 0.4.0` 承载进程级运行时工作：RCU 域、模块身份、哈希索引池与分配器表移入 `libabix-runtime`，让 hidden visibility 的 DSO 共享同一份进程级状态；guarded call 让一个读侧临界区覆盖多次 `dll::Function` 调用；读侧括号从两条 locked 操作降到一条。
 
 当前重点：
 

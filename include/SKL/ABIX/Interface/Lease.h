@@ -62,6 +62,15 @@ constexpr const char *to_string(ModuleState state) noexcept {
 
 namespace detail {
 
+// Pin lifecycle states. The compound transitions (pinning -> pinned, pinned ->
+// unpinning -> idle) are serialized by `ModuleWaitState::mutex`; the value is
+// atomic so `module_is_idle` / `wait_for_idle` can observe it without the lock.
+inline constexpr uint32_t pin_idle = 0;
+inline constexpr uint32_t pin_pinned = 1;
+inline constexpr uint32_t pin_failed = 2;
+inline constexpr uint32_t pin_pinning = 3;
+inline constexpr uint32_t pin_unpinning = 4;
+
 // Runtime-owned synchronization for a module control. The public control keeps
 // only a pointer, so std::mutex / std::condition_variable do not become part of
 // the caller-visible struct and cannot be laid out differently by two CRTs.
@@ -70,14 +79,24 @@ struct ModuleWaitState {
     std::condition_variable idle;
     std::atomic<uint32_t> state{static_cast<uint32_t>(ModuleState::loading)};
     std::atomic<uint32_t> leases{0};
-    // Pin lifecycle, protected by `mutex`:
-    //   0 idle, 1 pinned, 2 pin failed, 3 pinning, 4 unpinning.
-    // The loader hook itself (dlopen/dlclose or LoadLibrary/FreeLibrary) runs
-    // outside the mutex so a module initializer/destructor can call back into
-    // the runtime without deadlocking. A callback that tries to acquire a lease
-    // during 3/4 fails closed instead of waiting on itself.
-    uint32_t pin_status = 0;
+    // Pin lifecycle (see the `pin_*` constants above). The loader hook itself
+    // (dlopen/dlclose or LoadLibrary/FreeLibrary) runs outside the mutex so a
+    // module initializer/destructor can call back into the runtime without
+    // deadlocking. A callback that tries to acquire a lease during pinning or
+    // unpinning fails closed instead of waiting on itself.
+    std::atomic<uint32_t> pin_status{pin_idle};
 };
+
+// A module is idle only when no lease is held and no loader hook is running.
+// `leases` alone is not enough: the 0 -> 1 transition reserves the pin with
+// `leases == 0` until the hook succeeds, so a caller that acts on "no leases"
+// can unload the module while `pin` is still executing. Both the lease count
+// and the pin status are atomic, so this is safe without the control mutex.
+inline bool wait_state_is_idle(const ModuleWaitState &wait) noexcept {
+    const uint32_t pin = wait.pin_status.load(std::memory_order_acquire);
+    if (pin == pin_pinning || pin == pin_unpinning) return false;
+    return wait.leases.load(std::memory_order_acquire) == 0;
+}
 
 }   // namespace detail
 
@@ -128,6 +147,16 @@ inline uint32_t module_lease_count(const ModuleControl &control) noexcept {
     return wait == nullptr ? 0U : wait->leases.load(std::memory_order_acquire);
 }
 
+// True when the module holds no lease and no pin/unpin hook is running. Any
+// caller that is about to unload the module must gate on this instead of
+// `module_lease_count() == 0`: the 0 -> 1 transition keeps the lease count at
+// zero while `pin` executes, so a bare count check can unload a module whose
+// loader hook is still running.
+inline bool module_is_idle(const ModuleControl &control) noexcept {
+    const auto *wait = control.wait_state();
+    return wait == nullptr || detail::wait_state_is_idle(*wait);
+}
+
 inline bool activate_module(ModuleControl &control) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
@@ -149,11 +178,12 @@ inline bool try_acquire_lease(ModuleControl &control) noexcept {
 
     std::unique_lock<std::mutex> lock(wait->mutex);
     if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) return false;
-    if (wait->pin_status == 2) return false;
+    if (wait->pin_status.load(std::memory_order_relaxed) == detail::pin_failed) return false;
     // A pin/unpin hook is running. Waiting here would deadlock when the hook is
     // a module initializer/destructor on this thread, so re-entrant or racing
     // acquires fail closed; the caller can retry after the transition settles.
-    if (wait->pin_status == 3 || wait->pin_status == 4) return false;
+    const uint32_t pin = wait->pin_status.load(std::memory_order_relaxed);
+    if (pin == detail::pin_pinning || pin == detail::pin_unpinning) return false;
 
     const uint32_t current = wait->leases.load(std::memory_order_relaxed);
     if (current != 0 || control.pin == nullptr) {
@@ -163,27 +193,32 @@ inline bool try_acquire_lease(ModuleControl &control) noexcept {
 
     // 0 -> 1: reserve the transition, run the loader hook outside the lock, then
     // commit the lease only when the OS reference was taken.
-    wait->pin_status = 3;
+    wait->pin_status.store(detail::pin_pinning, std::memory_order_relaxed);
     lock.unlock();
     const bool pinned = control.pin(control);
     lock.lock();
     if (!pinned) {
-        wait->pin_status = 2;
+        wait->pin_status.store(detail::pin_failed, std::memory_order_relaxed);
+        // The idle predicate is now true; wake a caller waiting to unload.
+        wait->idle.notify_all();
         return false;
     }
     // `begin_unload` may have moved the module to draining while the loader
     // hook ran. Do not admit a lease into a draining module; release the OS
     // reference we just took and report failure.
     if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) {
-        wait->pin_status = 4;
+        wait->pin_status.store(detail::pin_unpinning, std::memory_order_relaxed);
         lock.unlock();
         if (control.unpin != nullptr) control.unpin(control);
         lock.lock();
-        wait->pin_status = 0;
+        wait->pin_status.store(detail::pin_idle, std::memory_order_relaxed);
+        wait->idle.notify_all();
         return false;
     }
-    wait->pin_status = 1;
+    // Publish the lease before the pinned status: a lock-free idle reader must
+    // never observe (leases == 0, pin_status == pinned) in between.
     wait->leases.store(1, std::memory_order_relaxed);
+    wait->pin_status.store(detail::pin_pinned, std::memory_order_relaxed);
     return true;
 }
 
@@ -203,22 +238,24 @@ inline bool release_lease(ModuleControl &control) noexcept {
         return true;
     }
 
-    wait->leases.store(0, std::memory_order_relaxed);
-    if (wait->pin_status != 1 || control.unpin == nullptr) {
-        wait->pin_status = 0;
+    if (wait->pin_status.load(std::memory_order_relaxed) != detail::pin_pinned || control.unpin == nullptr) {
+        wait->leases.store(0, std::memory_order_relaxed);
+        wait->pin_status.store(detail::pin_idle, std::memory_order_relaxed);
         lock.unlock();
         wait->idle.notify_all();
         return true;
     }
 
-    // 1 -> 0: mark the transition, drop the OS reference outside the lock, then
-    // return to idle. A new acquire during 4 fails closed instead of racing the
-    // unpin hook.
-    wait->pin_status = 4;
+    // 1 -> 0: mark the transition before the zero lease count becomes visible,
+    // so a lock-free idle reader never observes (leases == 0, pinned) while the
+    // unpin hook is still pending. A new acquire during unpinning fails closed
+    // instead of racing the hook.
+    wait->pin_status.store(detail::pin_unpinning, std::memory_order_relaxed);
+    wait->leases.store(0, std::memory_order_relaxed);
     lock.unlock();
     control.unpin(control);
     lock.lock();
-    wait->pin_status = 0;
+    wait->pin_status.store(detail::pin_idle, std::memory_order_relaxed);
     lock.unlock();
     wait->idle.notify_all();
     return true;
@@ -242,15 +279,15 @@ inline bool begin_unload(ModuleControl &control) noexcept {
     }
 }
 
-// Wait until every lease is released, using the control's condition variable so
-// an idle caller does not burn CPU. Bounded so a leaked lease cannot hang a
-// caller forever; the caller decides what to do with a false result.
+// Wait until every lease is released and no loader hook is running, using the
+// control's condition variable so an idle caller does not burn CPU. Bounded so
+// a leaked lease cannot hang a caller forever; the caller decides what to do
+// with a false result.
 inline bool wait_for_idle(ModuleControl &control, std::chrono::milliseconds timeout) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
     std::unique_lock<std::mutex> lock(wait->mutex);
-    return wait->idle.wait_for(
-        lock, timeout, [wait] { return wait->leases.load(std::memory_order_relaxed) == 0 && wait->pin_status != 4; });
+    return wait->idle.wait_for(lock, timeout, [wait] { return detail::wait_state_is_idle(*wait); });
 }
 
 // Default wait budget. A caller that needs a different bound passes a duration;
@@ -265,10 +302,10 @@ inline bool wait_for_idle(ModuleControl &control, uint32_t max_spins) noexcept {
     auto *wait = control.wait_state();
     if (wait == nullptr) return false;
     for (uint32_t spin = 0; spin < max_spins; ++spin) {
-        if (wait->leases.load(std::memory_order_acquire) == 0) return true;
+        if (detail::wait_state_is_idle(*wait)) return true;
         std::this_thread::yield();
     }
-    return wait->leases.load(std::memory_order_acquire) == 0;
+    return detail::wait_state_is_idle(*wait);
 }
 
 inline void mark_unloaded(ModuleControl &control) noexcept {

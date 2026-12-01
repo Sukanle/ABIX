@@ -98,9 +98,9 @@ Changes from the initial design:
 | Removed/Changed                            | Reason                                                                                                         |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `Target` section                           | Merged into `ABI Identity`, unified responsibility as "compilation environment of this artifact"               |
-| `Hash Records`                             | Current AMC v5 required section, stores HashDescriptor and canonical hash records                              |
+| `Hash Records`                             | Required section, stores HashDescriptor and canonical hash records                                             |
 | `Compat Table` `source/target_layout_hash` | Derived from source/target TypeId → Type Table → LayoutHash                                                    |
-| Type Table `field_begin` / `field_count`   | Kept in the Type record; there is no standalone Layout Table in v5                                             |
+| Type Table `field_begin` / `field_count`   | Kept in the Type record; there is no standalone Layout Table                                                   |
 | Symbol Table `target_hash`                 | Changed to `(target_kind, target_index)` typed index                                                           |
 | Parameter Table `position`                 | Derived from array order                                                                                       |
 | Field Table `size`                         | Default derived from Layout corresponding to field TypeId (only retained for special cases like arrays/opaque) |
@@ -112,21 +112,24 @@ Changes from the initial design:
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u16   format_version     = 5
-0x06    u16   hash_algorithm     = 0 (AMC Core development Hash128)
+0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION (400 000 for 0.4.0)
+0x08    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
-0x08    u32   flags
-0x0C    u32   section_count      ← Number of Section Directory entries
-0x10    u32   section_dir_offset ← Section Directory offset
+0x0A    u16   reserved           = 0
+0x0C    u32   flags
+0x10    u32   section_count      ← Number of Section Directory entries
+0x14    u32   section_dir_offset ← Section Directory offset
 ```
+
+`format_version` is the packed numeric version described in [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h): `major * 10'000'000 + minor * 100'000 + patch`. The `.abix` container restarts its numbering at 0.4.0 (400 000) and moves only when the wire layout changes, independently of the project version. The previous `u16` counter (1–5) is not read or written any more: a reader accepts exactly `SKL_ABIX_FORMAT_VERSION` and rejects everything else.
 
 The hash algorithm is explicitly recorded in the Header rather than being implicit in the implementation, which keeps `.abix` a stable ABI artifact.
 
 A Section Directory replaces fixed `*_offset` fields, avoiding Header layout changes when adding new sections.
 
-### Current AMC v5 Implementation Profile
+### Current Implementation Profile
 
-The current toolchain writes and reads `format_version = 5`. The Header is 20 bytes and every Section Directory entry is 24 bytes. The required sections are:
+The Header is 24 bytes and every Section Directory entry is 24 bytes. The required sections are:
 
 `1 Strings`, `2 Identity`, `13 Target`, `3 Types`, `4 Fields`, `5 Functions`, `6 Parameters`, `7 Symbols`, `8 HashDescriptor`, `9 HashRecords`.
 
@@ -136,11 +139,17 @@ The optional sections are `31 TypeElements` (sparse array element TypeIDs), `32 
 
 All implemented string references use `(offset, length)`; Identity records also carry package name and package version as such references. Readers reject incorrect directory ranges, incorrect required entry sizes, out-of-bounds string references, invalid TypeKind/SymbolKind, duplicate function identities/symbols, and artifacts that violate Core layout/type reference invariants.
 
-Directory entries use `{section_id, offset, byte_length, count, entry_size, flags}`. `flags.required` requires the reader to understand that section; unknown optional sections can be safely skipped. A v5 reader also accepts `format_version = 4`, but v4 did not carry `TypeElements`, `CallAbi` or `FunctionSymbols`.
+Directory entries use `{section_id, offset, byte_length, count, entry_size, flags}`. `flags.required` requires the reader to understand that section; unknown optional sections can be safely skipped.
 
-### Legacy v4 migration
+### Previous format
 
-A v4 artifact has no `FunctionSymbols` section: an empty symbol means "use the function's source name". It also has no `TypeElements` section, so an array type without an explicit element identity is unsupported, not guessed. `CallAbi` records in v4 were keyed by the logical signature; a v5 reader rewrites such a key to the full `function_identity` on load. New artifacts always store the identity. v1–v3 artifacts are not read.
+Artifacts written before the numeric version system stored a 16-bit counter `1`–`5` at `0x04` followed by the hash algorithm at `0x06`. They are not read: the header layout changed (the version field became `u32` and the header grew from 20 to 24 bytes), so old artifacts fail the magic/version check instead of being decoded with guessed offsets. The `v4`/`v5` compatibility rules and the legacy signature-keyed `CallAbi` migration are gone; a `CallAbi` record is always keyed by the full `function_identity` and a logical-signature key is rejected.
+
+Optional sections keep their independent semantics, which are not version migrations:
+
+- a missing `FunctionSymbols` section (or an empty record) means "use the function's source name";
+- a missing `CallAbi` section means the artifact carries no call-ABI digest;
+- a missing `TypeElements` section means no array carries an element identity, so an array type without one is unsupported rather than guessed.
 
 Runtime integration uses the fixed-layout descriptors from `SKL/ABIX/Metadata/Descriptor.h`. MICS Runtime's `TypeId` and ABIX `model::TypeId` are both full Hash128; cross-namespace conversion must go through explicit `SKL/ABIX/Bridge/MICS.h` functions; truncating ABI identity to a single `uint64_t` is forbidden.
 
@@ -227,7 +236,7 @@ Offset  Size  Field
 0x04    16    element_type       ← element TypeID (Hash128)
 ```
 
-Only array types with a non-zero element identity are written. A v4 artifact has no such section; an array without an element identity remains unsupported rather than being guessed from the source spelling.
+Only array types with a non-zero element identity are written. An array without an element identity remains unsupported rather than being guessed from the source spelling.
 
 ### Field Table (id 4, required, 48 bytes)
 
@@ -268,7 +277,7 @@ Offset  Size  Field
 0x04    4     name_length
 ```
 
-One record per Function Table entry, in the same order. It is the linker symbol the projection must bind (for example `_Z1fi`); an empty record means "use the function name". A v4 artifact omits this section. A reader that projects C++ overloads must reject duplicate effective symbols rather than pick one.
+One record per Function Table entry, in the same order. It is the linker symbol the projection must bind (for example `_Z1fi`); an empty record means "use the function name". A reader that projects C++ overloads must reject duplicate effective symbols rather than pick one.
 
 ### Parameter Table (id 6, required, 28 bytes)
 
@@ -474,7 +483,7 @@ ErrorCode (36):
 0x18 Hash128 call_abi
 ```
 
-`function_identity` is not `Function.signature`: two functions that share a logical signature but differ in call shape have distinct identities and distinct records. A v4 artifact keyed the record by the logical signature; a v5 reader migrates such a key on load.
+`function_identity` is not `Function.signature`: two functions that share a logical signature but differ in call shape have distinct identities and distinct records. The record is always keyed by the full `function_identity`; there is no legacy signature key to migrate.
 
 ### Extensions
 
@@ -525,7 +534,7 @@ Hashes are only used for fast identity location, not as proof of content correct
 
 ### HashDescriptor and Hash Domain
 
-The current AMC v5 profile uses a fixed HashDescriptor section (ID `8`, 16 bytes):
+The current profile uses a fixed HashDescriptor section (ID `8`, 16 bytes):
 
 ```text
 u16 algorithm              = 0 (AMC Hash128)

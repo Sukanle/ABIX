@@ -838,18 +838,20 @@ registry.unregister_module(control.id);   // now it can unload
 
 The symbols below come from `SKL/ABIX/ABIX.h`. Everything lives in namespace `skl::abix::poly` except the owner ABI (`skl::abix::owner`). To pull in the whole layer on its own, `#include "SKL/ABIX/Interface/Interface.h"`.
 
-| Header                               | Contents                                                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `SKL/ABIX/Interface/Contract.h`      | Interface identity, `InterfaceMethod` / `InterfaceImplementation`, `InterfaceStatus`, `interface_entry`                  |
-| `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` — binding-time registration and resolution                                                            |
-| `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` — resolve once, call natively through a slot cache                                                        |
-| `SKL/ABIX/Interface/Module.h`        | The fixed entry `abix_module_query_v1`, `ModuleManifest`, `validate_manifest`                                            |
-| `SKL/ABIX/Interface/Lease.h`         | The `ModuleControl` state machine and the RAII `ModuleLease`                                                             |
-| `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` — register and query discovered module interfaces                                                        |
-| `SKL/ABIX/Interface/Discovery.h`     | `discover_module` — load → validate → register                                                                           |
-| `SKL/ABIX/Interface/Owner.h`         | Owner ABI — borrow/own/copy semantics for `handle` / `ref`                                                               |
-| `SKL/ABIX/Interface/Proxy.h`         | C++ proxy API — `UniqueInterfaceProxy<Traits>`, `bind`/`call`, signature checks                                          |
-| `SKL/ABIX/Interface/Declaration.h`   | declaration sugar — `SKL_ABIX_INTERFACE_DECLARE`; version helpers `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT` |
+| Header                               | Contents                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `SKL/ABIX/Interface/Contract.h`      | Interface identity, `InterfaceMethod` / `InterfaceImplementation`, `InterfaceStatus`, `interface_entry`                               |
+| `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` — binding-time registration and resolution                                                                         |
+| `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` — resolve once, call natively through a slot cache                                                                     |
+| `SKL/ABIX/Interface/Module.h`        | The fixed entry `abix_module_query_v1`, `ModuleManifest`, `validate_manifest`                                                         |
+| `SKL/ABIX/Interface/Lease.h`         | The `ModuleControl` state machine and the RAII `ModuleLease`                                                                          |
+| `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` — register and query discovered module interfaces                                                                     |
+| `SKL/ABIX/Interface/ModuleTable.h`   | `ModuleTable` — host instance table whose lock never spans a pin/unpin hook; `Reservation` gates unregister                           |
+| `SKL/ABIX/Interface/Discovery.h`     | `discover_module` — load → validate → register                                                                                        |
+| `SKL/ABIX/Interface/Owner.h`         | Owner ABI — borrow/own/copy semantics for `handle` / `ref`                                                                            |
+| `SKL/ABIX/Interface/Proxy.h`         | C++ proxy API — `UniqueInterfaceProxy<Traits>`, `bind`/`call`, signature checks                                                       |
+| `SKL/ABIX/Interface/Declaration.h`   | declaration sugar — `SKL_ABIX_INTERFACE_DECLARE`; re-exports the version helpers                                                      |
+| `SKL/ABIX/Util/Version.h`            | single version system — `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT`, `SKL_ABIX_PROJECT_VERSION`, `SKL_ABIX_FORMAT_VERSION` |
 
 ### `Contract.h` — interface identity and methods
 
@@ -984,20 +986,22 @@ The lifecycle is a small state machine with a lease count:
 loading ──activate──▶ active ──begin_unload──▶ draining ──idle──▶ unloaded
 ```
 
-| Symbol                            | Type               | Description                                                                                                                                                                                                                                   |
-| --------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ModuleState`                     | enum               | `loading` / `active` / `draining` / `unloaded`; `to_string` gives the name                                                                                                                                                                    |
-| `ModuleControl`                   | struct             | Loader-owned lifecycle token: `id`, `name`, platform `module_handle` and `pin`/`unpin` hooks. State, lease count, mutex and condition variable are behind a private runtime pointer; read them with `module_state()` / `module_lease_count()` |
-| `next_module_instance_id()`       | `ModuleInstanceId` | `Runtime/ModuleId.h`; monotonic, never reused. Loader-layer helper: the catalog never allocates an id                                                                                                                                         |
-| `module_state(control)`           | `ModuleState`      | Reads the current state                                                                                                                                                                                                                       |
-| `activate_module(control)`        | `bool`             | `loading → active` (CAS); `false` when not loading                                                                                                                                                                                            |
-| `try_acquire_lease(control)`      | `bool`             | Acquires only while `active`; the 0→1 transition takes the OS-level reference (`pin`) under the control mutex, and a pin failure rolls back and fails the acquire. Concurrent acquirers cannot observe a lease without the pin                |
-| `release_lease(control)`          | `bool`             | Releases one lease; `false` on underflow (duplicate release) with the count left unchanged. The last release unpins and wakes `wait_for_idle`                                                                                                 |
-| `begin_unload(control)`           | `bool`             | Stops admitting new leases (enters `draining`); `true` if already draining/unloaded, `false` if never activated                                                                                                                               |
-| `wait_for_idle(control, timeout)` | `bool`             | Waits on the control's condition variable until every lease is released; bounded by `timeout` (default 100 ms). The `max_spins` overload remains as an embedded fallback                                                                      |
-| `mark_unloaded(control)`          | `void`             | Sets `unloaded`                                                                                                                                                                                                                               |
-| `ModuleLease`                     | RAII class         | Movable, non-copyable; `valid()`, `release()`; the destructor releases; releasing an unheld lease is a no-op                                                                                                                                  |
-| `acquire_lease(control)`          | `ModuleLease`      | An invalid lease (never a partial one) when the module is not `active`                                                                                                                                                                        |
+| Symbol                            | Type               | Description                                                                                                                                                                                                                                                        |
+| --------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ModuleState`                     | enum               | `loading` / `active` / `draining` / `unloaded`; `to_string` gives the name                                                                                                                                                                                         |
+| `ModuleControl`                   | struct             | Loader-owned lifecycle token: `id`, `name`, platform `module_handle` and `pin`/`unpin` hooks. State, lease count, mutex and condition variable are behind a private runtime pointer; read them with `module_state()` / `module_lease_count()` / `module_is_idle()` |
+| `next_module_instance_id()`       | `ModuleInstanceId` | `Runtime/ModuleId.h`; monotonic, never reused. Loader-layer helper: the catalog never allocates an id                                                                                                                                                              |
+| `module_state(control)`           | `ModuleState`      | Reads the current state                                                                                                                                                                                                                                            |
+| `activate_module(control)`        | `bool`             | `loading → active` (CAS); `false` when not loading                                                                                                                                                                                                                 |
+| `try_acquire_lease(control)`      | `bool`             | Acquires only while `active`. The 0→1 transition reserves `pinning`, runs `pin` **outside** the control mutex and commits the lease on success; a failure rolls back. A concurrent or re-entrant acquire during `pinning`/`unpinning` fails closed                 |
+| `release_lease(control)`          | `bool`             | Releases one lease; `false` on underflow (duplicate release) with the count left unchanged. The last release unpins and wakes `wait_for_idle`                                                                                                                      |
+| `module_lease_count(control)`     | `uint32_t`         | Current lease count. Not sufficient to decide an unload: a running `pin` holds zero leases                                                                                                                                                                         |
+| `module_is_idle(control)`         | `bool`             | No lease is held **and** no pin/unpin hook is running. This is the predicate an unload path must gate on                                                                                                                                                           |
+| `begin_unload(control)`           | `bool`             | Stops admitting new leases (enters `draining`); `true` if already draining/unloaded, `false` if never activated                                                                                                                                                    |
+| `wait_for_idle(control, timeout)` | `bool`             | Waits on the control's condition variable until no lease is held **and** no pin/unpin hook is running; bounded by `timeout` (default 100 ms). The `max_spins` overload applies the same predicate as an embedded fallback                                          |
+| `mark_unloaded(control)`          | `void`             | Sets `unloaded`                                                                                                                                                                                                                                                    |
+| `ModuleLease`                     | RAII class         | Movable, non-copyable; `valid()`, `release()`; the destructor releases; releasing an unheld lease is a no-op                                                                                                                                                       |
+| `acquire_lease(control)`          | `ModuleLease`      | An invalid lease (never a partial one) when the module is not `active`                                                                                                                                                                                             |
 
 A lease is held for the duration of an active call or a live object handle. This is what makes a cached method binding safe: the binding stays valid exactly as long as the caller holds a lease.
 
@@ -1838,7 +1842,7 @@ The third argument of `SKL_ABIX_INTERFACE_DECLARE` / `SKL_ABIX_INTERFACE_TRAITS`
 - the identity calculation `interface_id(#type, version, signatures)`
 - version matching when the binding is registered
 
-A plain integer is fine for small iterations. For semantic versions use:
+A plain integer is fine for small iterations. For semantic versions use the package-wide packing from `SKL/ABIX/Util/Version.h`: `SKL_ABIX_VERSION_NUMBER` produces the packed token and `SKL_ABIX_VERSION_EXTRACT` is its inverse.
 
 ```cpp
 constexpr unsigned int version = SKL_ABIX_VERSION_NUMBER(1, 2, 3);
@@ -1856,6 +1860,8 @@ major * 10'000'000 + minor * 100'000 + patch
 ```
 
 `major` / `minor` are reduced to two decimal digits and `patch` to five. `SKL_ABIX_VERSION_EXTRACT` is the inverse and needs three assignable variables; the caller supplies the trailing semicolon.
+
+The same packing also versions ABIX itself (`SKL_ABIX_PROJECT_VERSION`) and the `.abix` container (`SKL_ABIX_FORMAT_VERSION`); see [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h).
 
 Identity rules:
 
