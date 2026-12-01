@@ -22,6 +22,7 @@
 #include <thread>
 
 #include "SKL/ABIX/Interface/Module.h"
+#include "SKL/ABIX/Runtime/RuntimeABI.h"
 
 namespace skl::abix::poly {
 
@@ -78,10 +79,11 @@ struct ModuleControl {
     std::atomic<uint32_t> leases{0};
 };
 
-// A fresh instance id for every load. Monotonic; never reused.
+// A fresh instance id for every load. Monotonic; never reused. The counter is
+// process-wide in libabix-runtime, not a header-local static: two hidden DSOs
+// must not both hand out id 1 (RT-01).
 inline ModuleInstanceId next_module_instance_id() noexcept {
-    static std::atomic<uint64_t> counter{0};
-    return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+    return ::abix_runtime_next_module_id(::abix_runtime_process());
 }
 
 inline ModuleState module_state(const ModuleControl &control) noexcept {

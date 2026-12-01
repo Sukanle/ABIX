@@ -4,7 +4,7 @@ set(TEST_INC_DIR ${SKL_ABIX_INC_DIR} ${TEST_PROJ_DIR})
 function(abi_add_test name)
     add_executable(${name} ${TEST_PROJ_DIR}/${name}.cpp)
     target_include_directories(${name} PRIVATE ${TEST_INC_DIR})
-    target_link_libraries(${name} PRIVATE Catch2::Catch2WithMain MICS::MICS)
+    target_link_libraries(${name} PRIVATE Catch2::Catch2WithMain MICS::MICS libabix-runtime)
     set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     if(NOT (ARGC GREATER 1 AND ARGV1 STREQUAL "NO_RUNTIME_FLAGS"))
         abix_apply_runtime_contract(${name})
@@ -68,6 +68,11 @@ if(ABIX_ENABLE_QUILL_TEST)
 endif()
 
 abi_add_test(rcu_reclaim_test)
+# RT-02: the test-only enter hook forces a writer advance into the exact window
+# between the epoch read and the thread-slot publish.
+abi_add_test(rcu_enter_race_test)
+target_compile_definitions(rcu_enter_race_test PRIVATE SKL_ABIX_RCU_TEST_HOOKS=1)
+abi_add_test(rcu_dso_state_test)
 # Advancement diagnostics are compiled out of the default build, so their wiring
 # needs a translation unit that forces them on. This is the only target that does.
 abi_add_test(rcu_stats_test)
@@ -92,7 +97,7 @@ abi_add_test(pool_test)
 # --- Unity build: all tests in a single executable ---
 add_executable(test_all ${TEST_PROJ_DIR}/test_all.cpp)
 target_include_directories(test_all PRIVATE ${TEST_INC_DIR})
-target_link_libraries(test_all PRIVATE Catch2::Catch2WithMain MICS::MICS)
+target_link_libraries(test_all PRIVATE Catch2::Catch2WithMain MICS::MICS libabix-runtime)
 set_target_properties(test_all PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 abix_apply_runtime_contract(test_all)
 foreach(
@@ -110,7 +115,9 @@ foreach(
     closed_dll
     closed_dll_v2
     interface_dll
-    owner_dll)
+    owner_dll
+    runtime_dso_a
+    runtime_dso_b)
     add_custom_command(
         TARGET test_all
         POST_BUILD

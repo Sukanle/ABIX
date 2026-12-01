@@ -20,7 +20,9 @@
 #include <stdlib.h>
 
 #include "SKL/ABIX/RCU/Deadline.h"
+#include "SKL/ABIX/Runtime/RuntimeABI.h"
 #include "SKL/ABIX/Util/Atomic.h"
+#include "SKL/ABIX/Util/Tsan.h"
 
 #ifndef SKL_ABIX_RCU_EPOCH_BATCH
 #  define SKL_ABIX_RCU_EPOCH_BATCH 8
@@ -69,6 +71,10 @@ enum class ReclaimClass : uint8_t {
 struct ThreadState {
     uint64_t epoch = 0;
     ThreadState *next = nullptr;
+    // Set exactly once when these process-wide TLS bytes are linked into the
+    // reader list. It is needed because the thread slot is keyed by thread, not
+    // by the DSO that first called `enter()`: several DSOs share the same slot.
+    uint32_t registered = 0;
 };
 
 struct RetiredNode {
@@ -134,18 +140,59 @@ public:
     // returns an all-zero snapshot without taking the writer lock.
     static constexpr bool stats_enabled() noexcept { return SKL_ABIX_RCU_ENABLE_STATS != 0; }
 
+    // The process-wide domain is owned by the `libabix-runtime` support library
+    // (see Runtime/RuntimeABI.h). Calling through the C ABI instead of a local
+    // `static` is what makes two `-fvisibility=hidden` DSOs share one domain.
     static Domain &instance() noexcept {
-        static Domain inst;
-        return inst;
+        return *static_cast<Domain *>(::abix_runtime_domain(::abix_runtime_process()));
     }
 
+    // Enter a read-side critical section. The registration is a two-step
+    // handshake because a writer may advance the epoch between reading it and
+    // publishing it to the thread slot:
+    //
+    //   1. read the global epoch;
+    //   2. publish it to the thread slot;
+    //   3. re-read the global epoch and retry if it moved.
+    //
+    // If the epoch moved, the writer may already have scanned the reader list
+    // and proven a grace period for the epoch this thread was about to publish;
+    // publishing the new epoch before using any object retired at the old one
+    // keeps that object alive. All three operations are sequentially consistent
+    // so the retry and the writer's scan take part in one total order.
+    //
+    // The caller must not load the protected object before this returns. Use
+    // `LockGuard::load()` (or load the pointer after constructing the guard),
+    // never "load the pointer, then enter".
     void enter() noexcept {
         auto *t = get_thread();
-        const uint64_t epoch = util::load_acquire(&_epoch.global);
-        util::store_release(&t->epoch, epoch);
+        for (;;) {
+            const uint64_t epoch = util::load_seq_cst(&_epoch.global);
+#ifdef SKL_ABIX_RCU_TEST_HOOKS
+            if (_enter_hook.fn != nullptr) _enter_hook.fn(epoch, _enter_hook.ctx);
+#endif
+            util::store_seq_cst(&t->epoch, epoch);
+            if (util::load_seq_cst(&_epoch.global) == epoch) return;
+        }
     }
 
-    void exit() noexcept { util::store_release(&get_thread()->epoch, 0ULL); }
+    void exit() noexcept { util::store_seq_cst(&get_thread()->epoch, 0ULL); }
+
+    // The epoch this thread has published while inside a read-side section, or 0
+    // outside one. Exposed for diagnostics and the registration regression test.
+    uint64_t thread_epoch() noexcept { return util::load_seq_cst(&get_thread()->epoch); }
+
+#ifdef SKL_ABIX_RCU_TEST_HOOKS
+    // Test-only seam: runs after the first global-epoch read and before the
+    // thread slot is published, so a test can force a writer advance into that
+    // exact window. Compiled into a test TU with SKL_ABIX_RCU_TEST_HOOKS; the
+    // field stays in the domain layout unconditionally so the shared Domain
+    // remains layout-compatible with DSOs built without the hook.
+    void set_enter_hook_for_test(void (*fn)(uint64_t, void *), void *ctx) noexcept {
+        _enter_hook.fn = fn;
+        _enter_hook.ctx = ctx;
+    }
+#endif
 
     void retire(void *object, ReclaimFn reclaim) noexcept { retire_impl(object, reclaim, ReclaimClass::batched); }
 
@@ -292,20 +339,22 @@ private:
     }
 
     ThreadState *get_thread() noexcept {
-        struct wrapper {
+        // Only the pointer is kept per DSO: the ThreadState itself (and its TLS
+        // destructor that clears `epoch`) lives in libabix-runtime. That keeps a
+        // plugin unload from leaving a TLS destructor behind in code that is
+        // about to be unmapped, and shares one registration between DSOs.
+        struct cache {
             ThreadState *t = nullptr;
-            ~wrapper() {
-                if (t) util::store_release(&t->epoch, 0ULL);
-            }
         };
-
-        thread_local wrapper w;
+        thread_local cache w;
         if (w.t) return w.t;
 
-        w.t = new (std::nothrow) ThreadState{};
+        w.t = reinterpret_cast<ThreadState *>(::abix_runtime_rcu_thread(::abix_runtime_process()));
         if (!w.t) abort();
 
-        register_thread(w.t);
+        // The slot is per thread, not per DSO. Register it only once even when
+        // two DSOs both enter from this thread.
+        if (util::exchange_acq_rel(&w.t->registered, 1U) == 0U) register_thread(w.t);
         return w.t;
     }
 
@@ -352,7 +401,11 @@ private:
     // before the advancement) block it.
     bool readers_passed(uint64_t target) noexcept {
         for (auto *t = load_threads(); t; t = t->next) {
-            const uint64_t epoch = util::load_acquire(&t->epoch);
+            // seq_cst pairs with Domain::enter's publish-and-recheck handshake:
+            // if this load observes the newly published epoch, the reader is
+            // inside; if it observes 0 or an older epoch, the reader either has
+            // not started or will see the advance in its own recheck.
+            const uint64_t epoch = util::load_seq_cst(&t->epoch);
             if (epoch != 0 && epoch <= target) return false;
         }
         return true;
@@ -364,11 +417,19 @@ private:
     void lock_writer() noexcept {
         while (util::exchange_acq_rel(&_writer.lock, 1U) != 0U)
             while (util::load_relaxed(&_writer.lock) != 0U) {}
+        SKL_ABIX_TSAN_ACQUIRE(this);
     }
 
-    void unlock_writer() noexcept { util::store_release(&_writer.lock, 0U); }
+    void unlock_writer() noexcept {
+        SKL_ABIX_TSAN_RELEASE(this);
+        util::store_release(&_writer.lock, 0U);
+    }
 
-    bool try_lock_writer() noexcept { return util::exchange_acq_rel(&_writer.lock, 1U) == 0U; }
+    bool try_lock_writer() noexcept {
+        if (util::exchange_acq_rel(&_writer.lock, 1U) != 0U) return false;
+        SKL_ABIX_TSAN_ACQUIRE(this);
+        return true;
+    }
 
     // Shared body of the two synchronize entry points; `eager` selects which class
     // is collected (and skips the batch counter).
@@ -395,8 +456,8 @@ private:
             unlock_writer();
             return false;
         }
-        old_epoch = util::load_relaxed(&_epoch.global);
-        util::inc_acq_rel(&_epoch.global);
+        old_epoch = util::load_seq_cst(&_epoch.global);
+        util::inc_seq_cst(&_epoch.global);
         util::store_release(&_epoch.sync, old_epoch + 1);
         unlock_writer();
         return true;
@@ -424,8 +485,11 @@ private:
     // would never be looked at again.
     void collect(uint64_t safe_epoch, ReclaimClass cls) noexcept {
         uint64_t &completed = (cls == ReclaimClass::eager) ? _epoch.completed_eager : _epoch.completed;
-        if (safe_epoch <= completed) return;
-        completed = safe_epoch;
+        // The watermark is read lock-free by `reclaimed_through`, so every access
+        // goes through the atomic helpers; a plain store here would be a mixed
+        // atomic/non-atomic access (and TSAN correctly flags it).
+        if (safe_epoch <= util::load_acquire(&completed)) return;
+        util::store_release(&completed, safe_epoch);
 
         RetiredNode **prev = &_reader.retired;
         RetiredNode *curr = _reader.retired;
@@ -451,6 +515,13 @@ private:
 
     struct writer {
         uint64_t lock = 0;
+    };
+
+    // Declared unconditionally so enabling SKL_ABIX_RCU_TEST_HOOKS in one TU
+    // does not change the shared Domain's layout.
+    struct EnterHook {
+        void (*fn)(uint64_t, void *) = nullptr;
+        void *ctx = nullptr;
     };
 
     // Declared unconditionally, and on its own cache line, so enabling the
@@ -479,8 +550,17 @@ private:
     writer _writer;
     uint32_t _sync_count = 0;
     Counters _counters;
+    EnterHook _enter_hook;
 };
 
+// RAII read-side section. The intended shape is
+//
+//     LockGuard guard(domain);
+//     Image *image = guard.load(control.image);
+//
+// `load()` is deliberately the sanctioned way to take the protected pointer: the
+// guard has already entered the section, so the caller cannot accidentally
+// publish an object pointer before `enter()` (the ordering that RT-02 fixes).
 class LockGuard {
 public:
     explicit LockGuard(Domain &d) noexcept
@@ -490,6 +570,17 @@ public:
     ~LockGuard() noexcept { _Domain.exit(); }
     LockGuard(const LockGuard &) noexcept = delete;
     LockGuard &operator=(const LockGuard &) noexcept = delete;
+
+    // Load a published pointer inside the section. The returned pointer is
+    // protected for as long as this guard is alive.
+    template<typename T>
+    T *load(T *&slot) const noexcept {
+        return util::load_acquire(&slot);
+    }
+    template<typename T>
+    const T *load(const T *&slot) const noexcept {
+        return util::load_acquire(&slot);
+    }
 
 private:
     Domain &_Domain;
@@ -526,8 +617,8 @@ inline void Domain::synchronize_impl(bool eager) noexcept {
         util::inc_relaxed(&_counters.advance_attempts);
     }
 
-    uint64_t old_epoch = util::load_relaxed(&_epoch.global);
-    util::inc_acq_rel(&_epoch.global);
+    uint64_t old_epoch = util::load_seq_cst(&_epoch.global);
+    util::inc_seq_cst(&_epoch.global);
     util::store_release(&_epoch.sync, old_epoch + 1);
     unlock_writer();
 

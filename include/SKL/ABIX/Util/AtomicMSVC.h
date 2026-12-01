@@ -109,6 +109,13 @@ inline T load_relaxed(const T *p) noexcept {
     return load_acquire(p);
 }
 
+// The `_Interlocked*` operations are already full barriers, so the acquire form
+// satisfies seq_cst as well.
+template<typename T>
+inline T load_seq_cst(const T *p) noexcept {
+    return load_acquire(p);
+}
+
 template<typename T, typename V>
 inline void store_release(T *p, V v) noexcept {
     (void)detail::exchange_value(p, static_cast<T>(v));
@@ -116,6 +123,11 @@ inline void store_release(T *p, V v) noexcept {
 
 template<typename T, typename V>
 inline void store_relaxed(T *p, V v) noexcept {
+    store_release(p, v);
+}
+
+template<typename T, typename V>
+inline void store_seq_cst(T *p, V v) noexcept {
     store_release(p, v);
 }
 
@@ -131,6 +143,11 @@ inline T dec_relaxed(T *p) noexcept {
 
 template<typename T>
 inline T inc_acq_rel(T *p) noexcept {
+    return detail::add_fetch(p, T{1});
+}
+
+template<typename T>
+inline T inc_seq_cst(T *p) noexcept {
     return detail::add_fetch(p, T{1});
 }
 

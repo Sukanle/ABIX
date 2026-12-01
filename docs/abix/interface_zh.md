@@ -469,12 +469,14 @@ Interface ABI 说明「怎么调用对象」，Owner ABI 说明「谁拥有、�
 skl::abix::owner::handle h = make_owned(new Renderer, &destroy_renderer, control.id);
 
 // 消费端 adopt，并在对象存活期间持有模块租约。
-skl::abix::owner::ref object = skl::abix::owner::ref::adopt(h, &control);
+skl::abix::owner::ref object = skl::abix::owner::ref::adopt(h, control);
 // ... 通过 Interface binding 使用 object.object() ...
 // 释放时恰好调用一次 destroy_renderer，然后归还租约。
 ```
 
 Owner handle 会在释放前保持其创建模块处于加载状态，因此长期存活的对象不会比负责销毁它的模块更长寿。移动 handle 即转移所有权；重复释放为无操作。
+
+`owner::ref::adopt(handle, control)` 是唯一的 owning 构造入口，且 `ModuleControl` 必须以引用传入。模块已进入 draining（无法取得 lease）时返回无效 ref，且绝不会调用 destroy；API 刻意不提供“没有 lease 也能 adopt owned/copied handle”的重载。非 owning 场景使用 `adopt_borrowed()`/`borrow()`。生成的 `OwnerOf*` 包装必须遵守同一规则：没有 lease 就 drop 裸 handle 不是受支持的形态。
 
 ## 示例
 
@@ -810,7 +812,7 @@ if (!skl::abix::owner::valid(raw)) return 1;
 
 {
     // 收养 + 租约：对象存活期间，负责销毁它的模块无法卸载。
-    const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, &control);
+    const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, control);
     if (registry.unregister_module(control.id) == ModuleStatus::busy) { /* 符合预期 */ }
 
     auto bound = bind_interface(*binding, object.object());

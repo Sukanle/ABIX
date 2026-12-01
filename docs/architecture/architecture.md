@@ -64,11 +64,11 @@ This diagram only shows "who talks to whom"; implementation details live in the 
 
 > The runtime may use a **projection** of the ABI model, but must not independently redefine ABI semantics.
 
-The same model drives every consumer. ABIX owns the header-only runtime; the AMC repository owns the artifact libraries and shares exactly one parser across its tools:
+The same model drives every consumer. ABIX owns the runtime headers plus the small `libabix-runtime` support library that holds process-wide state; the AMC repository owns the artifact libraries and shares exactly one parser across its tools:
 
 | Library            | Owner | Responsibility                                              |
 | ------------------ | ----- | ----------------------------------------------------------- |
-| `libabix-runtime`  | ABIX  | header-only registry / binding layer                        |
+| `libabix-runtime`  | ABIX  | runtime headers + process-wide state support library        |
 | `libabix-format`   | AMC   | `.abix` v4 read/write, hashing, canonical form, ELF reader  |
 | `libabix-abi`      | AMC   | `TypeID`/`LayoutHash` comparison, compatibility diff        |
 | `libabix-metadata` | AMC   | Metadata Region serialize/parse/materialize, context, query |
@@ -117,7 +117,7 @@ graph LR
 
 ```text
 ABIX
-├── SKL/ABIX/      ABI model + runtime (header-only registry)
+├── SKL/ABIX/      ABI model + runtime headers (process state in libabix-runtime)
 ├── test/       runtime + unit tests (Catch2)
 ├── bench/      benchmarks
 ├── tools/      helper scripts (MCP demo, token cost, LLDB command)

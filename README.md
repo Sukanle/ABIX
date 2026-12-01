@@ -320,7 +320,7 @@ The core architectural rule:
 
 > **There should be one source of ABI truth.** The runtime may use a projection of the ABI model, but must not independently redefine ABI semantics.
 
-The ABIX runtime is header-only (`libabix-runtime`). The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
+The ABIX runtime is `libabix-runtime`: the algorithms and types are header-based, and a small support library owns the state that must be process-wide (the RCU domain, the hash-index buffer pool and the module-instance counter). Keeping that state in the library instead of an inline header static is what makes two `-fvisibility=hidden` DSOs share one domain. The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
 
 ---
 
@@ -379,7 +379,7 @@ For details see [docs/ecosystem/ecosystem.md](docs/ecosystem/ecosystem.md). For 
 
 ```text
 ABIX
-├── include/SKL/ABIX/      header-only ABI model and runtime
+├── include/SKL/ABIX/      ABI model and runtime headers
 │   ├── Model/             Model.h ABI.h Bootstrap.h Map.h Compat.h
 │   ├── Metadata/          Metadata.h Registry.h Descriptor.h
 │   ├── Runtime/           Runtime.h Registry.h Type.h TypeSig.h Search.h Function.h
@@ -437,7 +437,7 @@ ABIX runtime is built as an **explicit-control-flow layer**:
 - ABIX headers do not use `throw` / `catch`, `dynamic_cast` or `typeid`. Failures are returned through `CallError` / status values, and logging is an optional diagnostic sink.
 - ABIX runtime targets therefore carry no C++ exception landing pads or RTTI metadata: control flow is explicit, with no exception/RTTI machinery on the runtime path. Test executables still link Catch2, which may carry its own RTTI/exception metadata; that is test-framework overhead, not ABIX runtime code.
 - **AMC is different.** AMC is the LLVM/Clang/fmt/toml++ toolchain and keeps C++ exceptions and RTTI enabled by default; its `try/catch` error handling and LLVM integration are not part of the no-exception runtime contract.
-- `ABIX::runtime` is header-only and does not force compile flags on consumers. The no-exception/no-RTTI contract is enforced for ABIX's own build targets; a host application may choose its own policy.
+- `ABIX::runtime` is a small support library plus headers and does not force compile flags on consumers. The no-exception/no-RTTI contract is enforced for ABIX's own build targets; a host application may choose its own policy.
 
 This is ABIX's **no-extra-overhead / explicit-control-flow contract**: runtime failures are ordinary return values, not hidden unwinding paths.
 

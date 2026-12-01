@@ -93,9 +93,14 @@ inline handle make_copied(
 // Runtime owner handle: the creator's POD handle plus a module lease that keeps
 // the destroying module loaded for as long as the object lives.
 //
-// A creation that fails returns an invalid handle (object == nullptr) rather
-// than a partial one. `destroy` returns void: a release cannot fail, so any
-// failure must be reported at creation time.
+// API-07: an owned/copied handle can only be adopted with the creating module's
+// lifecycle control, and the adoption fails (returns an invalid ref) when a
+// lease cannot be acquired. The invariant is therefore "owns() implies
+// leased()", which is what makes release safe: if the module is already
+// draining, `release()` never calls a destroy entry that may live in a module
+// the host is about to unmap. A creation that fails returns an invalid handle
+// (object == nullptr) rather than a partial one. `destroy` returns void: a
+// release cannot fail, so any failure must be reported at creation time.
 class ref {
 public:
     ref() noexcept = default;
@@ -117,18 +122,41 @@ public:
     }
     ~ref() { release(); }
 
-    // Adopt a creator-returned handle. For an owned/copied handle `control` is
-    // the creating module's lifecycle control; the lease keeps it loaded until
-    // the object is released. A borrowed handle may omit the lease.
-    static ref adopt(const handle &value, ModuleControl *control = nullptr) noexcept {
+    // Adopt a creator-returned handle together with the creating module's lease.
+    // This is the only way to adopt an owning handle: there is deliberately no
+    // overload that takes an owned handle without a `ModuleControl`.
+    //
+    // On failure (the module is not active, so no lease can be acquired) the
+    // returned ref is invalid and the caller still owns the raw handle; destroy
+    // was not called and no lease was taken.
+    static ref adopt(const handle &value, ModuleControl &control) noexcept {
         ref result;
+        if (value.object == nullptr) return result;
+        const mode kind = static_cast<mode>(value.mode);
+        if (kind == mode::borrowed) {
+            result._handle = value;
+            result._lease = acquire_lease(control);
+            return result;
+        }
+        ModuleLease lease = acquire_lease(control);
+        if (!lease.valid()) return result;   // never own without a live lease
+        result._handle = value;
+        result._lease = static_cast<ModuleLease &&>(lease);
+        return result;
+    }
+
+    // Borrow without taking ownership. A lease is optional: a borrowed handle is
+    // only valid while the caller can prove the module is alive by other means.
+    static ref adopt_borrowed(const handle &value, ModuleControl *control = nullptr) noexcept {
+        ref result;
+        if (value.object == nullptr) return result;
         result._handle = value;
         if (control != nullptr) result._lease = acquire_lease(*control);
         return result;
     }
 
     static ref borrow(void *object, ModuleControl *control = nullptr) noexcept {
-        return adopt(make_borrowed(object), control);
+        return adopt_borrowed(make_borrowed(object), control);
     }
 
     bool valid() const noexcept { return _handle.object != nullptr; }
@@ -136,14 +164,22 @@ public:
     mode ownership() const noexcept { return static_cast<mode>(_handle.mode); }
     bool owns() const noexcept { return ownership() == mode::owned || ownership() == mode::copied; }
     bool leased() const noexcept { return _lease.valid(); }
+    // The invariant this type maintains: an owning ref always has a live lease.
+    bool safe_to_destroy() const noexcept { return !owns() || _lease.valid(); }
     const handle &raw() const noexcept { return _handle; }
 
     // Release exactly once: for an owned/copied handle call the creator's
     // destroy entry, then drop the module lease. A borrowed handle is not
     // destroyed (the borrower never owned it). Releasing twice is a no-op
     // because the handle is cleared.
+    //
+    // If the invariant were ever broken (no lease), the destroy entry is not
+    // called: leaking is the only safe outcome when the creating module may
+    // already be unmapped. `adopt()` makes that state unreachable through the
+    // public constructors.
     void release() noexcept {
-        if (_handle.object != nullptr && owns() && _handle.destroy != nullptr) _handle.destroy(_handle.object);
+        if (_handle.object != nullptr && owns() && _lease.valid() && _handle.destroy != nullptr)
+            _handle.destroy(_handle.object);
         _lease.release();
         _handle = {};
     }

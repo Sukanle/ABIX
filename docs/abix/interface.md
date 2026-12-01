@@ -471,12 +471,14 @@ Interface ABI says how to call an object; the owner ABI says who owns it and who
 ABIX_OWNER handle = make_owned(new Renderer, &destroy_renderer, control.id);
 
 // The consumer adopts it, holding a module lease for the object's lifetime.
-skl::abix::owner::ref object = skl::abix::owner::ref::adopt(handle, &control);
+skl::abix::owner::ref object = skl::abix::owner::ref::adopt(handle, control);
 // ... use object.object() through an interface binding ...
 // release calls destroy_renderer exactly once, then drops the lease.
 ```
 
 An owner handle keeps its creating module loaded until released, so a long-lived object can never outlive the module that must destroy it. Moving the handle transfers ownership; releasing twice is a no-op.
+
+`owner::ref::adopt(handle, control)` is the only owning constructor and it requires a `ModuleControl` by reference. If the module is already draining (no lease can be acquired) the result is invalid and the destroy entry is never called; there is deliberately no overload that adopts an owned/copied handle without a lease. `adopt_borrowed()`/`borrow()` cover the non-owning case. Generated `OwnerOf*` wrappers must use the same rule: a raw handle that is dropped without a lease is not a supported shape.
 
 ## Examples
 
@@ -818,7 +820,7 @@ if (!skl::abix::owner::valid(raw)) return 1;
 {
     // Adopt + lease: while the object lives, the module that must destroy it
     // cannot unload.
-    const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, &control);
+    const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, control);
     if (registry.unregister_module(control.id) == ModuleStatus::busy) { /* expected */ }
 
     auto bound = bind_interface(*binding, object.object());

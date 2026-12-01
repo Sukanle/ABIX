@@ -235,14 +235,30 @@ else()
     message(STATUS "Tests disabled or Catch2 not found — skipping test runners")
 endif()
 
-# Header-only runtime target. ABIX runtime consumers only need the headers and
-# MICS; AMC and its LLVM toolchain are a separate project/package.
-add_library(libabix-runtime INTERFACE)
-target_compile_features(libabix-runtime INTERFACE cxx_std_17)
+# Runtime support library. RCU, the hash-index pool and the module-instance
+# counter are process state: keeping them in header-local statics gives every
+# `-fvisibility=hidden` DSO its own copy (RT-01). `src/runtime.cpp` owns them and
+# exports the small C ABI in Runtime/RuntimeABI.h; the inline C++ accessors call
+# through it. Consumers still only need the headers for types and algorithms, but
+# they must link this target.
+add_library(libabix-runtime SHARED ${SKL_ABIX_PROJ_DIR}/src/runtime.cpp)
+target_compile_features(libabix-runtime PUBLIC cxx_std_17)
 target_include_directories(
-    libabix-runtime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(libabix-runtime INTERFACE MICS::MICS)
-set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
+    libabix-runtime PUBLIC $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(libabix-runtime PUBLIC MICS::MICS)
+target_compile_definitions(libabix-runtime PRIVATE ABIX_RUNTIME_BUILDING=1)
+set_target_properties(
+    libabix-runtime
+    PROPERTIES
+        EXPORT_NAME
+        runtime
+        OUTPUT_NAME
+        abix-runtime
+        CXX_VISIBILITY_PRESET
+        hidden
+        VISIBILITY_INLINES_HIDDEN
+        ON)
+abix_apply_runtime_contract(libabix-runtime)
 add_library(ABIX::runtime ALIAS libabix-runtime)
 
 # Aggregate target. It starts as runtime-only and receives the format/ABI/
@@ -255,7 +271,7 @@ add_library(ABIX::ABIX ALIAS abix)
 function(abi_add_dll name)
     add_library(${name} SHARED ${SKL_ABIX_PROJ_DIR}/dlls/${name}.cpp)
     target_include_directories(${name} PRIVATE ${SKL_ABIX_INC_DIR})
-    target_link_libraries(${name} PRIVATE MICS::MICS)
+    target_link_libraries(${name} PRIVATE MICS::MICS libabix-runtime)
     set_target_properties(
         ${name}
         PROPERTIES
@@ -332,6 +348,10 @@ if(BUILD_TESTING)
     abi_add_dll(closed_dll_v2)
     abi_add_dll(interface_dll)
     abi_add_dll(owner_dll)
+    # Two independently loaded, hidden-visibility DSOs used by
+    # rcu_dso_state_test to prove the process-wide runtime state is shared.
+    abi_add_dll(runtime_dso_a)
+    abi_add_dll(runtime_dso_b)
 endif()
 
 include_directories(${SKL_ABIX_PROJ_DIR})

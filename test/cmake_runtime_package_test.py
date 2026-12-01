@@ -95,6 +95,10 @@ def main() -> int:
         if args.cxx:
             configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
         run(configure)
+        # The runtime is no longer header-only: libabix-runtime is a small shared
+        # support library that owns the process-wide RCU/domain state, so it must
+        # be built before the install step can copy it.
+        run([cmake, "--build", build, "--config", "Release"])
         run([cmake, "--install", build, "--prefix", prefix])
 
         with open(os.path.join(consumer, "CMakeLists.txt"), "w", encoding="utf-8") as handle:

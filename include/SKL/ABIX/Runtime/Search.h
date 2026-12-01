@@ -20,7 +20,9 @@
 
 #include <new>
 
+#include "SKL/ABIX/Runtime/RuntimeABI.h"
 #include "SKL/ABIX/Util/Atomic.h"
+#include "SKL/ABIX/Util/Tsan.h"
 
 #include "SKL/MICS/Util/Hash.h"
 
@@ -106,14 +108,19 @@ inline constexpr bool in_slot_pool_window(uint32_t capacity) noexcept {
 // requires the caller to have excluded readers. The pool is deliberately *not*
 // behind the per-Object writer lock: `destroy` also runs from RCU reclaim on the
 // reclaiming thread and outside that lock, so the pool carries its own.
+// Runtime-support accessor implemented in src/runtime.cpp. It is the only place
+// that owns the process-wide SlotPool; keeping the storage out of this header is
+// what prevents a hidden DSO from instantiating its own recycle bin (RT-01).
+struct RuntimeAccess;
+
 struct SlotPool {
     HashSlot *slots = nullptr;
     uint32_t capacity = 0;
     uint32_t lock = 0;
 
+    // The process-wide pool is owned by libabix-runtime.
     static SlotPool &instance() noexcept {
-        static SlotPool pool;
-        return pool;
+        return *static_cast<SlotPool *>(::abix_runtime_slot_pool(::abix_runtime_process()));
     }
 
     // Returns the parked buffer when it is an exact capacity match, otherwise
@@ -154,6 +161,8 @@ struct SlotPool {
     }
 
 private:
+    friend struct RuntimeAccess;
+
     SlotPool() noexcept = default;
     ~SlotPool() { delete[] slots; }
     SlotPool(const SlotPool &) = delete;
@@ -161,8 +170,12 @@ private:
 
     void lock_acquire() noexcept {
         while (!util::cas_relaxed(&lock, 0U, 1U)) {}
+        SKL_ABIX_TSAN_ACQUIRE(this);
     }
-    void unlock() noexcept { util::store_release(&lock, 0U); }
+    void unlock() noexcept {
+        SKL_ABIX_TSAN_RELEASE(this);
+        util::store_release(&lock, 0U);
+    }
 };
 
 struct HashIndex {

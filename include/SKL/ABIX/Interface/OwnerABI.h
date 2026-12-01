@@ -26,6 +26,16 @@
 // Modes: borrowed = 0 (the borrower must not release), owned = 1 (exclusive
 // ownership, released through `destroy`), copied = 2 (independent copy, released
 // through its own `destroy`). A shared/weak owner is out of scope.
+//
+// Release rule (API-07): a handle is a transfer record, not a self-contained
+// lifetime. An owned/copied handle may only be released while the consumer holds
+// a live `abix_lease` for `module_instance`; the lease is what keeps the module
+// that owns `destroy` mapped. A generated `OwnerOf*` must therefore acquire the
+// lease when it adopts the handle and release the object before dropping the
+// lease. If the lease cannot be acquired, the handle must not be adopted and
+// `destroy` must not be called. Dropping a bare owned handle without the lease
+// is not a supported ABIX shape (the C++ facade makes it unrepresentable via
+// `owner::ref::adopt(handle, ModuleControl&)`).
 
 #include <stddef.h>
 #include <stdint.h>

@@ -99,6 +99,22 @@ inline T load_relaxed(const T *p) noexcept {
     return atomic_detail::load_relaxed(p);
 }
 
+// Sequentially consistent load/store. The RCU read-entry handshake
+// (Domain::enter) needs them: the reader publishes its epoch and then re-reads
+// the global epoch, and the writer's advance plus reader-list scan must be
+// ordered against both operations. Acquire/release alone leaves that argument
+// dependent on a real-time ordering; seq_cst makes it a single total order.
+template<typename T, std::enable_if_t<is_atomic_scalar_v<T>, int> = 0>
+inline T load_seq_cst(const T *p) noexcept {
+    return atomic_detail::load_seq_cst(p);
+}
+
+template<typename T, typename V, std::enable_if_t<is_atomic_scalar_v<T>, int> = 0,
+    std::enable_if_t<std::is_convertible<V, T>::value, int> = 0>
+inline void store_seq_cst(T *p, V v) noexcept {
+    atomic_detail::store_seq_cst(p, v);
+}
+
 template<typename T, typename V, std::enable_if_t<is_atomic_scalar_v<T>, int> = 0,
     std::enable_if_t<std::is_convertible<V, T>::value, int> = 0>
 inline void store_release(T *p, V v) noexcept {
@@ -131,6 +147,11 @@ inline T dec_relaxed(T *p) noexcept {
 template<typename T, std::enable_if_t<is_atomic_integer_v<T>, int> = 0>
 inline T inc_acq_rel(T *p) noexcept {
     return atomic_detail::inc_acq_rel(p);
+}
+
+template<typename T, std::enable_if_t<is_atomic_integer_v<T>, int> = 0>
+inline T inc_seq_cst(T *p) noexcept {
+    return atomic_detail::inc_seq_cst(p);
 }
 
 template<typename T, typename V, std::enable_if_t<is_atomic_scalar_v<T>, int> = 0,

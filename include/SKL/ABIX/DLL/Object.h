@@ -23,6 +23,7 @@
 #include "SKL/ABIX/RCU/Domain.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Log.h"
+#include "SKL/ABIX/Util/Tsan.h"
 #include <new>
 #include <string>
 #ifdef SKL_ABIX_WINDOWS
@@ -267,12 +268,11 @@ public:
         // Read the entry count before publishing: once published, another operation
         // may retire the image and free it.
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
-        if (!publish_image(new_img, rcu::State::active)) {
+        if (!publish_image(new_img, rcu::State::active, path)) {
             discard_image(new_img);
             error = CallError::lock_timeout;
             return false;
         }
-        _path = path;
         ABIX_LOG_INFO("Object::load: loaded '%s' (%u entries)", path, entries);
         return true;
     }
@@ -329,12 +329,11 @@ public:
         // Read the entry count before publishing: once published, another operation
         // may retire the image and free it.
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
-        if (!publish_image(new_img, rcu::State::active)) {
+        if (!publish_image(new_img, rcu::State::active, path)) {
             discard_image(new_img);
             error = CallError::lock_timeout;
             return false;
         }
-        _path = path;
         ABIX_LOG_INFO("Object::reload: reloaded '%s' (%u entries)", path, entries);
         return true;
     }
@@ -355,9 +354,11 @@ public:
         return img ? img->module : nullptr;
     }
 
-    // The load path (owned by the Object; stable while it is alive). Used to
-    // take a second OS-level reference on POSIX, where a dlopen handle alone
-    // cannot re-open the object.
+    // The load path (owned by the Object; stable until the next load/reload).
+    // Used to take a second OS-level reference on POSIX, where a dlopen handle
+    // alone cannot re-open the object. Call it from the discovery/bind path, not
+    // concurrently with another thread's load/reload; the returned pointer is
+    // backed by the Object's string.
     const char *module_path() const noexcept { return _path.empty() ? nullptr : _path.c_str(); }
 
     // Resolve a raw exported symbol from the loaded module. This is the fixed
@@ -419,6 +420,7 @@ private:
         if (!_c) return false;
         if (!bounded || _c->reclaim_timeout_ms == 0) {
             while (!util::cas_relaxed(&_c->writer_lock, 0U, 1U)) {}
+            SKL_ABIX_TSAN_ACQUIRE(&_c->writer_lock);
             return true;
         }
         const rcu::Deadline deadline = rcu::Deadline::after_ms(_c->reclaim_timeout_ms);
@@ -427,10 +429,14 @@ private:
             // Poll the clock rarely: a spin is cheap, an expired() read is not.
             if ((++polls & 0xFFu) == 0 && deadline.expired()) return false;
         }
+        SKL_ABIX_TSAN_ACQUIRE(&_c->writer_lock);
         return true;
     }
     void unlock_writer() noexcept {
-        if (_c) util::store_relaxed(&_c->writer_lock, 0U);
+        if (_c) {
+            SKL_ABIX_TSAN_RELEASE(&_c->writer_lock);
+            util::store_relaxed(&_c->writer_lock, 0U);
+        }
     }
 
     // Swaps `new_img` (nullptr for unload) into the object under the writer lock,
@@ -438,11 +444,14 @@ private:
     // for the swap is what keeps another operation's lock acquisition bounded:
     // LoadLibrary, the index build and the grace-period wait all happen elsewhere.
     // On a lock timeout nothing changes; `retired_out` (when given) receives the
-    // previous image so the caller can tell whether anything was retired.
-    bool publish_image(Image *new_img, rcu::State state, Image **retired_out = nullptr) noexcept {
+    // previous image so the caller can tell whether anything was retired. The
+    // load path is also stored under the same lock: concurrent reloads from
+    // several writer threads must not race the `std::string`.
+    bool publish_image(Image *new_img, rcu::State state, const char *path, Image **retired_out = nullptr) noexcept {
         if (!lock_writer(/*bounded=*/true)) return false;
         Image *previous = util::exchange_acq_rel(&_c->image, new_img);
         util::store_release(&_c->state, static_cast<uint32_t>(state));
+        if (path != nullptr) _path = path;
         unlock_writer();
         if (retired_out) *retired_out = previous;
         if (previous) detail::retire_image(_c.get(), previous);

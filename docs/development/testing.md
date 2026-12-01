@@ -1,6 +1,6 @@
 # Testing ABIX and AMC
 
-> **Repository split:** ABIX's root build tests the header-only runtime only. The AMC tiers below are owned and run by the standalone AMC repository (<https://github.com/Sukanle/AMC>); they are kept here as reference for the toolchain contract. AMC-relative paths below resolve inside that checkout. The monorepo-only `amc-integration-test` and `amc-cmdly-interop-test` tiers were retired; the standalone suite covers core/e2e/package/feature/provider/ interop/expose/cancellation/CMake integration.
+> **Repository split:** ABIX's root build tests the runtime (headers plus the `libabix-runtime` support library) only. The AMC tiers below are owned and run by the standalone AMC repository (<https://github.com/Sukanle/AMC>); they are kept here as reference for the toolchain contract. AMC-relative paths below resolve inside that checkout. The monorepo-only `amc-integration-test` and `amc-cmdly-interop-test` tiers were retired; the standalone suite covers core/e2e/package/feature/provider/ interop/expose/cancellation/CMake integration.
 
 <p align="center">
   <a href="testing_zh.md">中文</a> · English

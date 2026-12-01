@@ -36,7 +36,7 @@ TEST_CASE("13.owner and interface across a DLL", "[interface][owner]") {
     {
         // Adopt with the module lease: the object can only be released while the
         // module that must destroy it is still loaded.
-        const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, &control);
+        const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, control);
         REQUIRE(object.valid());
         REQUIRE(object.leased());
 
@@ -91,7 +91,7 @@ TEST_CASE("13b.owner and interface across a cross-CRT MSVC DLL", "[interface][ow
 
     {
         // Adopt with the module lease: destroy stays in the MSVC DLL's CRT.
-        const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, &control);
+        const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, control);
         REQUIRE(object.valid());
         auto bound = bind_interface(*binding, object.object());
         REQUIRE(bound.valid());

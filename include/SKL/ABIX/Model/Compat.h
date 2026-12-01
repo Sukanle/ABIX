@@ -29,9 +29,11 @@ enum class CompatResult : uint32_t {
 // `canonical_type_id` (ABI.h); these functions cover the two meanings that must
 // stay separate from it:
 //
-//   * `canonical_layout_hash` — physical layout compatibility (Canonical Layout
-//                               Encoding v1). The same TypeID can have different
-//                               layouts on different targets.
+//   * `canonical_layout_hash` — structural layout compatibility (Canonical
+//                               Layout Encoding v2). It deliberately excludes
+//                               the nominal TypeID: the same TypeID can have
+//                               different layouts on different targets, and two
+//                               differently named types can share one layout.
 //   * `abi_signature_hash`    — call ABI (return/parameter types plus calling
 //                               convention/qualifiers). This is not method
 //                               identity: `poly::method_signature` is the logical
@@ -39,10 +41,10 @@ enum class CompatResult : uint32_t {
 //                               convention.
 constexpr uint64_t abi_signature_domain = 0x4142495349475F31ULL;   // "ABISIG_1"
 
-// Canonical Layout Encoding v1 (CLE v1) — the versioned, name-independent byte
+// Canonical Layout Encoding v2 (CLE v2) — the versioned, structural byte
 // encoding shared by ABIX and AMC (ABI-SPEC §11.2). For the same target ABI and
 // layout facts, both implementations must produce the same bytes and the same
-// hash.
+// hash, even when the source types have different names or spellings.
 struct LayoutContext {
     uint32_t arch;
     uint32_t os;
@@ -50,8 +52,29 @@ struct LayoutContext {
     uint32_t compiler;
 };
 
-constexpr uint16_t canonical_layout_version = 1;
-constexpr uint64_t canonical_layout_domain = 0x4C41594F55545631ULL;   // "LAYOUTV1"
+constexpr uint16_t canonical_layout_version = 2;
+constexpr uint64_t canonical_layout_domain = 0x4C41594F55545632ULL;   // "LAYOUTV2"
+
+// Structural layout facts for CLE v2. The nominal TypeID is deliberately not
+// part of the encoding: a layout hash answers "what does this object look
+// like in memory", not "what is this type called". `kind` and
+// `primitive_abi` keep integer/float/pointer kinds distinct.
+struct StructuralLayout {
+    uint32_t kind;
+    uint32_t primitive_abi;
+    uint32_t size;
+    uint32_t align;
+    uint32_t array_count;
+    uint32_t field_count;
+};
+
+// A field contributes its own structural layout hash, not its nominal TypeID.
+// This makes nested records and cross-language pointer fields comparable.
+struct StructuralField {
+    Hash128 layout_hash;
+    uint32_t offset;
+    uint32_t flags;
+};
 
 // Only ABI-relevant field flags enter the CLE: base/bitfield markers and the
 // packed bit offset/width. Visibility and other source-level bits are excluded.
@@ -117,8 +140,8 @@ struct LayoutHashSink {
 };
 
 template<typename Sink>
-constexpr bool visit_canonical_layout(const LayoutContext &context, model::TypeId type_id,
-    const model::TypeLayout &layout, const model::Field *fields, Sink &sink) noexcept {
+constexpr bool visit_canonical_layout(const LayoutContext &context, const model::StructuralLayout &layout,
+    const model::StructuralField *fields, Sink &sink) noexcept {
     constexpr char magic[] = "ABIX-CLE";
     for (size_t i = 0; i < sizeof(magic) - 1; ++i)
         if (!sink.put(static_cast<uint8_t>(magic[i]))) return false;
@@ -127,31 +150,33 @@ constexpr bool visit_canonical_layout(const LayoutContext &context, model::TypeI
     if (!sink.put_u32(context.os)) return false;
     if (!sink.put_u32(context.abi)) return false;
     if (!sink.put_u32(context.compiler)) return false;
-    if (!sink.put_hash(type_id)) return false;
+    if (!sink.put_u32(layout.kind)) return false;
+    if (!sink.put_u32(layout.primitive_abi)) return false;
     if (!sink.put_u32(layout.size)) return false;
     if (!sink.put_u32(layout.align)) return false;
+    if (!sink.put_u32(layout.array_count)) return false;
     if (!sink.put_u32(layout.field_count)) return false;
     if (layout.field_count != 0 && fields == nullptr) return false;
     for (uint32_t i = 0; i < layout.field_count; ++i) {
-        if (!sink.put_hash(fields[i].type_id)) return false;
+        if (!sink.put_hash(fields[i].layout_hash)) return false;
         if (!sink.put_u32(fields[i].offset)) return false;
         if (!sink.put_u32(canonical_layout_flags(fields[i].flags))) return false;
     }
     return true;
 }
 
-// Encode CLE v1 into `out`. Returns the byte count, or 0 when the buffer is too
+// Encode CLE v2 into `out`. Returns the byte count, or 0 when the buffer is too
 // small. Compare these bytes (not only the hash) when cross-checking AMC.
-constexpr size_t encode_canonical_layout(const LayoutContext &context, model::TypeId type_id,
-    const model::TypeLayout &layout, const model::Field *fields, uint8_t *out, size_t capacity) noexcept {
+constexpr size_t encode_canonical_layout(const LayoutContext &context, const model::StructuralLayout &layout,
+    const model::StructuralField *fields, uint8_t *out, size_t capacity) noexcept {
     LayoutByteSink sink{out, capacity, 0};
-    return visit_canonical_layout(context, type_id, layout, fields, sink) ? sink.size : 0;
+    return visit_canonical_layout(context, layout, fields, sink) ? sink.size : 0;
 }
 
-constexpr Hash128 canonical_layout_hash(const LayoutContext &context, model::TypeId type_id,
-    const model::TypeLayout &layout, const model::Field *fields = nullptr) noexcept {
+constexpr Hash128 canonical_layout_hash(const LayoutContext &context, const model::StructuralLayout &layout,
+    const model::StructuralField *fields = nullptr) noexcept {
     LayoutHashSink sink{util::canonical_hash_begin(canonical_layout_domain)};
-    if (!visit_canonical_layout(context, type_id, layout, fields, sink)) return {};
+    if (!visit_canonical_layout(context, layout, fields, sink)) return {};
     return Hash128{sink.state.lo, sink.state.hi};
 }
 
