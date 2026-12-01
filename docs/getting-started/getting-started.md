@@ -47,7 +47,7 @@ cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
 cmake --build build/Release --parallel
 ```
 
-ABIX builds the runtime headers, the small `libabix-runtime` support library, and the tests. AMC is a separate repository; its artifacts land in the AMC build's `bin/` directory:
+ABIX builds the runtime headers, the `libabix-runtime-*` state-owner support libraries, and the tests. AMC is a separate repository; its artifacts land in the AMC build's `bin/` directory:
 
 | Tool               | Purpose                                                                                         |
 | ------------------ | ----------------------------------------------------------------------------------------------- |

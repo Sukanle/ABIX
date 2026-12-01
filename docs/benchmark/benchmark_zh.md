@@ -218,7 +218,7 @@ python tools/run_bench.py BM_EBR_SyncPhase --pin all  --repetitions 5
 | `BM_HashIndex_Build/1K`     |       945.870 |       817.695 |         1.16× |
 | `BM_HashIndex_Build/16K`    |    49,517.368 |    47,796.133 |         1.04× |
 
-`abix_lookup_cross_bench`（独立可执行文件）的 hash index 与线性扫描交叉点：
+`BM_ABIX_LookupCross`（独立可执行文件）的 hash index 与线性扫描交叉点：
 
 | 分布 / 表大小 | Windows hash | Windows linear | Linux hash | Linux linear |
 | ------------- | -----------: | -------------: | ---------: | -----------: |
@@ -230,7 +230,7 @@ python tools/run_bench.py BM_EBR_SyncPhase --pin all  --repetitions 5
 
 两个平台的比值一致（uniform 16K 约 106×/112×、zipf 16K 约 5.8×/5.5×、uniform 64 约 2.9×/2.8×），方向与量级相同：HashIndex 的优势集中在 uniform 大表，zipf 分布下因热点集中而收窄。
 
-**口径修正（重要）**：`BM_FindIndex_Only` 与 `BM_Resolve_WithEBR` 曾因每轮调用 `snprintf` 生成名字而被污染约 14 ns（两条基准测值几乎相同，约 21 ns）。改为预格式化后两条同时降到 **7.0 / 7.3 ns**（Windows）与 **4.9 / 5.9 ns**（Linux），EBR 括号的边际成本这才显现。历史数字（约 21 ns、`BM_Resolve_Linear`的约 218 ns）不应再用作查找成本的基线；同一组 16K（`BM_Resolve_Linear` ÷ `BM_FindIndex_Only`）的比值由约 10× 修正为 **29×（Windows）/ 41×（Linux）**。EBR 括号的成本以**直接测量**为准（`BM_ABIX_HandleRcuBracket` ≈ 1.6～1.7 ns 独立；`abix_resolve_bench` 的 `rcu_on − rcu_off` 边际：Windows 约 1.0 ns、Linux 约 0.6 ns），不要从 `WithEBR` 与 `FindIndex_Only` 的差里反推。
+**口径修正（重要）**：`BM_FindIndex_Only` 与 `BM_Resolve_WithEBR` 曾因每轮调用 `snprintf` 生成名字而被污染约 14 ns（两条基准测值几乎相同，约 21 ns）。改为预格式化后两条同时降到 **7.0 / 7.3 ns**（Windows）与 **4.9 / 5.9 ns**（Linux），EBR 括号的边际成本这才显现。历史数字（约 21 ns、`BM_Resolve_Linear`的约 218 ns）不应再用作查找成本的基线；同一组 16K（`BM_Resolve_Linear` ÷ `BM_FindIndex_Only`）的比值由约 10× 修正为 **29×（Windows）/ 41×（Linux）**。EBR 括号的成本以**直接测量**为准（`BM_ABIX_HandleRcuBracket` ≈ 1.6～1.7 ns 独立；`BM_ABIX_Resolve` 的 `rcu_on − rcu_off` 边际：Windows 约 1.0 ns、Linux 约 0.6 ns），不要从 `WithEBR` 与 `FindIndex_Only` 的差里反推。
 
 ### 5.4 热重载与插件加载（由 OS loader 机制主导）
 
@@ -428,17 +428,17 @@ python tools/run_bench.py BM_EBR_SyncPhase --pin auto     # 只跑指定家族�
 python tools/run_bench.py --list                          # 列出将要运行的内容
 ```
 
-需要手工运行单个二进制时（例如为了看到被 runner 捕获的诊断输出），必须从 `build/Release/bin` 启动并设置 `LD_LIBRARY_PATH=.`：
+需要手工运行单个二进制时（例如为了看到被 runner 捕获的诊断输出），从 `build/Release/bin` 启动；运行时库位于 `build/Release/lib`，构建树的 RUNPATH 已指向该目录：
 
 ```bash
-cd build/Release/bin && LD_LIBRARY_PATH=. ./bench_all \
+cd build/Release/bin && LD_LIBRARY_PATH=../lib ./bench_all \
   --benchmark_filter='BM_EBR_Workload/role_based/(read_heavy|balanced|write_heavy)/20T' \
   --benchmark_min_time=1s \
   --benchmark_repetitions=10 \
   --benchmark_report_aggregates_only=true
 ```
 
-`bench_all` 是 unity 入口（`bench/bench_all.cpp` 引入各 `*_bench.cpp`），其 `main()` 来自 `bench/ebr/profile_bench.cpp`，因此每次运行都会**先打印 CPU 拓扑、`rcu_domain` 布局与 workload 校验表**，再交给 Google Benchmark 执行；这些行是结果的一部分（第 3 节的 fixed-work 自检就在其中）。`bench/CMakeLists.txt` 另外生成 `abix_resolve_bench`、`abix_lookup_cross_bench`、`interface_dispatch_bench`、`interface_lifecycle_bench` 等独立可执行文件；四者也同时并入了 `bench_all`，家族在其中运行，独立目标仍可直接运行。`ebr_profile_bench` 复用同一套 EBR harness（`bench_all` 的 `main()` 就来自它的 `profile_bench.cpp`），不构成独立家族。
+`bench_all` 是唯一的 Google Benchmark 入口。源码按模块组织在 `bench/core`、`bench/abix` 和 `bench/ebr` 下；`bench/ebr/register.cpp` 在静态初始化阶段注册 EBR 家族，`main()` 来自 `benchmark::benchmark_main`。两个独立 chrono 探针（`bench_hashindex_build`，以及仅开发构建的 `bench_rcu_probe`）保留自己的 `main()`，不并入 `bench_all`。
 
 ### 结果文件
 

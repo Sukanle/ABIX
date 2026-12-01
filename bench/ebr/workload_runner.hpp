@@ -1,6 +1,6 @@
 #pragma once
 
-#include "topology/topology.hpp"
+#include "topology.hpp"
 
 // [Micro] Reader fast path: enter/exit, guard, protected load
 void register_ebr_fast_path(const CpuTopology &topo);

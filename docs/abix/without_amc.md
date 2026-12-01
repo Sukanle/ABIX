@@ -6,7 +6,7 @@
 
 ABIX and AMC have different jobs:
 
-- **ABIX** (`SKL/ABIX/`) is a runtime layer whose algorithms and types are header-based and which never includes `AMC/...`. Since v0.4.0 `libabix-runtime` is also a small shared support library: it owns the process-wide RCU domain, hash-index buffer pool and module-instance counter (`src/runtime.cpp`, C ABI in `Runtime/RuntimeABI.h`), because a header-local static would give every hidden DSO its own copy. Consumers link `ABIX::runtime`; the headers still provide all types and the inline fast paths.
+- **ABIX** (`SKL/ABIX/`) is a runtime layer whose algorithms and types are header-based and which never includes `AMC/...`. Since v0.4.0 `ABIX::runtime` is an umbrella over three small shared libraries, split by state ownership: `libabix-runtime-rcu` (RCU domain, reader registry, module ids), `libabix-runtime-pool` (hash-index buffer pool) and `libabix-runtime-diagnostics` (process-wide per-thread error slot). The C ABI is in `Runtime/RuntimeABI.h`, because a header-local static would give every hidden DSO its own copy. Consumers link `ABIX::runtime`; the headers still provide all types and the inline fast paths.
 - **AMC** is a build-time toolchain (Clang/LLVM + `toml++`) that extracts C++ semantics, computes canonical ABI identities, writes `.abix` artifacts and generates thunks, adapters and C++ projections.
 
 A C++-only project can therefore depend on ABIX alone. AMC is never a runtime dependency — even when it is used, the produced binaries do not link it — and a hand-written C++ contract does not need it at build time either.

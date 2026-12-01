@@ -218,7 +218,7 @@ Multi-threaded contention (16T, ns/op):
 | `BM_HashIndex_Build/1K`     |       945.870 |       817.695 |         1.16× |
 | `BM_HashIndex_Build/16K`    |    49,517.368 |    47,796.133 |         1.04× |
 
-`abix_lookup_cross_bench` (standalone executable), hash index versus linear scan:
+`BM_ABIX_LookupCross` (standalone executable), hash index versus linear scan:
 
 | Distribution / table size | Windows hash | Windows linear | Linux hash | Linux linear |
 | ------------------------- | -----------: | -------------: | ---------: | -----------: |
@@ -230,7 +230,7 @@ Multi-threaded contention (16T, ns/op):
 
 The ratios agree across platforms (uniform 16K about 106×/112×, zipf 16K about 5.8×/5.5×, uniform 64 about 2.9×/2.8×), with the same direction and order of magnitude: the HashIndex advantage concentrates in large uniform tables and narrows under a zipf distribution where the hot set is small.
 
-**A protocol correction that matters**: `BM_FindIndex_Only` and `BM_Resolve_WithEBR` used to call `snprintf` every iteration to build the name, which polluted them by about 14 ns (the two benchmarks read nearly identical, about 21 ns). After pre-formatting they dropped to **7.0 / 7.3 ns** (Windows) and **4.9 / 5.9 ns** (Linux), which is what made the EBR bracket marginal cost visible at all. Historical numbers (about 21 ns, and about 218 ns for `BM_Resolve_Linear`) must not be used as lookup-cost baselines; the same 16K ratio (`BM_Resolve_Linear` ÷ `BM_FindIndex_Only`) moved from about 10× to **29× (Windows) / 41× (Linux)**. The cost of the EBR bracket should be quoted from **direct measurement** (`BM_ABIX_HandleRcuBracket` ≈ 1.6–1.7 ns standalone; `abix_resolve_bench`'s `rcu_on − rcu_off` marginal is about 1.0 ns on Windows and about 0.6 ns on Linux), never back-derived from the `WithEBR` minus `FindIndex_Only` difference.
+**A protocol correction that matters**: `BM_FindIndex_Only` and `BM_Resolve_WithEBR` used to call `snprintf` every iteration to build the name, which polluted them by about 14 ns (the two benchmarks read nearly identical, about 21 ns). After pre-formatting they dropped to **7.0 / 7.3 ns** (Windows) and **4.9 / 5.9 ns** (Linux), which is what made the EBR bracket marginal cost visible at all. Historical numbers (about 21 ns, and about 218 ns for `BM_Resolve_Linear`) must not be used as lookup-cost baselines; the same 16K ratio (`BM_Resolve_Linear` ÷ `BM_FindIndex_Only`) moved from about 10× to **29× (Windows) / 41× (Linux)**. The cost of the EBR bracket should be quoted from **direct measurement** (`BM_ABIX_HandleRcuBracket` ≈ 1.6–1.7 ns standalone; `BM_ABIX_Resolve`'s `rcu_on − rcu_off` marginal is about 1.0 ns on Windows and about 0.6 ns on Linux), never back-derived from the `WithEBR` minus `FindIndex_Only` difference.
 
 ### 5.4 Reload and plugin loading (decided by the OS loader)
 
@@ -428,17 +428,17 @@ python tools/run_bench.py BM_EBR_SyncPhase --pin auto     # one family, pinned t
 python tools/run_bench.py --list                          # list what would run
 ```
 
-To run a single binary by hand (for example to see the diagnostics the runner captures), start it from `build/Release/bin` with `LD_LIBRARY_PATH=.`:
+To run a single binary by hand (for example to see the diagnostics the runner captures), start it from `build/Release/bin`; the runtime libraries live in `build/Release/lib`, which the build-tree RUNPATH already points at:
 
 ```bash
-cd build/Release/bin && LD_LIBRARY_PATH=. ./bench_all \
+cd build/Release/bin && LD_LIBRARY_PATH=../lib ./bench_all \
   --benchmark_filter='BM_EBR_Workload/role_based/(read_heavy|balanced|write_heavy)/20T' \
   --benchmark_min_time=1s \
   --benchmark_repetitions=10 \
   --benchmark_report_aggregates_only=true
 ```
 
-`bench_all` is the unity entry point (`bench/bench_all.cpp` pulls in the individual `*_bench.cpp` files) and its `main()` comes from `bench/ebr/profile_bench.cpp`, so every run **first prints the CPU topology, the `rcu_domain` layout, and the workload validation tables** before handing over to Google Benchmark; those lines are part of the result (the fixed-work self-check in section 3 is one of them). `bench/CMakeLists.txt` also builds `abix_resolve_bench`, `abix_lookup_cross_bench`, `interface_dispatch_bench` and `interface_lifecycle_bench` as standalone executables; all four are also linked into `bench_all`, so their families run there while the standalone targets remain available for direct runs. `ebr_profile_bench` reuses the same EBR harness (its `profile_bench.cpp` supplies `bench_all`'s `main()`), so it adds no separate families.
+`bench_all` is the single Google Benchmark entry point. Its sources are grouped by module under `bench/core`, `bench/abix` and `bench/ebr`; `bench/ebr/register.cpp` registers the EBR families at static-initialisation time and `main()` comes from `benchmark::benchmark_main`. The two standalone chrono probes (`bench_hashindex_build`, and the development-only `bench_rcu_probe`) keep their own `main()` and are not linked into `bench_all`.
 
 ### Result files
 

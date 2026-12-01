@@ -249,7 +249,7 @@ Internal allocator, declared in `SKL/ABIX/Util/Mem.h` (`skl::abix::mem`):
 inline dll::CallError &last_error() noexcept;
 ```
 
-Returns a reference to the thread-local last error code. Each thread has its own error state; because the function is defined in a header, each DSO may also have its own copy. Do not use `last_error()` as a cross-module error channel; pass an explicit return value or `[[error]]` contract instead.
+Returns a reference to the process-wide per-thread last error code. The slot is owned by `abix-runtime-diagnostics`, so a value written by one DSO is visible to the host and other DSOs on the same thread. It remains a diagnostic convenience, not a substitute for an explicit return value or `[[error]]` contract when a failure must cross a call boundary.
 
 ### Explicit error reporting
 
@@ -348,7 +348,7 @@ lib.unload();  // retires the old image -> synchronize -> reclaim
 
 | Member                          | Returns                 | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `instance()`                    | `rcu::Domain&`          | Process-wide domain owned by `libabix-runtime` (not a header-local static), so every DSO shares it                                                                                                                                                                                                                                                                                                                                                                      |
+| `instance()`                    | `rcu::Domain&`          | Process-wide domain owned by `libabix-runtime-rcu` (not a header-local static), so every DSO shares it                                                                                                                                                                                                                                                                                                                                                                  |
 | `enter()`                       | `void`                  | Enter a read-side critical section: publishes the current global epoch and rechecks that a writer did not advance in between; lock-free. Do not load the protected pointer before this returns — use `LockGuard::load()`                                                                                                                                                                                                                                                |
 | `exit()`                        | `void`                  | Leave the critical section: marks the thread quiescent (epoch = 0)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `retire(obj, reclaim)`          | `void`                  | Adds the object to the thread-local retired batch (**batched class**), published after 64 entries; reclaimed when `synchronize()` advances the epoch (every `SKL_ABIX_RCU_EPOCH_BATCH` calls, default 8)                                                                                                                                                                                                                                                                |
@@ -1060,7 +1060,7 @@ skl::abix::ErrorCode code = skl::abix::to_error_code(unknown);
 
 ### Relationship to `last_error()`
 
-`dll::last_error()` remains a thread-local, per-DSO diagnostic convenience. It is not a cross-module error channel. Use an explicit return value, an output parameter or `ErrorCode` when a failure must outlive the call or cross a boundary.
+`dll::last_error()` is a process-wide per-thread diagnostic convenience owned by `abix-runtime-diagnostics`. Use an explicit return value, an output parameter or `ErrorCode` when a failure must outlive the call or cross a boundary.
 
 ## 13. Complete Usage Example
 

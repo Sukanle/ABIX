@@ -118,7 +118,13 @@ def main() -> int:
                 "#include <stdio.h>\n"
                 "int main() {\n"
                 '    const auto id = skl::abix::model::canonical_type_id("prim:i32");\n'
-                '    printf("runtime package ok %llu\\n", static_cast<unsigned long long>(id.lo));\n'
+                "    // Touch each state-owner library so the installed umbrella is\n"
+                "    // verified to link rcu, pool and diagnostics, not just headers.\n"
+                "    const auto module = skl::abix::poly::next_module_instance_id();\n"
+                "    skl::abix::dll::last_error() = skl::abix::dll::CallError::none;\n"
+                "    (void)skl::abix::runtime::SlotPool::instance();\n"
+                '    printf("runtime package ok %llu %llu\\n", static_cast<unsigned long long>(id.lo),\n'
+                "        static_cast<unsigned long long>(module));\n"
                 "    return 0;\n"
                 "}\n"
             )

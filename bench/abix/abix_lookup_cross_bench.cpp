@@ -31,8 +31,8 @@
 #include "SKL/ABIX/ABIX.h"
 #include "bench_fmt.hpp"
 
-// Named namespace: the file is also #included by bench_all.cpp, where all
-// included sources share one translation unit.
+// A named namespace keeps internal helpers distinct if this file is ever
+// compiled into a unity target again.
 namespace bench_abix_lookup_cross {
 
 // ============================================================

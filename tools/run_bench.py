@@ -15,13 +15,10 @@ Coverage:
   * every family discovered in `bench_all` via `--benchmark_list_tests`, so a newly
     added benchmark is picked up without maintaining a list here.
 
-Every Google Benchmark suite is linked into `bench_all`, so there are no default
-standalone extras. `ebr_bench`, `ebr_profile_bench`, `interface_dispatch_bench`,
-`interface_lifecycle_bench`, `abix_resolve_bench` and `abix_lookup_cross_bench`
-still ship as standalone executables and can be run directly; add one with
-`--extra-exe <name>` to run it as a separate process instead. The plain chrono
-probes (`hashindex_build_bench`, and the dev-only `rcu_advance_probe`) are not
-Google Benchmark programs and are out of scope here.
+Every Google Benchmark suite is compiled into `bench_all` from the module
+directories under `bench/`, so there are no default standalone extras. The plain
+chrono probes (`bench_hashindex_build`, and the dev-only `bench_rcu_probe`) are
+not Google Benchmark programs and are out of scope here.
 
 Two environment problems make short EBR runs unrepeatable, and both are handled here
 instead of being left to each child process:
@@ -44,7 +41,7 @@ Usage:
     python tools/run_bench.py BM_EBR_SyncPhase BM_Reload_       # only these filters
     python tools/run_bench.py --list                            # what would run
     python tools/run_bench.py --no-extra                        # bench_all families only
-    python tools/run_bench.py --extra-exe ebr_bench             # add one back
+    python tools/run_bench.py --extra-exe my_local_bench        # add a local experiment
     python tools/run_bench.py --bin build/Release/bin --out build/bench --repetitions 5
     python tools/run_bench.py --pin all                         # keep every CPU available
     python tools/run_bench.py --pin e                           # only the E-cores
@@ -67,9 +64,9 @@ IS_WINDOWS = sys.platform == "win32"
 # Unix exposes sched_setaffinity; Windows uses SetProcessAffinityMask via ctypes.
 HAS_AFFINITY = hasattr(os, "sched_setaffinity") or IS_WINDOWS
 
-# Standalone Google Benchmark executables that are not linked into bench_all.
-# Empty by default: every suite is now part of bench_all; pass `--extra-exe` to
-# run one of the still-existing standalone targets as a separate process.
+# Additional Google Benchmark executables to run after the bench_all families.
+# Empty by default: every suite is part of bench_all; `--extra-exe` remains for
+# local experiments that build a separate target.
 DEFAULT_EXTRA_EXES: list[str] = []
 
 

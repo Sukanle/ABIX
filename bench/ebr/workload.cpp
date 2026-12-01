@@ -1,47 +1,49 @@
-// ============================================================
-// Workload — Mixed reader/writer EBR benchmarks (development-only)
-// ============================================================
+#include "workload.hpp"
 
-#include "ebr_common.hpp"
+#include <benchmark/benchmark.h>
 
-#ifdef SKL_ABIX_DEVELOPMENT
+#include <assert.h>
+#include <vector>
 
-// ============================================================
-// RWPhase: mixed reader/writer workload
-//
-// writer_count threads retire + synchronize, the rest read.
-// ============================================================
+WorkloadSchedule WorkloadProfile::generate_schedule() const {
+    // Round up to the nearest multiple of 10 to avoid truncation
+    uint32_t total = reader_percent + retire_percent + sync_percent;
+    (void)total;
+    assert(total == 100 && "percentages must sum to 100");
 
-static void BM_EBR_RWPhase(benchmark::State &state) {
-    int writer_count = state.range(0);
-    int tid = state.thread_index();
-    bool is_writer = (tid < writer_count);
+    uint32_t n = operations_per_iteration;
+    // auto *ops = new Operation[n]();
+    std::vector<Operation> ops(n);
 
-    domain.synchronize();
-
-    for (auto _ : state) {
-        if (is_writer) {
-            int *p = new int(42);
-            benchmark::DoNotOptimize(p);
-            domain.retire(p, [](void *obj) noexcept { delete static_cast<int *>(obj); });
-            domain.synchronize();
-        } else {
-            domain.enter();
-            domain.exit();
+    // Place Sync operations first (rarest)
+    if (sync_percent > 0) {
+        uint32_t stride = 100 / sync_percent;
+        for (uint32_t i = 0, pos = stride / 2; i < sync_percent * n / 100; ++i, pos += stride) {
+            if (pos < n) ops[pos] = Operation::Sync;
         }
     }
 
-    domain.synchronize();
-}
-BENCHMARK(BM_EBR_RWPhase)
-    ->Args({1})
-    ->Args({2})
-    ->Args({4})
-    ->Args({8})
-    ->Threads(2)
-    ->Threads(4)
-    ->Threads(8)
-    ->Threads(16)
-    ->Threads(32);
+    // Place Retire operations
+    if (retire_percent > 0) {
+        uint32_t stride = 100 / retire_percent;
+        for (uint32_t i = 0, pos = stride / 2; i < retire_percent * n / 100; ++i, pos += stride) {
+            if (pos < n && ops[pos] == Operation::Read) ops[pos] = Operation::Retire;
+        }
+    }
 
-#endif   // SKL_ABIX_DEVELOPMENT
+    // Fill remaining with Read
+    for (uint32_t i = 0; i < n; ++i) {
+        if (ops[i] == Operation::Read) ops[i] = Operation::Read;
+    }
+
+    // For the owned view, we need the data to live long enough.
+    // We store the schedule in a static vector to avoid lifetime issues.
+    // This is safe because schedules are generated once at startup.
+    static std::vector<Operation> storage = std::move(ops);
+
+    return WorkloadSchedule{
+        .name = name,
+        .data = storage.data(),
+        .size = storage.size(),
+    };
+}

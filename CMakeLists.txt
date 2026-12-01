@@ -139,6 +139,13 @@ endif()
 set(SKL_ABIX_PROJ_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 set(SKL_ABIX_INC_DIR ${SKL_ABIX_PROJ_DIR}/include)
 
+# Build layout for ABIX's own library artifacts (shared, static and Windows
+# import libraries): build/<config>/lib. Executables stay in build/<config>/bin.
+# Test/benchmark fixtures are not ABIX libraries, so their plugins keep the
+# separate build/<config>/plugins/<name> location and are staged into bin.
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+
 # ABIX's runtime is an explicit-control-flow layer: no exception landing pads
 # and no RTTI metadata. Apply this only to ABIX runtime tests/plugins; AMC keeps
 # the compiler defaults because it integrates LLVM/Clang/fmt/toml++ and uses
@@ -235,30 +242,55 @@ else()
     message(STATUS "Tests disabled or Catch2 not found — skipping test runners")
 endif()
 
-# Runtime support library. RCU, the hash-index pool and the module-instance
-# counter are process state: keeping them in header-local statics gives every
-# `-fvisibility=hidden` DSO its own copy (RT-01). `src/runtime.cpp` owns them and
-# exports the small C ABI in Runtime/RuntimeABI.h; the inline C++ accessors call
-# through it. Consumers still only need the headers for types and algorithms, but
-# they must link this target.
-add_library(libabix-runtime SHARED ${SKL_ABIX_PROJ_DIR}/src/runtime.cpp)
-target_compile_features(libabix-runtime PUBLIC cxx_std_17)
+# Runtime support libraries. The runtime is split by state ownership, not by
+# source convenience: each real shared library below owns one kind of process
+# state and exports its part of Runtime/RuntimeABI.h.
+#
+#   abix-runtime-rcu          one epoch domain, reader registry, module ids
+#   abix-runtime-pool         one hash-index slot-buffer recycle bin
+#   abix-runtime-diagnostics  one per-thread last_error slot
+#
+# `libabix-runtime` is the aggregate INTERFACE target consumers link
+# (`ABIX::runtime`); types, templates and algorithms remain header-only.
+function(abix_add_runtime_library name source export_name)
+    add_library(${name} SHARED ${source})
+    target_compile_features(${name} PUBLIC cxx_std_17)
+    target_include_directories(
+        ${name} PUBLIC $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(${name} PUBLIC MICS::MICS)
+    target_compile_definitions(${name} PRIVATE ABIX_RUNTIME_BUILDING=1)
+    set_target_properties(
+        ${name}
+        PROPERTIES
+            EXPORT_NAME
+            ${export_name}
+            # Keep every runtime shared library under build/<config>/lib instead
+            # of scattering it next to the build files. On Windows the DLL is a
+            # RUNTIME artifact and the import library is an ARCHIVE artifact, so
+            # all three destinations point at the same directory.
+            LIBRARY_OUTPUT_DIRECTORY
+            ${CMAKE_BINARY_DIR}/lib
+            ARCHIVE_OUTPUT_DIRECTORY
+            ${CMAKE_BINARY_DIR}/lib
+            RUNTIME_OUTPUT_DIRECTORY
+            ${CMAKE_BINARY_DIR}/lib
+            CXX_VISIBILITY_PRESET
+            hidden
+            VISIBILITY_INLINES_HIDDEN
+            ON)
+    abix_apply_runtime_contract(${name})
+endfunction()
+
+abix_add_runtime_library(abix-runtime-rcu ${SKL_ABIX_PROJ_DIR}/src/runtime_core.cpp runtime_rcu)
+abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/runtime_pool.cpp runtime_pool)
+abix_add_runtime_library(abix-runtime-diagnostics ${SKL_ABIX_PROJ_DIR}/src/runtime_diagnostics.cpp runtime_diagnostics)
+
+add_library(libabix-runtime INTERFACE)
+target_compile_features(libabix-runtime INTERFACE cxx_std_17)
 target_include_directories(
-    libabix-runtime PUBLIC $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(libabix-runtime PUBLIC MICS::MICS)
-target_compile_definitions(libabix-runtime PRIVATE ABIX_RUNTIME_BUILDING=1)
-set_target_properties(
-    libabix-runtime
-    PROPERTIES
-        EXPORT_NAME
-        runtime
-        OUTPUT_NAME
-        abix-runtime
-        CXX_VISIBILITY_PRESET
-        hidden
-        VISIBILITY_INLINES_HIDDEN
-        ON)
-abix_apply_runtime_contract(libabix-runtime)
+    libabix-runtime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool abix-runtime-diagnostics)
+set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
 add_library(ABIX::runtime ALIAS libabix-runtime)
 
 # Aggregate target. It starts as runtime-only and receives the format/ABI/
@@ -352,6 +384,35 @@ if(BUILD_TESTING)
     # rcu_dso_state_test to prove the process-wide runtime state is shared.
     abi_add_dll(runtime_dso_a)
     abi_add_dll(runtime_dso_b)
+
+    # Stage every test plugin next to the test/benchmark executables once,
+    # instead of repeating a copy command for every target that loads them.
+    set(ABIX_TEST_PLUGIN_TARGETS
+        math_dll
+        version_dll
+        sigcheck_dll
+        resource_dll
+        callback_dll
+        reload_dll_a
+        reload_dll_b
+        edge_dll
+        edge_stdcall_dll
+        hotcache_dll
+        closed_dll
+        closed_dll_v2
+        interface_dll
+        owner_dll
+        runtime_dso_a
+        runtime_dso_b)
+    add_custom_target(abix_stage_plugins)
+    foreach(plugin ${ABIX_TEST_PLUGIN_TARGETS})
+        add_dependencies(abix_stage_plugins ${plugin})
+        add_custom_command(
+            TARGET abix_stage_plugins
+            POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_BINARY_DIR}/plugins/${plugin} ${CMAKE_BINARY_DIR}/bin
+            COMMENT "Stage plugin ${plugin}")
+    endforeach()
 endif()
 
 include_directories(${SKL_ABIX_PROJ_DIR})
@@ -392,7 +453,7 @@ if(ABIX_INSTALL)
     set(ABIX_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/ABIX")
 
     install(
-        TARGETS libabix-runtime abix
+        TARGETS abix-runtime-rcu abix-runtime-pool abix-runtime-diagnostics libabix-runtime abix
         EXPORT ABIXTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

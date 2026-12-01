@@ -90,7 +90,9 @@ cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S . \
 
 ### A. 运行时与单元（Catch2，`test/`）
 
-- **功能** —— 纯头文件的 ABI 运行时，对真实动态库进行验证：
+测试源码按模块分组（`test/model`、`test/dll`、`test/interface`、`test/rcu`、`test/error`、`test/logging`、`test/std`）；`test_all` 用默认编译选项编译这些源码，编译期变体保留各自的小可执行文件。
+
+- **功能** —— ABIX 运行时，对真实动态库进行验证：
   - ABIX runtime 目标默认使用 `-fno-exceptions -fno-rtti` 编译（`ABIX_RUNTIME_NO_EXCEPTIONS`、`ABIX_RUNTIME_NO_RTTI`；AMC 保留两者）；
   - 经 name+sig 表加载/解析/调用 DLL；
   - 热重载 RCU 卸载/超时/zombie 生命周期、日志；
@@ -290,7 +292,7 @@ python tests/interop/interop_test.py build/Release/bin . --keep-artifacts
 
 ## 工具脚本（`tools/`）
 
-这些脚本**不在 `ctest` 中注册**，需要手动运行。`run_test.py` 运行完整的 ABIX CTest 套件；`--catch2` 只运行 unity `test_all` 快速冒烟。AMC 工具链的测试套件位于 AMC 仓库。
+这些脚本**不在 `ctest` 中注册**，需要手动运行。`run_test.py` 运行完整的 ABIX CTest 套件；`--catch2` 只运行聚合 `test_all` 快速冒烟。AMC 工具链的测试套件位于 AMC 仓库。
 
 ### 构建与代码生成辅助
 
@@ -314,7 +316,7 @@ python tools/build_variants.py --with-msvc   # 单独补建跨编译器/MSVC 变
 
 | 脚本           | 功能                                                                                                                                                                                                                                                                                                                                                                                                                                | 目的                                                                                                                                         | 预期现象                                                                            |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------ | --------- | ------- | ------- | --- | --------------------------- |
-| `run_test.py`  | 运行 `ctest --test-dir build/<type>`，即完整的 ABIX 套件（unity `test_all` 加独立的 lease、STD、owner、interface、metadata 套件）。`--catch2` 只运行 `test_all`。AMC 的 metadata、bootstrap、MCP 与 interop 套件位于 AMC 仓库，并注册在它的 CTest 中                                                                                                                                                                                | ABIX 侧测试结论，并提供逐用例报告                                                                                                            | CTest 全绿（当前树 203/203）；未构建时提示 `Build first: python tools/run_build.py` |
+| `run_test.py`  | 运行 `ctest --test-dir build/<type>`，即完整的 ABIX 套件：聚合 `test_all`（源码按模块放在 `test/` 下）加编译期变体（`rcu_stats_test`、`logging_single_thread_test`、可选 Quill）。`--catch2` 只运行 `test_all`。AMC 的 metadata、bootstrap、MCP 与 interop 套件位于 AMC 仓库，并注册在它的 CTest 中                                                                                                                                 | ABIX 侧测试结论，并提供逐用例报告                                                                                                            | CTest 全绿（当前树 203/203）；未构建时提示 `Build first: python tools/run_build.py` |
 | `run_bench.py` | 让每个基准**家族各占一个进程**运行并汇总（mean/stddev）。`--list` 列出将要运行的内容：它通过 `--benchmark_list_tests` 自动发现 `bench_all` 里的全部家族，且所有 Google Benchmark 套件都已并入 `bench_all`，默认不再单独运行可执行文件；可传显式过滤串缩小范围；跑前读取 `cpu0` 的 cpufreq governor，不是 `performance` 时打印切换命令；`--pin`（默认 `auto`）把每个子进程限制在最高频的核上，`--pin off` 关闭、`--pin 0-7` 指定列表 | EBR/RCU 家族共享进程级 `rcu::Domain`，同一家族在别人跑完后测会慢数倍（`BM_EBR_SyncPhase/1T` 从约 6 ns 到约 1 us）；隔离后跨家族/跨机器才可比 | 逐个家族打印 `N benchmarks -> <json>`，末尾输出 `                                   | family | benchmark | threads | mean ns | sd  | ` 表；产物为每家族一个 JSON |
 
 ```bash

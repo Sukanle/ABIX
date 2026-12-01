@@ -6,7 +6,7 @@
 
 ABIX 和 AMC 的职责不同：
 
-- **ABIX**（`SKL/ABIX/`）是运行时层：算法和类型以头文件提供，且从不 include `AMC/...`。从 v0.4.0 起 `libabix-runtime` 还是一个很小的共享支持库：它持有进程唯一的 RCU Domain、hash index 缓冲池和模块实例计数器（`src/runtime.cpp`，C ABI 位于 `Runtime/RuntimeABI.h`），因为 header-local static 会让每个 hidden DSO 各持一份。消费者需要链接 `ABIX::runtime`；类型和 inline 快路径仍由头文件提供。
+- **ABIX**（`SKL/ABIX/`）是运行时层：算法和类型以头文件提供，且从不 include `AMC/...`。从 v0.4.0 起 `ABIX::runtime` 是三个小型共享库的聚合目标，按状态所有权拆分：`libabix-runtime-rcu`（RCU Domain、读者注册表、模块 ID）、`libabix-runtime-pool`（hash-index 缓冲池）和 `libabix-runtime-diagnostics`（进程级 per-thread 错误槽）。C ABI 位于 `Runtime/RuntimeABI.h`，因为 header-local static 会让每个 hidden DSO 各持一份。消费者需要链接 `ABIX::runtime`；类型和 inline 快路径仍由头文件提供。
 - **AMC** 是构建期工具链（Clang/LLVM + `toml++`）：提取 C++ 语义、计算规范 ABI 身份、生成 `.abix` 产物，并生成 thunk、adapter 与 C++ 投影。
 
 因此，纯 C++ 项目可以只依赖 ABIX。AMC 从来不是运行时依赖——即使使用它，最终二进制也不链接AMC；而手写的 C++ 契约在构建期同样不需要它。

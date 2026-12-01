@@ -55,8 +55,8 @@
 | ABIX 读侧括号本身                                        | `BM_Domain_EnterExit_Instance` / `BM_EBR_EnterExit` |         0.539 / 0.527 |
 | **ABIX `Function::operator()`(每次调用复核名字 + 签名)** | `BM_ABIX_Call`                                      |             **2.763** |
 | 名字哈希(6 / 16 字符)                                    | `BM_Hash_Name_6ch` / `_16ch`                        |         1.959 / 5.218 |
-| 符号查找：哈希索引 / 线性扫描(16K 项、uniform)           | `abix_lookup_cross_bench`                           |     14.753 / 1569.475 |
-| 经索引解析(16K、RCU 括号开)                              | `abix_resolve_bench rcu_on`                         |                 6.473 |
+| 符号查找：哈希索引 / 线性扫描(16K 项、uniform)           | `BM_ABIX_LookupCross`                               |     14.753 / 1569.475 |
+| 经索引解析(16K、RCU 括号开)                              | `BM_ABIX_Resolve/rcu_on`                            |                 6.473 |
 | 同路径热重载                                             | `BM_Reload_SamePath`                                |               3,545.6 |
 | a/b 交替重载                                             | `BM_Reload_AlternatingPaths`                        |              18,492.0 |
 | 仅 `LoadLibrary` / 仅 `FreeLibrary`                      | `BM_Reload_LoadOnly` / `FreeOnly`                   |    36,829.7 / 6,194.2 |
@@ -97,7 +97,7 @@
 |                        |                                                                                                                                                                                   |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 每次调用做什么(架构性) | 按索引派发进元对象表 + QObject 记账；经元对象系统调用时还要 `QMetaType` 转换                                                                                                      |
-| ABIX 的对应档(实测)    | ABIX 的表探测是 `abix_lookup_cross_bench`(16K 时 14.8 ns，zipf 6.3 ns)——两者唯一共享的步骤是「找到条目、再调用」                                                                  |
+| ABIX 的对应档(实测)    | ABIX 的表探测是 `BM_ABIX_LookupCross`(16K 时 14.8 ns，zipf 6.3 ns)——两者唯一共享的步骤是「找到条目、再调用」                                                                      |
 | 优点                   | 一整套应用框架(控件、事件循环、网络、model/view);源码级跨平台；工具链成熟(designer、翻译);插件的 ABI 在**同一 Qt 版本内**稳定                                                     |
 | 缺点                   | **它不是 ABI 层**：Qt 的二进制兼容按 Qt 大版本 + 编译器/编译选项划分，升级 Qt 就要重建插件；信号/槽是源码级机制而非跨编译器契约；没有热重载；只为一条插件边界而引入整个运行时偏重 |
 | ABIX 的差距            | ABIX 是边界，Qt 是应用。Qt 给你整个 App；ABIX 给你「在 App 内部换掉一个模块」的能力                                                                                               |

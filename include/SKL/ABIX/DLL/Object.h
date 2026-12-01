@@ -16,6 +16,7 @@
 #ifndef SKL_ABIX_DLL_OBJECT_H
 #define SKL_ABIX_DLL_OBJECT_H
 #include "SKL/ABIX/Runtime/Type.h"
+#include "SKL/ABIX/DLL/CallError.h"
 #include "SKL/ABIX/DLL/Export.h"
 #include "SKL/ABIX/DLL/SharedPtr.h"
 #include "SKL/ABIX/Runtime/Search.h"
@@ -41,52 +42,12 @@ using ModuleHandle = HMODULE;
 using ModuleHandle = void *;
 #endif
 
-enum class CallError : uint8_t {
-    none = 0,
-    not_loaded = 1,
-    not_found = 2,
-    sig_mismatch = 3,
-    version_mismatch = 4,
-    stale_handle = 5,
-    table_changed = 6,
-    invalid = 7,
-    load_failed = 8,
-    unloading = 9,
-    // A configured reclaim timeout also bounds how long an operation waits for the
-    // Control writer lock, so a host with a time budget is not left spinning behind
-    // another operation. Only reported when a timeout is configured.
-    lock_timeout = 10,
-};
-
-// Stable spelling for diagnostics and logs. Keep this in sync with the enum;
-// the numeric values above are a host-side compatibility surface and must not
-// be renumbered.
-constexpr const char *to_string(CallError error) noexcept {
-    switch (error) {
-        case CallError::none:             return "none";
-        case CallError::not_loaded:       return "not_loaded";
-        case CallError::not_found:        return "not_found";
-        case CallError::sig_mismatch:     return "sig_mismatch";
-        case CallError::version_mismatch: return "version_mismatch";
-        case CallError::stale_handle:     return "stale_handle";
-        case CallError::table_changed:    return "table_changed";
-        case CallError::invalid:          return "invalid";
-        case CallError::load_failed:      return "load_failed";
-        case CallError::unloading:        return "unloading";
-        case CallError::lock_timeout:     return "lock_timeout";
-    }
-    return "unknown";
-}
-
-static_assert(static_cast<uint8_t>(CallError::none) == 0, "CallError values are a stable host-side surface");
-static_assert(static_cast<uint8_t>(CallError::lock_timeout) == 10, "CallError values are a stable host-side surface");
-
-// Per-thread, per-DSO host diagnostic state. This is deliberately not a
-// cross-module error channel: callers must not read another module's
-// last_error(), and an inline header definition can produce one copy per DSO.
+// Per-thread diagnostic state owned by `abix-runtime-diagnostics`. Before the
+// runtime was split, this was a header-local `thread_local`, so every DSO got
+// its own slot. Routing it through the diagnostics library makes the slot
+// process-wide per thread (RT-09) while keeping the access inline.
 inline CallError &last_error() noexcept {
-    static thread_local CallError e = CallError::none;
-    return e;
+    return *reinterpret_cast<CallError *>(::abix_runtime_last_error(::abix_runtime_process()));
 }
 
 // What happened to the image retired by the most recent load/reload/unload. Kept

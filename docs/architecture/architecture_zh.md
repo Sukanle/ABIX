@@ -64,15 +64,18 @@ sequenceDiagram
 
 > 运行时可以使用 ABI 模型的**投影**，但不得自行重新定义 ABI 语义。
 
-ABIX 拥有运行时头文件，以及持有进程级状态的小型 `libabix-runtime` 支持库；AMC 仓库拥有 artifact 库，并在其工具之间共享唯一的 parser：
+ABIX 拥有运行时头文件，以及三个小型共享库——每个库只持有一种进程级状态；`libabix-runtime`/`ABIX::runtime` 是消费者链接的聚合目标。AMC 仓库拥有 artifact 库，并在其工具之间共享唯一的 parser：
 
-| 库                 | 所有者 | 职责                                                    |
-| ------------------ | ------ | ------------------------------------------------------- |
-| `libabix-runtime`  | ABIX   | 运行时头文件 + 进程级状态支持库                         |
-| `libabix-format`   | AMC    | `.abix` v4 读写、hash、canonical 形式、ELF reader       |
-| `libabix-abi`      | AMC    | `TypeID`/`LayoutHash` 比较、兼容性 diff                 |
-| `libabix-metadata` | AMC    | Metadata Region 序列化/解析/materialize、context、query |
-| `libabix-tools`    | AMC    | Lua 契约生成、symbol store                              |
+| 库                            | 所有者 | 职责                                                    |
+| ----------------------------- | ------ | ------------------------------------------------------- |
+| `libabix-runtime-rcu`         | ABIX   | 唯一的 RCU Domain、读者注册表和模块实例计数器           |
+| `libabix-runtime-pool`        | ABIX   | 唯一的 hash-index slot buffer 回收池                    |
+| `libabix-runtime-diagnostics` | ABIX   | 唯一的进程级 per-thread 诊断错误槽                      |
+| `libabix-runtime`             | ABIX   | 聚合 INTERFACE 目标（`ABIX::runtime`）                  |
+| `libabix-format`              | AMC    | `.abix` v4 读写、hash、canonical 形式、ELF reader       |
+| `libabix-abi`                 | AMC    | `TypeID`/`LayoutHash` 比较、兼容性 diff                 |
+| `libabix-metadata`            | AMC    | Metadata Region 序列化/解析/materialize、context、query |
+| `libabix-tools`               | AMC    | Lua 契约生成、symbol store                              |
 
 ## 身份
 
@@ -110,9 +113,9 @@ graph LR
 
 ```text
 ABIX
-├── SKL/ABIX/      ABI 模型 + 运行时头文件（进程状态在 libabix-runtime）
-├── test/      运行时与单元测试（Catch2）
-├── bench/     基准测试
+├── SKL/ABIX/      ABI 模型 + 运行时头文件（进程状态在 libabix-runtime-*）
+├── test/      Catch2 测试，按模块分组（core/model/dll/interface/rcu/error/logging/std）
+├── bench/     Google Benchmark 基准，按模块分组（core/abix/ebr）+ 探针
 ├── tools/     辅助脚本（MCP demo、token 成本、LLDB 命令）
 └── docs/      规范与设计
 ```

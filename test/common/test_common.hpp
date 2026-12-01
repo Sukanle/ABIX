@@ -41,31 +41,31 @@ struct LogSinkInitializer {
 static LogSinkInitializer _log_sink_init;
 }   // anonymous namespace
 
-bool file_exists(const std::string &p) {
+inline bool file_exists(const std::string &p) {
     FILE *f = std::fopen(p.c_str(), "rb");
     if (!f) return false;
     std::fclose(f);
     return true;
 }
 
-double ns() {
+inline double ns() {
     using namespace std::chrono;
     return (double)duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-const char *hot_name(int i) {
+inline const char *hot_name(int i) {
     static char buf[16];
     snprintf(buf, sizeof(buf), "h_%02d", i);
     return buf;
 }
 
-const char *cold_name(int i) {
+inline const char *cold_name(int i) {
     static char buf[16];
     snprintf(buf, sizeof(buf), "e_%04d", i);
     return buf;
 }
 
-void log_info(const char *fmt, ...) {
+inline void log_info(const char *fmt, ...) {
     printf("[log] ");
     va_list ap;
     va_start(ap, fmt);

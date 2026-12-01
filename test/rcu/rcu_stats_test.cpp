@@ -6,6 +6,7 @@
 // actually starve on the advancement right, and can the two failure modes be told
 // apart - never got the advancement (`advance_timeouts`) versus got it but a
 // reader did not leave (`grace_period_timeouts`)?
+#include "common/rcu_test_support.hpp"
 #include "test_common.hpp"
 
 #include <atomic>
@@ -20,38 +21,6 @@ void reclaim_token(void *p) noexcept {
     ++g_reclaimed;
     delete static_cast<int *>(p);
 }
-
-// A reader that stays inside the read side until released, so a grace period can
-// be made impossible to prove on demand.
-class HeldReader {
-public:
-    explicit HeldReader(skl::abix::rcu::Domain &dom)
-        : _dom(dom) {
-        _thread = std::thread([this] {
-            _dom.enter();
-            _inside.store(true, std::memory_order_release);
-            while (!_release.load(std::memory_order_acquire))
-                std::this_thread::yield();
-            _dom.exit();
-        });
-        while (!_inside.load(std::memory_order_acquire))
-            std::this_thread::yield();
-    }
-    HeldReader(const HeldReader &) = delete;
-    HeldReader &operator=(const HeldReader &) = delete;
-    ~HeldReader() { release(); }
-
-    void release() noexcept {
-        _release.store(true, std::memory_order_release);
-        if (_thread.joinable()) _thread.join();
-    }
-
-private:
-    skl::abix::rcu::Domain &_dom;
-    std::thread _thread;
-    std::atomic<bool> _inside{false};
-    std::atomic<bool> _release{false};
-};
 
 }   // namespace
 
@@ -84,7 +53,7 @@ TEST_CASE("47.advance_diagnostics", "[rcu][stats]") {
 
     SECTION("47b.a held reader is a grace-period timeout, not an advance timeout") {
         dom.reset_stats();
-        HeldReader reader(dom);
+        abix_test::HeldReader reader(dom);
         const uint64_t token = dom.retire_token(new int(1), reclaim_token);
 
         REQUIRE(!dom.synchronize_until(Deadline::after_ms(5)));
@@ -107,7 +76,7 @@ TEST_CASE("47.advance_diagnostics", "[rcu][stats]") {
 
     SECTION("47c.contending writers record contention and advance timeouts") {
         dom.reset_stats();
-        HeldReader reader(dom);
+        abix_test::HeldReader reader(dom);
 
         // With the advancement held for a whole grace period, every other writer
         // can only retry until its deadline: that is precisely the starvation

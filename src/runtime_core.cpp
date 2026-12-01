@@ -14,19 +14,23 @@
  * limitations under the License.
  */
 
-// libabix-runtime: the process-wide state that must not live in a header-local
-// static (RT-01). See SKL/ABIX/Runtime/RuntimeABI.h for the contract.
+// abix-runtime-rcu: process-wide RCU and module identity state.
 //
-// The C++ accessors in RCU/Domain.h, Runtime/Search.h and Interface/Lease.h stay
-// inline for the hot path; they only cross this ABI to obtain the process-wide
-// object on first use.
+// This is the only part of the runtime that must be shared by every DSO for
+// correctness: one epoch domain, one reader registry and one monotonic module
+// instance counter. The hash-index buffer pool and the diagnostics error slot
+// have their own shared libraries (see runtime_pool.cpp and
+// runtime_diagnostics.cpp) so each state owner is a separate deployment unit.
+//
+// The C++ accessors in RCU/Domain.h and Interface/Lease.h stay inline for the
+// hot path; they only cross this ABI to obtain the process-wide object on first
+// use.
 
 #include "SKL/ABIX/Runtime/RuntimeABI.h"
 
 #include <new>
 
 #include "SKL/ABIX/RCU/Domain.h"
-#include "SKL/ABIX/Runtime/Search.h"
 #include "SKL/ABIX/Util/Atomic.h"
 
 namespace {
@@ -49,22 +53,7 @@ skl::abix::rcu::Domain &domain_storage() noexcept {
 
 }   // namespace
 
-namespace skl::abix::runtime {
-
-struct RuntimeAccess {
-    static SlotPool &process_instance() noexcept {
-        static SlotPool pool;
-        return pool;
-    }
-};
-
-}   // namespace skl::abix::runtime
-
 namespace {
-
-skl::abix::runtime::SlotPool &slot_pool_storage() noexcept {
-    return skl::abix::runtime::RuntimeAccess::process_instance();
-}
 
 uint64_t next_module_id() noexcept {
     static uint64_t counter = 0;
@@ -102,11 +91,6 @@ ABIX_RUNTIME_API abix_runtime *abix_runtime_process(void) { return reinterpret_c
 ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime) {
     if (runtime == nullptr) return nullptr;
     return &domain_storage();
-}
-
-ABIX_RUNTIME_API void *abix_runtime_slot_pool(abix_runtime *runtime) {
-    if (runtime == nullptr) return nullptr;
-    return &slot_pool_storage();
 }
 
 ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime) {

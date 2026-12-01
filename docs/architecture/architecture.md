@@ -64,15 +64,18 @@ This diagram only shows "who talks to whom"; implementation details live in the 
 
 > The runtime may use a **projection** of the ABI model, but must not independently redefine ABI semantics.
 
-The same model drives every consumer. ABIX owns the runtime headers plus the small `libabix-runtime` support library that holds process-wide state; the AMC repository owns the artifact libraries and shares exactly one parser across its tools:
+The same model drives every consumer. ABIX owns the runtime headers plus three small shared libraries, each the single owner of one process-wide state; `libabix-runtime`/`ABIX::runtime` is the aggregate target consumers link. The AMC repository owns the artifact libraries and shares exactly one parser across its tools:
 
-| Library            | Owner | Responsibility                                              |
-| ------------------ | ----- | ----------------------------------------------------------- |
-| `libabix-runtime`  | ABIX  | runtime headers + process-wide state support library        |
-| `libabix-format`   | AMC   | `.abix` v4 read/write, hashing, canonical form, ELF reader  |
-| `libabix-abi`      | AMC   | `TypeID`/`LayoutHash` comparison, compatibility diff        |
-| `libabix-metadata` | AMC   | Metadata Region serialize/parse/materialize, context, query |
-| `libabix-tools`    | AMC   | Lua contract generation, symbol store                       |
+| Library                       | Owner | Responsibility                                              |
+| ----------------------------- | ----- | ----------------------------------------------------------- |
+| `libabix-runtime-rcu`         | ABIX  | one RCU domain, reader registry and module-instance counter |
+| `libabix-runtime-pool`        | ABIX  | one hash-index slot-buffer recycle pool                     |
+| `libabix-runtime-diagnostics` | ABIX  | one process-wide per-thread diagnostic error slot           |
+| `libabix-runtime`             | ABIX  | aggregate INTERFACE target (`ABIX::runtime`)                |
+| `libabix-format`              | AMC   | `.abix` v4 read/write, hashing, canonical form, ELF reader  |
+| `libabix-abi`                 | AMC   | `TypeID`/`LayoutHash` comparison, compatibility diff        |
+| `libabix-metadata`            | AMC   | Metadata Region serialize/parse/materialize, context, query |
+| `libabix-tools`               | AMC   | Lua contract generation, symbol store                       |
 
 `amc-core` is an aggregate over the AMC libraries for the executables.
 
@@ -117,9 +120,9 @@ graph LR
 
 ```text
 ABIX
-├── SKL/ABIX/      ABI model + runtime headers (process state in libabix-runtime)
-├── test/       runtime + unit tests (Catch2)
-├── bench/      benchmarks
+├── SKL/ABIX/      ABI model + runtime headers (process state in libabix-runtime-*)
+├── test/       Catch2 suites grouped by module (core/model/dll/interface/rcu/error/logging/std)
+├── bench/      Google Benchmark suites grouped by module (core/abix/ebr) + probes
 ├── tools/      helper scripts (MCP demo, token cost, LLDB command)
 └── docs/       specification and design
 ```

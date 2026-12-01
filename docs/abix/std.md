@@ -267,7 +267,7 @@ The v0.4.0 concrete values for the first supported instances are:
 | `abix_owned_str` (64-bit)              | 56   | 8     | `view=0`, `owner=24`                                                 |
 | `abix_owned_span_i32` (64-bit)         | 48   | 8     | `view=0`, `owner=16`                                                 |
 
-The pointer, 64-bit and over-aligned instances are computed from the target's `alignof(T)`; the table is a check, not a substitute for the formula. `test/conformance/run_std_conformance.py` builds one native library and consumes it from C, C++, Rust and Zig; it also runs the C/C++ matrix at 32-bit where the host supports `-m32`. `test/std_contract_test.cpp` pins the C++ assertions and the v0.3.x-to-v0.4.0 negative cases.
+The pointer, 64-bit and over-aligned instances are computed from the target's `alignof(T)`; the table is a check, not a substitute for the formula. `test/conformance/run_std_conformance.py` builds one native library and consumes it from C, C++, Rust and Zig; it also runs the C/C++ matrix at 32-bit where the host supports `-m32`. `test/std/std_contract_test.cpp` pins the C++ assertions and the v0.3.x-to-v0.4.0 negative cases.
 
 ## Scope
 

@@ -258,7 +258,7 @@ v0.4.0 首批实例的具体值：
 | `abix_owned_str`（64 位）             | 56   | 8    | `view=0`、`owner=24`                                                 |
 | `abix_owned_span_i32`（64 位）        | 48   | 8    | `view=0`、`owner=16`                                                 |
 
-指针、64 位与 over-aligned 实例按目标的 `alignof(T)` 计算；表格是检查，不替代公式。`test/conformance/run_std_conformance.py` 构建一个 native library，并用 C、C++、Rust、Zig 四个消费者读取它；宿主支持 `-m32` 时还会跑 32 位 C/C++ 矩阵。`test/std_contract_test.cpp` 固定 C++ 断言与 v0.3.x → v0.4.0 的负向用例。
+指针、64 位与 over-aligned 实例按目标的 `alignof(T)` 计算；表格是检查，不替代公式。`test/conformance/run_std_conformance.py` 构建一个 native library，并用 C、C++、Rust、Zig 四个消费者读取它；宿主支持 `-m32` 时还会跑 32 位 C/C++ 矩阵。`test/std/std_contract_test.cpp` 固定 C++ 断言与 v0.3.x → v0.4.0 的负向用例。
 
 ## 范围
 

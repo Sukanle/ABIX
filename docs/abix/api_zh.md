@@ -249,7 +249,7 @@ inline const Table *make_table(const Entry (&arr)[N]) noexcept;
 inline dll::CallError &last_error() noexcept;
 ```
 
-返回线程局部最近错误码的引用。每个线程拥有独立的错误状态；由于该函数定义在 header 中，每个 DSO 也可能持有自己的副本，因此不要把 `last_error()` 当作跨模块错误通道。需要跨模块传递错误时，使用显式的返回值/`[[error]]` 契约，而不是读取另一个模块的 `last_error()`。
+返回进程级 per-thread 最近错误码的引用。该槽由 `abix-runtime-diagnostics` 持有，因此一个 DSO 写入的值在同一线程内可被宿主和其他 DSO 读取。它仍是诊断便利通道；需要跨调用边界传递失败时，使用显式返回值/`[[error]]` 契约。
 
 ### 显式错误上报
 
@@ -401,7 +401,7 @@ unload() / force_unload() -> zombie （image 已摘除，稍后回收）
 
 | 方法                            | 返回值                  | 说明                                                                                                                                                                                                                                                                                                         |
 | ------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `instance()`                    | `rcu::Domain&`          | 由 `libabix-runtime` 持有的进程唯一 Domain（不是 header-local static），所有 DSO 共享                                                                                                                                                                                                                        |
+| `instance()`                    | `rcu::Domain&`          | 由 `libabix-runtime-rcu` 持有的进程唯一 Domain（不是 header-local static），所有 DSO 共享                                                                                                                                                                                                                    |
 | `enter()`                       | `void`                  | 进入读侧临界区：发布当前全局 epoch 并复查写者是否在中间推进，无锁。返回前不要读取受保护指针——请使用 `LockGuard::load()`                                                                                                                                                                                      |
 | `exit()`                        | `void`                  | 退出读侧临界区：标记本线程为静止态（epoch=0）                                                                                                                                                                                                                                                                |
 | `retire(obj, reclaim)`          | `void`                  | 将对象加入本地 retired 批次（**批量类**）；累积 64 个后自动发布到全局列表；由 `synchronize()` 每 `SKL_ABIX_RCU_EPOCH_BATCH` 次（默认 8）推进 epoch 时回收                                                                                                                                                    |
@@ -1073,7 +1073,7 @@ skl::abix::ErrorCode code = skl::abix::to_error_code(unknown);
 
 ### 与 `last_error()` 的关系
 
-`dll::last_error()` 仍是线程局部、per-DSO 的诊断便利接口，不是跨模块错误通道。错误需要跨调用存活或跨越边界时，使用显式返回值、输出参数或 `ErrorCode`。
+`dll::last_error()` 是进程级 per-thread 的诊断便利接口，由 `abix-runtime-diagnostics` 持有。错误需要跨调用存活或跨越边界时，使用显式返回值、输出参数或 `ErrorCode`。
 
 ## 13. 完整使用示例
 

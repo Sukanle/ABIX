@@ -18,17 +18,21 @@
 
 // Process-wide ABIX runtime C ABI.
 //
-// ABIX's RCU domain, hash-index buffer pool and module-instance counter are
-// process state, not translation-unit state. Keeping them in an inline header
-// (`static` local in an inline function) gives every DSO its own copy as soon as
-// the host builds with `-fvisibility=hidden`, which breaks cross-DSO lease and
-// reclamation semantics. The support library built from `src/runtime.cpp`
-// therefore owns that state and exports it through the C entry points below.
+// ABIX's RCU domain, hash-index buffer pool, module-instance counter and
+// diagnostic error slot are process state, not translation-unit state. Keeping
+// them in an inline header (`static` local in an inline function) gives every
+// DSO its own copy as soon as the host builds with `-fvisibility=hidden`, which
+// breaks cross-DSO lease, reclamation and error semantics.
 //
-// A DSO must link the `libabix-runtime` support library (the CMake target is
-// `ABIX::runtime`). The inline C++ accessors in RCU/Domain.h,
-// Runtime/Search.h and Interface/Lease.h call through this ABI, so every DSO
-// observes the same Domain, the same slot pool and the same instance counter.
+// The runtime is split by state ownership:
+//
+//   abix-runtime-rcu          Domain, reader TLS, module ids
+//   abix-runtime-pool         hash-index slot-buffer pool
+//   abix-runtime-diagnostics  per-thread last_error slot
+//
+// Consumers link the aggregate `ABIX::runtime` target, which carries all three.
+// The inline C++ accessors in RCU/Domain.h, Runtime/Search.h, Interface/Lease.h
+// and DLL/Object.h call through this ABI, so every DSO observes the same state.
 
 #include <stdint.h>
 
@@ -77,6 +81,12 @@ ABIX_RUNTIME_API abix_runtime *abix_runtime_process(void);
 ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime);
 ABIX_RUNTIME_API void *abix_runtime_slot_pool(abix_runtime *runtime);
 ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime);
+
+// The calling thread's process-wide diagnostic error slot (one byte, the
+// `dll::CallError` value). It lives in `abix-runtime-diagnostics`, so a value
+// written by one DSO is observable by another on the same thread. Returns null
+// when `runtime` is null.
+ABIX_RUNTIME_API uint8_t *abix_runtime_last_error(abix_runtime *runtime);
 
 // The calling thread's process-wide RCU reader registration. The returned
 // object is owned by the support library and stays valid until the thread exits.

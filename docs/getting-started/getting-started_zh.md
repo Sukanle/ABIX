@@ -44,7 +44,7 @@ cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
 cmake --build build/Release --parallel
 ```
 
-ABIX 构建运行时头文件、小型 `libabix-runtime` 支持库及其测试。AMC 是独立仓库；其产物位于 AMC 构建目录的 `bin/`：
+ABIX 构建运行时头文件、`libabix-runtime-*` 状态所有者支持库及其测试。AMC 是独立仓库；其产物位于 AMC 构建目录的 `bin/`：
 
 | 工具               | 用途                                                                            |
 | ------------------ | ------------------------------------------------------------------------------- |

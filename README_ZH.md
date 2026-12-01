@@ -320,7 +320,7 @@ graph TD
 
 > **ABI 事实只能有一个来源。** 运行时可以使用 ABI 模型的投影，但不得自行重新定义 ABI 语义。
 
-ABIX runtime 是 `libabix-runtime`：算法和类型仍以头文件提供，但必须进程唯一的状态（RCU Domain、hash index 缓冲池、模块实例计数器）由一个小型支持库持有。把这些状态放进库而不是 inline 头文件 static，才能让两个 `-fvisibility=hidden` 的 DSO 共享同一个 Domain。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
+ABIX runtime 是 `libabix-runtime` 聚合目标（`ABIX::runtime`）下的一组小型共享库：`libabix-runtime-rcu` 持有 RCU Domain、读者注册表和模块实例计数器；`libabix-runtime-pool` 持有 hash-index 缓冲回收池；`libabix-runtime-diagnostics` 持有进程级 per-thread 错误槽。算法、类型、模板和契约仍以头文件提供。每个 DLL 边界对应一个状态所有者，因此两个 `-fvisibility=hidden` 的 DSO 能共享同一个 Domain，而不必把整个库变成 DLL。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
 
 ---
 
@@ -390,8 +390,8 @@ ABIX
 │   ├── Binary/            BinaryImage.h ELF.h MachO.h PE.h
 │   ├── STD/               String.h Span.h Optional.h Result.h Callback.h
 │   └── Util/              Util.h Config.h Log.h Atomic.h Hash.h Array.h Mem.h
-├── test/                  Catch2 运行时与单元测试
-├── bench/                 Google Benchmark 基准
+├── test/                  Catch2 测试，按模块分组（core/model/dll/interface/rcu/error/logging/std）
+├── bench/                 Google Benchmark 基准，按模块分组（core/abix/ebr）+ chrono 探针
 ├── dlls/                  跨 DLL 测试插件与 fixture
 ├── tools/                 MCP demo、token 成本与测试运行脚本
 ├── scripts/               开发脚本 (git hooks、Markdown 重排)
@@ -437,7 +437,7 @@ ABIX runtime 以**显式控制流层**构建：
 - ABIX 头文件不使用 `throw` / `catch`、`dynamic_cast` 或 `typeid`。失败通过 `CallError` / 状态值返回，日志只是可选的诊断 sink。
 - 因此 ABIX runtime 目标不携带 C++ 异常 landing pad 或 RTTI 元数据：控制流显式，runtime 路径上没有异常/RTTI 机制。测试可执行文件仍会链接 Catch2，Catch2 自身可能带有 RTTI/异常元数据；这属于测试框架开销，不是 ABIX runtime 代码。
 - **AMC 不同。** AMC 是 LLVM/Clang/fmt/toml++ 工具链，默认保留 C++ 异常和 RTTI；它的 `try/catch` 错误处理与 LLVM 集成不属于无异常 runtime 契约。
-- `ABIX::runtime` 是“小型支持库 + 头文件”，不会向消费者强制传播编译选项。无异常/无 RTTI 契约由 ABIX 自身的构建目标保证；宿主应用可以自行选择策略。
+- `ABIX::runtime` 是“三个状态所有者小型支持库 + 头文件”的聚合目标，不会向消费者强制传播编译选项。无异常/无 RTTI 契约由 ABIX 自身的构建目标保证；宿主应用可以自行选择策略。
 
 这就是 ABIX 的**无额外开销 / 显式控制流契约**：runtime 失败是普通返回值，而不是隐藏的栈展开路径。
 

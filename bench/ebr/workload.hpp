@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-#include "topology/topology.hpp"
+#include "topology.hpp"
 
 // atomic unit of work in a benchmark iteration
 enum class Operation : uint8_t {
