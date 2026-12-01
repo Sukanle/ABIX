@@ -88,7 +88,7 @@ namespace foo { struct Bar {}; }
 
 而 `"foo::Bar"` 主要用于：调试、crash report、`amc dump`、ABI 分析、人类阅读、symbol server。
 
-所以 Release Runtime 没有必要为了 `registry.find_by_name(...)` 保存字符串。 Release 可以直接 `registry.find_by_id(type_id)`。
+所以 Release Runtime 不需要为名字查找保存字符串；运行时查询直接使用 `registry.find_by_id(type_id)`，名字只用于诊断。
 
 ## Metadata 生命周期
 

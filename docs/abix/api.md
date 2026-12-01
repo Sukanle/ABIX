@@ -97,7 +97,7 @@ Headers: `SKL/ABIX/Metadata/Descriptor.h`, `SKL/ABIX/Runtime/Registry.h`.
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | `register_module(const ModuleDescriptor&)`                               | `runtime::RegisterStatus`; rejects malformed, duplicate, oversized, or unresolved modules    |
 | `register_module(const ModuleDescriptor&, uint32_t version)`             | Versioned registration; the same `TypeID` may coexist across versions with different layouts |
-| `find_by_id(TypeId)` / `find_by_name(const char*)`                       | Generated `runtime::RegistryEntry`, or `nullptr`; `find_by_id` returns the newest version    |
+| `find_by_id(TypeId)`                                                     | Generated `runtime::RegistryEntry`, or `nullptr`; returns the newest version                 |
 | `find_type(TypeId, uint32_t version)`                                    | Entry for that exact `(TypeID, version)` pair, or `nullptr`                                  |
 | `module_version(const ModuleDescriptor&)` / `parse_version(const char*)` | Leading decimal integer of a module version string (`"2.1"` → `2`)                           |
 | `type_of<T>()`                                                           | Entry selected by generated `TypeTraits<T>::type_id`                                         |
@@ -270,7 +270,7 @@ if (!lib.unload(error)) {
 }
 ```
 
-`dll::Function::try_resolve()` is the matching explicit form for symbol resolution. The original `load` / `reload` / `unload` / `resolve` signatures remain as compatibility wrappers that write `last_error()`. A hot call through `operator()` still reports through `last_error()`; use the checked interface path (`InterfaceStatus`) when a call must return a status.
+`dll::Function::try_resolve()` is the matching explicit form for symbol resolution. The original `load` / `reload` / `unload` / `resolve` signatures remain as compatibility wrappers that write `last_error()`. A hot call through `operator()` still reports through `last_error()`; use `try_call(out, args...)` when `0`/`nullptr` is a valid result and the failure must be distinguishable (API-01), or the checked interface path (`InterfaceStatus`) at an interface boundary.
 
 ### `dll::Object`
 
@@ -530,16 +530,18 @@ The primary template for typed function handles. Template parameters:
 - `C` — Calling convention tag (`cc::tag::Cdecl` or `cc::tag::Stdcall`)
 - `Sig` — Function signature (e.g., `int(int, double)`)
 
-| Method                        | Returns     | Description                                                                                                                                                                                                                |
-| ----------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`     | `void`      | Resolve a function by name and optional version; writes `last_error()` (compatibility form)                                                                                                                                |
-| `try_resolve(lib, name, ver)` | `CallError` | Resolve explicitly; returns the result and does not touch `last_error()`                                                                                                                                                   |
-| `valid()`                     | `bool`      | Whether the handle is valid and the library is loaded                                                                                                                                                                      |
-| `operator bool()`             | `bool`      | Same as `valid()`                                                                                                                                                                                                          |
-| `index()`                     | `index_t`   | Entry index in the table                                                                                                                                                                                                   |
-| `handle_id()`                 | `uint64_t`  | Opaque handle ID (stable across reload)                                                                                                                                                                                    |
-| `raw()`                       | `fn_type`   | Raw function pointer. Handed out after the read-side section is released, so it is valid only while this handle's image is current: a reload invalidates it (re-resolve, or call `operator()`, which revalidates per call) |
-| `operator()(Args...)`         | `R`         | Call the function with type safety                                                                                                                                                                                         |
+| Method                        | Returns           | Description                                                                                                                   |
+| ----------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `resolve(lib, name, ver)`     | `void`            | Resolve a function by name and optional version; writes `last_error()` (compatibility form)                                   |
+| `try_resolve(lib, name, ver)` | `CallError`       | Resolve explicitly; returns the result and does not touch `last_error()`                                                      |
+| `valid()`                     | `bool`            | Whether the handle is valid and the library is loaded                                                                         |
+| `operator bool()`             | `bool`            | Same as `valid()`                                                                                                             |
+| `index()`                     | `index_t`         | Entry index in the table                                                                                                      |
+| `handle_id()`                 | `uint64_t`        | Opaque handle ID (stable across reload)                                                                                       |
+| `raw()`                       | `RawFunction<Fn>` | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()` (API-03) |
+| `operator()(Args...)`         | `R`               | Compatibility call: returns `R{}` on failure and writes `last_error()`                                                        |
+| `try_call(out, Args...)`      | `CallError`       | Explicit call: writes the payload to `out` only on success and returns the failure; does not touch `last_error()`             |
+| `try_call(Args...)`           | `CallError`       | Void-returning explicit call                                                                                                  |
 
 **`operator()` behavior:**
 
@@ -1009,6 +1011,17 @@ The record owns no text, pointer, allocator or module handle, so a saved value s
 
 A zero value with a non-zero domain is still a success, but it is not canonical. Normalize non-canonical values before crossing a serialization or ABI boundary.
 
+### `Status` / `Result<T>`
+
+`Error/Status.h` and `Error/Result.h` are the in-process C++ facade over `ErrorCode`:
+
+```cpp
+struct Status { ErrorCode code; bool ok() const; ErrorCode error() const; };
+template<class T> struct Result { ErrorCode code; T value; bool ok() const; };
+```
+
+`Status` adds no state to `ErrorCode`; `Result<T>` carries a payload plus the same fixed-layout identity. The subsystem enums stay the precise vocabulary at their own boundary and are converted with `to_error_code()` when a failure crosses that boundary. `last_error()` is diagnostic only: a checked API (such as `Function::try_call`) must return the status explicitly rather than making callers inspect TLS.
+
 ### Domains
 
 ```cpp
@@ -1138,7 +1151,7 @@ void host_example() {
     auto destroy = dll::Function<void(Resource *)>(rlib, "destroy_resource");
 
     {
-        dll::UniquePtr<Resource> res(create(42), destroy.raw());
+        dll::UniquePtr<Resource> res(create(42), destroy.raw().fn);
         // Resource automatically destroyed when res goes out of scope
     }
 

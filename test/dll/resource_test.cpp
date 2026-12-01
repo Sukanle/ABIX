@@ -21,7 +21,7 @@ TEST_CASE("4.unique_resource_takeover", "[resource][prompt4]") {
         log_info("initial alive resource count = %d", alive());
 
         {
-            skl::abix::dll::UniquePtr<Resource> h(create(7), destroy.raw());
+            skl::abix::dll::UniquePtr<Resource> h(create(7), destroy.raw().fn);
             REQUIRE((bool)h);
             REQUIRE(rid(h.get()) == 7);
             REQUIRE(rpay(h.get(), 3) == 3);
@@ -31,7 +31,7 @@ TEST_CASE("4.unique_resource_takeover", "[resource][prompt4]") {
         log_info("after leaving scope, the DLL destroy_resource was called and the alive count dropped to zero");
 
         {
-            skl::abix::dll::FnDeleter<Resource> dl(destroy.raw());
+            skl::abix::dll::FnDeleter<Resource> dl(destroy.raw().fn);
             ::std::unique_ptr<Resource, skl::abix::dll::FnDeleter<Resource>> up(create(3), dl);
             REQUIRE(rid(up.get()) == 3);
             log_info("method B: unique_ptr<Resource, dll::FnDeleter> holds resource id=%d", rid(up.get()));
@@ -40,7 +40,7 @@ TEST_CASE("4.unique_resource_takeover", "[resource][prompt4]") {
         log_info("unique_ptr called the DLL release function via dll::FnDeleter; the alive count dropped to zero");
 
         {
-            skl::abix::dll::UniquePtr<Resource> h(create(1), destroy.raw());
+            skl::abix::dll::UniquePtr<Resource> h(create(1), destroy.raw().fn);
             REQUIRE(lib.ref_count() >= 1);
             REQUIRE(lib.unload() == false);
             REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::stale_handle);
@@ -147,7 +147,7 @@ TEST_CASE("12.socket_resource_lifecycle", "[resource][prompt12][socket]") {
     log_info("initial state: socket_alive=0 (no connections yet)");
 
     {
-        skl::abix::dll::UniquePtr<Socket> s(open("127.0.0.1", 8'080), close.raw());
+        skl::abix::dll::UniquePtr<Socket> s(open("127.0.0.1", 8'080), close.raw().fn);
         REQUIRE((bool)s);
         REQUIRE(isopen(s.get()) == 1);
         REQUIRE(fd(s.get()) >= 0);
@@ -210,7 +210,7 @@ TEST_CASE("13.cross_crt_msvc_resource", "[cross][prompt13][msvc][resource]") {
         REQUIRE(destroy.valid());
         REQUIRE(alive() == 0);
         {
-            skl::abix::dll::UniquePtr<Resource> h(create(9), destroy.raw());
+            skl::abix::dll::UniquePtr<Resource> h(create(9), destroy.raw().fn);
             REQUIRE(rid(h.get()) == 9);
             REQUIRE(alive() == 1);
         }
@@ -226,7 +226,7 @@ TEST_CASE("13.cross_crt_msvc_resource", "[cross][prompt13][msvc][resource]") {
         auto recv_ = skl::abix::dll::Function<int(Socket *, char *, int)>(lib, "socket_recv");
         REQUIRE(open.valid());
         {
-            skl::abix::dll::UniquePtr<Socket> s(open("10.0.0.1", 443), close.raw());
+            skl::abix::dll::UniquePtr<Socket> s(open("10.0.0.1", 443), close.raw().fn);
             REQUIRE(alive() == 1);
             send_(s.get(), "PING");
             char buf[16];

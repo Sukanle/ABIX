@@ -493,3 +493,27 @@ TEST_CASE("version helper macros pack and extract a semantic version") {
     REQUIRE(largest_minor == 99);
     REQUIRE(largest_patch == 99'999);
 }
+
+TEST_CASE("API-04.InterfaceRegistry can own a copied method table") {
+    using namespace skl::abix::poly;
+
+    InterfaceMethod methods[] = {
+        {InterfaceMethodHash{1, 2}, 100, 0, 0},
+        {InterfaceMethodHash{3, 4}, 200, 1, 0},
+    };
+    const InterfaceId id{0x1111, 0x2222};
+    const TypeId concrete{0x3333, 0x4444};
+    InterfaceImplementation impl{id, concrete, methods, 2, 1, 0};
+
+    InterfaceRegistry<4> registry;
+    REQUIRE(registry.add_owned(impl, methods) == InterfaceStatus::ok);
+
+    // Mutating the caller's table must not change what the registry resolves.
+    methods[0].entry = 0;
+    methods[1].entry = 0;
+    const auto *entry = registry.find(concrete, id, 1);
+    REQUIRE(entry != nullptr);
+    REQUIRE(entry->methods != methods);
+    CHECK(entry->methods[0].entry == 100);
+    CHECK(entry->methods[1].entry == 200);
+}

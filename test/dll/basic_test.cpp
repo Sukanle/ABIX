@@ -33,6 +33,54 @@ TEST_CASE("1.basic_math_linear_scan", "[basic][prompt1]") {
     log_info("mics table is plain POD, linear scan find_index(add) hit at index %u", (unsigned)idx);
 }
 
+TEST_CASE("API-01.try_call separates a zero result from a failure", "[dll][error]") {
+    using skl::abix::dll::CallError;
+    skl::abix::dll::Object lib;
+    REQUIRE(lib.load(dll_path("math_dll").c_str()));
+
+    int out = 99;
+    skl::abix::dll::Function<int(int, int)> add(lib, "add");
+    REQUIRE(add.valid());
+    CHECK(add.try_call(out, 2, 3) == CallError::none);
+    CHECK(out == 5);
+
+    skl::abix::dll::Function<int(int, int)> missing(lib, "does_not_exist");
+    int untouched = 42;
+    const CallError failure = missing.try_call(untouched, 2, 3);
+    CHECK(failure != CallError::none);
+    CHECK(untouched == 42);
+}
+
+TEST_CASE("API-03.a raw view detects a reloaded image", "[dll][lifetime]") {
+    skl::abix::dll::Object lib;
+    REQUIRE(lib.load(dll_path("math_dll").c_str()));
+
+    skl::abix::dll::Function<int(int, int)> add(lib, "add");
+    REQUIRE(add.valid());
+    auto view = add.raw();
+    REQUIRE(view.valid());
+    REQUIRE(view.fn != nullptr);
+    CHECK(add(1, 2) == 3);
+
+    REQUIRE(lib.reload(dll_path("math_dll").c_str()));
+    CHECK_FALSE(view.valid());   // the old image is retired
+    CHECK(view.fn != nullptr);   // but the pointer is still observable
+    CHECK(add(2, 3) == 5);       // operator() revalidates against the new image
+    CHECK(add.raw().valid());
+}
+
+TEST_CASE("API-02.Function owns the name it resolved with", "[dll][lifetime]") {
+    skl::abix::dll::Object lib;
+    REQUIRE(lib.load(dll_path("math_dll").c_str()));
+
+    std::string name = "add";
+    skl::abix::dll::Function<int(int, int)> add(lib, name.c_str());
+    REQUIRE(add.valid());
+    // The temporary the caller used must not be part of the handle's lifetime.
+    name.assign(64, 'x');
+    CHECK(add(2, 3) == 5);
+}
+
 TEST_CASE("2.cross_compiler_variant", "[cross][prompt2]") {
     log_info(
         "Test 2: the same function name yields consistent results across g++/clang/MSVC builds; only C types cross the "

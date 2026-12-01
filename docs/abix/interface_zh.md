@@ -20,6 +20,8 @@ C++ 虚调用并不只是从对象取出一个函数指针：它可能涉及多�
 
 这些是**契约而非布局事实**：它们不会改变 `TypeID` / `LayoutHash` / `ABIHash`。接口也可以写入 Metadata Region（扩展 kind 7–11），供消费端在运行时发现。
 
+**签名信任模型（SIG-02）。** `InterfaceMethodEntry.signature` 是 provider 提供的 checksum，`bind()` 只把它与消费端期望的哈希比较。它能发现无意漂移——过期的生成代码、错误的 adapter 表、版本混用——但**不是 ABI proof**：恶意 provider、谎报 method table 的 provider 或哈希碰撞不在其防护范围内。更强保证需要签名 artifact/manifest 与进程内公钥校验，属于独立设计。
+
 ## 与 C++ 虚函数对比
 
 同一件事——三个形状各自算面积，再对一组形状做多态调用——两种写法。左栏是 C++ 原生虚函数，右栏是 ABIX Interface；两段程序都输出 `area=9`、`area=12`、`area=10`，都能直接编译运行。
@@ -877,8 +879,12 @@ registry.unregister_module(control.id);   // 现在可以卸载
 **跨工具身份契约**：`InterfaceId` 由 `AMC::interface_identity` 与 `ABIX::poly::interface_id` 共同定义，算法完全一致：
 
 ```
-hash_text("ABIX-INTERFACE:" + 规范名 + ":" + 版本 + 按槽位排序的签名, 域 = 0x494E544552464143)
+"AMC-IFACE" + u16(2) + u32(name_length) + name bytes
+           + u32(interface_version) + u32(method_count)
+           + 按槽位排序的每个签名：u64(lo) + u64(hi)
 ```
+
+所有整数均为大端；字节串使用域 `0x494E544552464143` 哈希。长度前缀与方法数消除了旧 `"ABIX-INTERFACE:" + name + ":" + version` 形式的分隔符歧义。
 
 域标签是 8 字节 ASCII `"INTERFAC"`（`"INTERFACE"` 的大端截断，装不进 `uint64_t` 的是第 9 个字符 `E`），即字节 `49 4E 54 45 52 46 41 43`。它**作为整数混入哈希初始状态**（`lo ^= 域`、`hi += 域`），**不是**字节前缀；因此不存在字节序歧义，其他语言实现必须用同一个整数与同一混合方式，而不是 `reinterpret_cast` 整数的内存表示。
 
@@ -886,7 +892,7 @@ hash_text("ABIX-INTERFACE:" + 规范名 + ":" + 版本 + 按槽位排序的签�
 
 ### `Registry.h` —— 绑定期注册表
 
-`InterfaceRegistry<Capacity = 64>`：固定容量、无分配。注册与解析都是 setup 工作，线性扫描即可 ——它永远不在调用路径上。`add()` 是**注册**，`find()` 是**解析**。
+`InterfaceRegistry<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`：固定容量、无分配。默认 256 个接口，宿主可通过宏为更大的插件集覆盖。注册与解析都是 setup 工作，线性扫描即可 ——它永远不在调用路径上。`add()` 是**注册**，`find()` 是**解析**；需要 registry 比调用方 method table 活得更久时用 `add_owned()` 复制。
 
 在 64 位目标上，`InterfaceImplementation` 为 56 字节：两个 128 位 ID、方法表指针、`method_count`、`version`、保留的 `flags` 以及填充。因此 `InterfaceRegistry<8>` 为 464 字节（`8 * 56 + count/lookups`）。这是绑定期内存；通常一个共享 registry 比每个 controller 各带一个更合适。自定义紧凑记录可以去掉未使用的 `flags`（每项 48 字节）或减小容量，但会改变公共记录布局。
 
@@ -904,7 +910,7 @@ hash_text("ABIX-INTERFACE:" + 规范名 + ":" + 版本 + 按槽位排序的签�
 
 ### `Ref.h` —— 解析句柄
 
-`InterfaceRef<MaxMethods = 32>`：一次解析把绑定的适配器入口拷入按槽位索引的缓存，之后每次调用都是普通原生间接调用——没有逐次查找、名比较或类型检查。
+`InterfaceRef<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>`（默认 64）：一次解析把绑定的适配器入口拷入按槽位索引的缓存，之后每次调用都是普通原生间接调用——没有逐次查找、名比较或类型检查。
 
 | 方法                                                                          | 返回值            | 说明                                                                                                                                        |
 | ----------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -917,7 +923,7 @@ hash_text("ABIX-INTERFACE:" + 规范名 + ":" + 版本 + 按槽位排序的签�
 | `interface_id()` / `version()`                                                |                   | 已解析的接口身份 / 版本                                                                                                                     |
 | `method_count()`                                                              | `uint32_t`        | 实现跨越的槽位数（最高绑定槽 + 1）                                                                                                          |
 
-`query_interface<MaxMethods = 32, RegCap>(registry, object, concrete_type, interface_id, version = 0)` ——便利函数，按值返回 `InterfaceRef`；检查 `valid()`。
+`query_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS, RegCap>(registry, object, concrete_type, interface_id, version = 0)` ——便利函数，按值返回 `InterfaceRef`；检查 `valid()`。
 
 `InterfaceSlotCache<MaxMethods>` 是 `UniqueInterfaceProxy` 使用的紧凑存储：只保留对象句柄、最高已绑定槽和 adapter 入口；期望签名在 resolve 阶段校验后即丢弃。大小约为 `16 + 8 * MaxMethods` 字节，而 `InterfaceRef` 约为 `32 + 24 * MaxMethods`。需要 `interface_id()` / `version()` / `signature()` 诊断或独立裸句柄时用 `InterfaceRef`；每个对象的热路径用 proxy。
 
@@ -989,7 +995,7 @@ loading ──activate──▶ active ──begin_unload──▶ draining ─�
 
 `ModuleStatus`：`ok`、`already_registered`、`invalid_manifest`、`invalid_state`、`capacity_exceeded`、`interface_capacity_exceeded`、`duplicate_interface`、`not_registered`、`busy`。
 
-`ModuleRegistry<ModuleCapacity = 16, InterfaceCapacity = 128>`：
+`ModuleRegistry<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>`：
 
 | 方法                                    | 返回值                   | 说明                                                                                                                                                               |
 | --------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1003,14 +1009,14 @@ loading ──activate──▶ active ──begin_unload──▶ draining ─�
 
 多个模块可实现同一接口，查询返回全部且从不互相覆盖；请求版本精确匹配，`0` 取最新。
 
-`BoundInterface<MaxMethods = 32>` —— 已解析绑定 + 保持模块加载的租约；`valid()` 同时要求 `ref.valid()` 与 `lease.valid()`；只要对象存活，经 `ref` 调用就有效。`bind_interface<MaxMethods = 32>(binding, object)` —— 获取租约并解析；模块不再活跃时返回无效绑定（无租约、未解析）。
+`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` —— 已解析绑定 + 保持模块加载的租约；`valid()` 同时要求 `ref.valid()` 与 `lease.valid()`；只要对象存活，经 `ref` 调用就有效。`bind_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` —— 获取租约并解析；模块不再活跃时返回无效绑定（无租约、未解析）。
 
 ### `Discovery.h` —— 加载即发现
 
-| 符号                                                                                       | 类型              | 说明                                                                                            |
-| ------------------------------------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `DiscoveryResult`                                                                          | struct            | `manifest`（`ManifestStatus`）、`registration`（`ModuleStatus`）、`queried`（清单指针）、`ok()` |
-| `discover_module<ModuleCapacity = 16, InterfaceCapacity = 128>(module, control, registry)` | `DiscoveryResult` | 从已加载模块解析 `abix_module_query_v1`，`validate_manifest` 校验后 `register_module`           |
+| 符号                                                                                                                                                     | 类型              | 说明                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------- |
+| `DiscoveryResult`                                                                                                                                        | struct            | `manifest`（`ManifestStatus`）、`registration`（`ModuleStatus`）、`queried`（清单指针）、`ok()` |
+| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | 从已加载模块解析 `abix_module_query_v1`，`validate_manifest` 校验后 `register_module`           |
 
 平台导出表**只为这一个符号**被查询：不解码任何其它导出，也不从符号推断接口含义。缺入口、未知清单版本、结构损坏或重复声明都明确失败。成功后 `control` 变为 `active`。
 
@@ -1155,11 +1161,12 @@ struct ShapeTraits {
 
 `signatures` 按槽位索引，条目必须按 slot 顺序写。每个条目会与 provider 的 `InterfaceMethod.signature` 比较；`interface_id` 也会哈希同一组值。不符时返回 `signature_mismatch`，绝不会被静默调用。
 
-`method_signature(name, return_type, parameters, count)` 复刻 `AMC::signature_hash`：
+`method_signature(name, return_type, parameters, count)` 复刻 `AMC::signature_hash`。规范输入带版本号与长度前缀：
 
 ```
-name + decimal(return_type.lo) + decimal(return_type.hi)
-     + 每个参数：decimal(type.lo) + decimal(type.hi)
+"AMC-SIG" + u16(2) + u32(name_length) + name bytes + u32(parameter_count)
+          + u64(return_type.lo) + u64(return_type.hi)
+          + 每个参数：u64(type.lo) + u64(type.hi)
 ```
 
 域是 `0x5349474E41545552`（`"SIGNATUR"`），参数名不参与哈希。`name`/`parameters` 是 AMC 记录的**契约函数**的名字与参数，不是随手写的标签。若该函数的首参是对象句柄（常见的适配器约定），句柄就是第 0 个参数；自由函数没有句柄。AMC 生成的头文件里已经有精确的 `signatures` 数组，不确定时直接抄。

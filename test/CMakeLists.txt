@@ -55,6 +55,7 @@ set(ABIX_TEST_SOURCES
     dll/resource_test.cpp
     dll/version_test.cpp
     # interface, lease and owner contracts
+    interface/capacity_test.cpp
     interface/interface_dispatch_test.cpp
     interface/interface_dll_test.cpp
     interface/interface_module_test.cpp

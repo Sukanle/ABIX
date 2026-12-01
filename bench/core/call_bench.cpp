@@ -191,7 +191,7 @@ BENCHMARK(BM_ABIX_SmallFunction);
 static void BM_ABIX_Call_Raw(benchmark::State &state) {
     if (!setup_call_bench(state)) return;
     int a = 1, b = 2;
-    auto fn = g_add.raw();
+    auto fn = g_add.raw().fn;
     for (auto _ : state) {
         int r = fn(a, b);
         benchmark::DoNotOptimize(r);
@@ -212,7 +212,7 @@ static void BM_ABIX_HandleRcuBracket(benchmark::State &state) {
     if (!setup_call_bench(state)) return;
     // Resolve the raw pointer once: raw() itself takes a writer lock, which is
     // not part of what operator() does on the fast path.
-    auto fn = g_add.raw();
+    auto fn = g_add.raw().fn;
     auto &dom = skl::abix::rcu::Domain::instance();
     int a = 1, b = 2;
     for (auto _ : state) {
@@ -256,7 +256,7 @@ static void BM_ABIX_Call_Stamped(benchmark::State &state) {
     auto &dom = skl::abix::rcu::Domain::instance();
     const auto *table = g_math_lib->get_table();
     const auto index = g_add.index();
-    auto fn = g_add.raw();
+    auto fn = g_add.raw().fn;
     int a = 1, b = 2;
     for (auto _ : state) {
         const uint32_t stamp = g_table_generation.load(std::memory_order_acquire);

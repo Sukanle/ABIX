@@ -26,6 +26,24 @@ namespace skl::abix::dll {
 template<cc::tag C, typename Sig>
 class FunctionCC;
 
+// A raw function pointer plus the image it was resolved from. A reload swaps
+// `Control::image`; `valid()` then reports false instead of letting a caller
+// invoke a pointer whose module may be on its way out (API-03). The implicit
+// conversion keeps existing `raw()` call sites source-compatible; new code
+// should check `valid()` before using the pointer.
+template<typename FnPtr>
+struct RawFunction {
+    FnPtr fn = nullptr;
+    const Image *image = nullptr;
+    const Control *control = nullptr;
+
+    [[nodiscard]] bool valid() const noexcept {
+        return fn != nullptr && image != nullptr && control != nullptr && util::load_acquire(&control->image) == image;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
+    [[nodiscard]] explicit operator FnPtr() const noexcept { return fn; }
+};
+
 template<cc::tag C, typename R, typename... Args>
 class FunctionCC<C, R(Args...)> {
     static constexpr runtime::sig_t _sig = FnSig<R(Args...), C>::value;
@@ -39,11 +57,11 @@ public:
     FunctionCC &operator=(const FunctionCC &) = delete;
     FunctionCC(FunctionCC &&o) noexcept
         : _control(static_cast<SharedPtr<Control> &&>(o._control))
-        , _name(o._name)
+        , _name(static_cast<std::string &&>(o._name))
         , _name_hash(o._name_hash)
         , _index(o._index)
         , _valid(o._valid) {
-        o._name = nullptr;
+        o._name.clear();
         o._name_hash = 0;
         o._index = ~runtime::index_t{0};
         o._valid = false;
@@ -53,12 +71,12 @@ public:
         if (this != &o) {
             release_lib();
             _control = static_cast<SharedPtr<Control> &&>(o._control);
-            _name = o._name;
+            _name = static_cast<std::string &&>(o._name);
             _name_hash = o._name_hash;
             _index = o._index;
             _valid = o._valid;
             _verified_image = nullptr;
-            o._name = nullptr;
+            o._name.clear();
             o._name_hash = 0;
             o._index = ~runtime::index_t{0};
             o._valid = false;
@@ -76,6 +94,7 @@ public:
     // binding boundary.
     [[nodiscard]] CallError try_resolve(Object &lib, const char *name, runtime::version_t ver = 0) noexcept {
         release_lib();
+        if (name == nullptr) return CallError::invalid;
         _control = lib.control();
         _name = name;
         // The table stores (and the index probes) the 32-bit folded name hash, so
@@ -121,23 +140,51 @@ public:
     // is still the current one. A `reload()` (or `unload()` from another thread)
     // invalidates it. Use `operator()`, which revalidates on every call, or hold an
     // Interface lease, if the target has to stay valid across reloads.
-    FnPtr raw() const noexcept {
-        if (!valid()) return nullptr;
+    RawFunction<FnPtr> raw() const noexcept {
+        if (!valid()) return {};
         rcu::LockGuard guard(rcu::Domain::instance());
         auto *image = util::load_acquire(&_control->image);
-        if (!image || !image->export_table) return nullptr;
-        if (_index >= image->export_table->count) return nullptr;
+        if (!image || !image->export_table) return {};
+        if (_index >= image->export_table->count) return {};
         const auto &e = image->export_table->entries[_index];
         FnPtr fn = nullptr;
         memcpy(&fn, &e.fnptr, sizeof(fn));
-        return fn;
+        return RawFunction<FnPtr>{fn, image, _control.get()};
     }
 
+    // Compatibility call: the return value is `R{}` on failure and the reason is
+    // in `last_error()`. Prefer `try_call()` when 0/null is a valid result
+    // (API-01).
     R operator()(Args... args) const noexcept {
-        if (!_control) {
-            last_error() = CallError::not_loaded;
-            return default_ret();
+        if constexpr (std::is_void_v<R>) {
+            last_error() = invoke(nullptr, args...);
+            return;
+        } else {
+            R result{};
+            last_error() = invoke(&result, args...);
+            return result;
         }
+    }
+
+    // Explicit call form. Returns the failure reason and leaves `out` untouched
+    // when the call was not made. Does not read or write `last_error()`.
+    template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
+    CallError try_call(Out &out, Args... args) const noexcept {
+        return invoke(&out, args...);
+    }
+
+    // Void-returning explicit form.
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    CallError try_call(Args... args) const noexcept {
+        return invoke(nullptr, args...);
+    }
+
+private:
+    // Shared call body. `out` is null for a void return. It deliberately does
+    // not touch last_error(): the checked form reports through its return value,
+    // while operator() records the same result for diagnostic compatibility.
+    CallError invoke(R *out, Args... args) const noexcept {
+        if (!_control) return CallError::not_loaded;
 
         // Fast path. Enter the read section first, so the module cannot be
         // reclaimed while the call runs, then confirm the cached snapshot with a
@@ -164,68 +211,52 @@ public:
                 if (entry.name_hash == _name_hash && entry.sig == _sig && entry.fnptr != 0) {
                     FnPtr verified = nullptr;
                     memcpy(&verified, &entry.fnptr, sizeof(verified));
-                    last_error() = CallError::none;
                     if constexpr (std::is_void_v<R>) {
                         verified(args...);
-                        rcu::Domain::instance().exit();
-                        return;
                     } else {
                         R result = verified(args...);
-                        rcu::Domain::instance().exit();
-                        return result;
+                        *out = static_cast<R &&>(result);
                     }
+                    rcu::Domain::instance().exit();
+                    return CallError::none;
                 }
             }
             rcu::Domain::instance().exit();
         }
 
         // Slow path: full re-validation (state, table, bounds, hash + sig + name).
-        if (util::load_acquire(&_control->state) != static_cast<uint32_t>(rcu::State::active)) {
-            last_error() = CallError::not_loaded;
-            return default_ret();
-        }
+        if (util::load_acquire(&_control->state) != static_cast<uint32_t>(rcu::State::active))
+            return CallError::not_loaded;
         // Read the image *before* the table: the snapshot recorded below can then
         // only be older than the table it was validated against, and an image
         // that moved in between simply fails the pointer comparison next time.
         const Image *validated_against = util::load_acquire(&_control->image);
         const auto *t = enter_read();
-        if (!t) return default_ret();
+        if (!t) return CallError::unloading;
         if (_index >= t->count) {
             exit_read();
-            last_error() = CallError::table_changed;
-            return default_ret();
+            return CallError::table_changed;
         }
         const auto &e = t->entries[_index];
-        if (e.name_hash != _name_hash || e.sig != _sig || strcmp(e.name, _name) != 0) {
+        if (e.name_hash != _name_hash || e.sig != _sig || strcmp(e.name, _name.c_str()) != 0) {
             exit_read();
-            last_error() = CallError::table_changed;
-            return default_ret();
+            return CallError::table_changed;
         }
         if (e.fnptr == 0) {
             exit_read();
-            last_error() = CallError::invalid;
-            return default_ret();
+            return CallError::invalid;
         }
         FnPtr fn = nullptr;
         memcpy(&fn, &e.fnptr, sizeof(fn));
         util::store_relaxed(&_verified_image, validated_against);
-        last_error() = CallError::none;
         if constexpr (std::is_void_v<R>) {
             fn(args...);
-            exit_read();
         } else {
             R ret = fn(args...);
-            exit_read();
-            return ret;
+            *out = static_cast<R &&>(ret);
         }
-    }
-
-private:
-    static R default_ret() noexcept {
-        if constexpr (std::is_void_v<R>)
-            return;
-        else
-            return R{};
+        exit_read();
+        return CallError::none;
     }
 
     const runtime::Table *enter_read() const noexcept {
@@ -241,7 +272,7 @@ private:
 
     void release_lib() noexcept {
         _control = SharedPtr<Control>{};
-        _name = nullptr;
+        _name.clear();
         _name_hash = 0;
         _index = ~runtime::index_t{0};
         _valid = false;
@@ -249,7 +280,8 @@ private:
     }
 
     SharedPtr<Control> _control;
-    const char *_name = nullptr;
+    // Owned copy: callers may pass a temporary std::string::c_str() (API-02).
+    std::string _name;
     runtime::name_hash_t _name_hash = 0;
     runtime::index_t _index = ~runtime::index_t{0};
     bool _valid = false;

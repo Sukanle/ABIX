@@ -52,6 +52,13 @@ using InterfaceMethodHash = model::SignatureHash;
 // One interface method's adapter. `signature` is the method ABI signature hash
 // recorded by AMC; `entry` is the adapter entry point, called with the object
 // handle as its first argument. A zero `entry` means the slot is unbound.
+//
+// Trust model (SIG-02): `signature` is a provider-supplied checksum that `bind`
+// compares against the consumer's expected hash. It detects accidental drift
+// (stale generated code, a wrong adapter table, a version mix-up); it is not a
+// cryptographic proof and cannot stop a malicious provider or a hash collision.
+// A stronger guarantee needs signed artifacts/manifests and a process-local
+// public-key check, which is a separate design.
 struct InterfaceMethod {
     InterfaceMethodHash signature;
     uintptr_t entry;
@@ -85,6 +92,9 @@ struct InterfaceImplementation {
 // choice to make. A cross-language implementation must use the same integer and
 // the same mixing, not a byte-array prefix.
 constexpr uint64_t interface_identity_domain = 0X494E544552464143ULL;
+constexpr uint16_t interface_identity_encoding_version = 2;
+constexpr uint64_t signature_domain = 0X5349474E41545552ULL;
+constexpr uint16_t signature_encoding_version = 2;
 
 // A method's signature paired with its dispatch slot. Used to compute an
 // interface identity from a method list that is not yet in slot order.
@@ -93,39 +103,29 @@ struct InterfaceMethodKey {
     uint32_t slot;
 };
 
-// Hash one unsigned value as the decimal text AMC's `std::to_string` would
-// produce, continuing a canonical hash state. `interface_identity` builds its
-// input by concatenating decimal fields, so this must emit the same digits.
-constexpr util::CanonicalState interface_hash_u64(util::CanonicalState state, uint64_t value) noexcept {
-    char digits[20] = {};
-    uint32_t count = 0;
-    if (value == 0) digits[count++] = '0';
-    while (value != 0) {
-        digits[count++] = static_cast<char>('0' + value % 10);
-        value /= 10;
-    }
-    for (uint32_t i = count; i-- > 0;)
-        state = util::canonical_hash_byte(state, static_cast<uint8_t>(digits[i]));
-    return state;
-}
-
 // The interface identity for a canonical name, a version and method signatures
 // already ordered by slot. This is exactly the byte string and algorithm
 // `AMC::interface_identity` hashes, so a hand-written provider and AMC derive
 // the same id. `name` must be the same canonical spelling AMC uses.
+//
+// Canonical input: "AMC-IFACE" + u16 version + u32 name length + name bytes +
+// u32 interface version + u32 method count + each signature as two u64 values,
+// all integers big-endian. Lengths and counts remove the separator ambiguity.
 constexpr InterfaceId interface_id(
     const char *name, uint32_t version, const InterfaceMethodHash *signatures, size_t count) noexcept {
     util::CanonicalState state = util::canonical_hash_begin(interface_identity_domain);
-    state = util::canonical_hash_bytes(state, "ABIX-INTERFACE:", sizeof("ABIX-INTERFACE:") - 1);
-    for (size_t i = 0; name && name[i] != '\0'; ++i)
-        state = util::canonical_hash_byte(state, static_cast<uint8_t>(name[i]));
-    state = util::canonical_hash_byte(state, static_cast<uint8_t>(':'));
-    state = interface_hash_u64(state, version);
+    state = util::canonical_hash_bytes(state, "AMC-IFACE", sizeof("AMC-IFACE") - 1);
+    state = util::canonical_hash_u16_be(state, interface_identity_encoding_version);
+    size_t name_length = 0;
+    while (name != nullptr && name[name_length] != '\0')
+        ++name_length;
+    state = util::canonical_hash_u32_be(state, static_cast<uint32_t>(name_length));
+    state = util::canonical_hash_bytes(state, name, name_length);
+    state = util::canonical_hash_u32_be(state, version);
+    state = util::canonical_hash_u32_be(state, static_cast<uint32_t>(count));
     for (size_t i = 0; i < count; ++i) {
-        state = util::canonical_hash_byte(state, static_cast<uint8_t>(':'));
-        state = interface_hash_u64(state, signatures[i].lo);
-        state = util::canonical_hash_byte(state, static_cast<uint8_t>(':'));
-        state = interface_hash_u64(state, signatures[i].hi);
+        state = util::canonical_hash_u64_be(state, signatures[i].lo);
+        state = util::canonical_hash_u64_be(state, signatures[i].hi);
     }
     return InterfaceId{state.lo, state.hi};
 }
@@ -180,25 +180,31 @@ constexpr InterfaceId interface_id(
 }
 
 // AMC's method signature hash, matching `AMC::signature_hash` for the
-// [[interface]] path. The canonical input is concatenated without separators:
-//   name + decimal(return.lo) + decimal(return.hi)
-//   + for each parameter: decimal(type.lo) + decimal(type.hi)
-// Parameter names are deliberately absent: AMC does not hash them. `name` must
-// be the canonical spelling AMC records and the TypeIDs come from
-// `model::canonical_type_id` or an AMC artifact. This removes the 64-bit
-// constants from a hand-written contract, but it still needs the same inputs
-// AMC used: it cannot infer a C++ spelling such as `int32_t` (AMC keys that as
-// `prim:i32`) from the preprocessor.
+// [[interface]] path. Canonical input: "AMC-SIG" + u16 version + u32 name
+// length + name bytes + u32 parameter count + return TypeID + each parameter
+// TypeID, with TypeIDs encoded as two big-endian u64 values. Parameter names
+// are deliberately absent: AMC does not hash them. `name` must be the canonical
+// spelling AMC records and the TypeIDs come from `model::canonical_type_id` or
+// an AMC artifact. This removes the 64-bit constants from a hand-written
+// contract, but it still needs the same inputs AMC used: it cannot infer a C++
+// spelling such as `int32_t` (AMC keys that as `prim:i32`) from the
+// preprocessor.
 constexpr InterfaceMethodHash method_signature(
     const char *name, model::TypeId return_type, const model::TypeId *parameters, size_t count) noexcept {
-    util::CanonicalState state = util::canonical_hash_begin(0X5349474E41545552ULL);
-    for (size_t i = 0; name != nullptr && name[i] != '\0'; ++i)
-        state = util::canonical_hash_byte(state, static_cast<uint8_t>(name[i]));
-    state = interface_hash_u64(state, return_type.lo);
-    state = interface_hash_u64(state, return_type.hi);
+    util::CanonicalState state = util::canonical_hash_begin(signature_domain);
+    state = util::canonical_hash_bytes(state, "AMC-SIG", sizeof("AMC-SIG") - 1);
+    state = util::canonical_hash_u16_be(state, signature_encoding_version);
+    size_t name_length = 0;
+    while (name != nullptr && name[name_length] != '\0')
+        ++name_length;
+    state = util::canonical_hash_u32_be(state, static_cast<uint32_t>(name_length));
+    state = util::canonical_hash_bytes(state, name, name_length);
+    state = util::canonical_hash_u32_be(state, static_cast<uint32_t>(count));
+    state = util::canonical_hash_u64_be(state, return_type.lo);
+    state = util::canonical_hash_u64_be(state, return_type.hi);
     for (size_t i = 0; i < count; ++i) {
-        state = interface_hash_u64(state, parameters[i].lo);
-        state = interface_hash_u64(state, parameters[i].hi);
+        state = util::canonical_hash_u64_be(state, parameters[i].lo);
+        state = util::canonical_hash_u64_be(state, parameters[i].hi);
     }
     return InterfaceMethodHash{state.lo, state.hi};
 }

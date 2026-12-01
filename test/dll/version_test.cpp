@@ -77,7 +77,7 @@ TEST_CASE("18.version_evolution_guard", "[closed][prompt18]") {
     REQUIRE(alive_v2() == 0);
 
     {
-        skl::abix::dll::UniquePtr<Player> p(create_v2(1), destroy_v2.raw());
+        skl::abix::dll::UniquePtr<Player> p(create_v2(1), destroy_v2.raw().fn);
         REQUIRE((bool)p);
         int health_by_fn = get_health_v2(p.get());
         REQUIRE(health_by_fn == 200);

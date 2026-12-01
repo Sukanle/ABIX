@@ -97,7 +97,7 @@ amc-dump diff old.abix new.abix --json compatibility.json
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | `register_module(const ModuleDescriptor&)`                               | `runtime::RegisterStatus`；拒绝格式错误、重复、超容量或未解析引用的 module |
 | `register_module(const ModuleDescriptor&, uint32_t version)`             | 按版本注册；同一 `TypeID` 可跨版本以不同 layout 共存                       |
-| `find_by_id(TypeId)` / `find_by_name(const char*)`                       | 生成的 `runtime::RegistryEntry`，或 `nullptr`；`find_by_id` 返回最新版本   |
+| `find_by_id(TypeId)`                                                     | 生成的 `runtime::RegistryEntry`，或 `nullptr`；返回最新版本                |
 | `find_type(TypeId, uint32_t version)`                                    | 精确匹配该 `(TypeID, version)` 的 entry，或 `nullptr`                      |
 | `module_version(const ModuleDescriptor&)` / `parse_version(const char*)` | module version 字符串的前导十进制整数（`"2.1"` → `2`）                     |
 | `type_of<T>()`                                                           | 由生成的 `TypeTraits<T>::type_id` 选中的 entry                             |
@@ -270,7 +270,7 @@ if (!lib.unload(error)) {
 }
 ```
 
-`dll::Function::try_resolve()` 是对应的符号解析显式形式。原有 `load` / `reload` / `unload` / `resolve` 签名保留为写入 `last_error()` 的兼容包装。`operator()` 的热路径调用仍通过 `last_error()` 上报；调用需要返回状态时，使用带 `InterfaceStatus` 的 checked 接口路径。
+`dll::Function::try_resolve()` 是对应的符号解析显式形式。原有 `load` / `reload` / `unload` / `resolve` 签名保留为写入 `last_error()` 的兼容包装。`operator()` 的热路径调用仍通过 `last_error()` 上报；当 `0`/`nullptr` 是合法结果、必须区分失败时使用 `try_call(out, args...)`（API-01），或在 Interface 边界使用带 `InterfaceStatus` 的 checked 路径。
 
 ### `dll::Object`
 
@@ -545,16 +545,18 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 - `C` — 调用约定标签（`cc::tag::Cdecl` 或 `cc::tag::Stdcall`）
 - `Sig` — 函数签名（例如 `int(int, double)`）
 
-| 方法                          | 返回值      | 说明                                                                                                                                                                  |
-| ----------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`     | `void`      | 按名称和可选版本解析函数；写入 `last_error()`（兼容形式）                                                                                                             |
-| `try_resolve(lib, name, ver)` | `CallError` | 显式解析；返回结果，不触碰 `last_error()`                                                                                                                             |
-| `valid()`                     | `bool`      | 句柄是否有效且库已加载                                                                                                                                                |
-| `operator bool()`             | `bool`      | 同 `valid()`                                                                                                                                                          |
-| `index()`                     | `index_t`   | 表中的条目索引                                                                                                                                                        |
-| `handle_id()`                 | `uint64_t`  | 不透明句柄 ID（在重载中保持稳定）                                                                                                                                     |
-| `raw()`                       | `fn_type`   | 原始函数指针。它在读侧临界区**退出之后**才交给调用者，因此只在该句柄的 image 仍是当前 image 时有效：一次 reload 即失效（请重新解析，或改用每次都复核的 `operator()`） |
-| `operator()(Args...)`         | `R`         | 以类型安全方式调用函数                                                                                                                                                |
+| 方法                          | 返回值            | 说明                                                                                |
+| ----------------------------- | ----------------- | ----------------------------------------------------------------------------------- |
+| `resolve(lib, name, ver)`     | `void`            | 按名称和可选版本解析函数；写入 `last_error()`（兼容形式）                           |
+| `try_resolve(lib, name, ver)` | `CallError`       | 显式解析；返回结果，不触碰 `last_error()`                                           |
+| `valid()`                     | `bool`            | 句柄是否有效且库已加载                                                              |
+| `operator bool()`             | `bool`            | 同 `valid()`                                                                        |
+| `index()`                     | `index_t`         | 表中的条目索引                                                                      |
+| `handle_id()`                 | `uint64_t`        | 不透明句柄 ID（在重载中保持稳定）                                                   |
+| `raw()`                       | `RawFunction<Fn>` | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`（API-03） |
+| `operator()(Args...)`         | `R`               | 兼容调用：失败返回 `R{}` 并写入 `last_error()`                                      |
+| `try_call(out, Args...)`      | `CallError`       | 显式调用：仅在成功时写入 `out` 并返回失败原因；不读写 `last_error()`                |
+| `try_call(Args...)`           | `CallError`       | 返回 `void` 的显式调用                                                              |
 
 **`operator()` 的行为：**
 
@@ -1022,6 +1024,17 @@ struct ErrorCode final {
 
 零值配非零 domain 仍是成功，但不是规范形式。跨序列化或 ABI 边界前应规范化非规范值。
 
+### `Status` / `Result<T>`
+
+`Error/Status.h` 与 `Error/Result.h` 是 `ErrorCode` 之上的 C++ 进程内 facade：
+
+```cpp
+struct Status { ErrorCode code; bool ok() const; ErrorCode error() const; };
+template<class T> struct Result { ErrorCode code; T value; bool ok() const; };
+```
+
+`Status` 不给 `ErrorCode` 增加状态；`Result<T>` 携带 payload 与同一固定布局身份。子系统的枚举仍是各自边界上的精确词汇，跨边界时用 `to_error_code()` 转换。`last_error()` 只作诊断；checked API（例如 `Function::try_call`）必须显式返回状态，不能要求调用方读取 TLS。
+
 ### Domain
 
 ```cpp
@@ -1151,7 +1164,7 @@ void host_example() {
     auto destroy = dll::Function<void(Resource *)>(rlib, "destroy_resource");
 
     {
-        dll::UniquePtr<Resource> res(create(42), destroy.raw());
+        dll::UniquePtr<Resource> res(create(42), destroy.raw().fn);
         // res 超出作用域时资源自动销毁
     }
 

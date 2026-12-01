@@ -20,6 +20,8 @@ ABIX therefore does **not** standardise any private vtable. It defines an interf
 
 These are **contracts, not layout facts**: they never change `TypeID` / `LayoutHash` / `ABIHash`. Interfaces can also be carried in the metadata region (extension kinds 7–11) so a consumer discovers them at run time.
 
+**Signature trust model (SIG-02).** `InterfaceMethodEntry.signature` is a provider-supplied checksum that `bind()` compares against the consumer's expected hash. It catches accidental drift — stale generated code, the wrong adapter table, a version mix-up — but it is not an ABI proof: a malicious provider, a provider that lies about its table, or a hash collision is outside its scope. Stronger assurance needs signed artifacts/manifests and a process-local public-key check, which is a separate design.
+
 ## Compared with C++ virtual functions
 
 The same task — three shapes each computing an area, then one polymorphic call over a set of shapes — written two ways. The left column is a native C++ virtual function; the right column is ABIX Interface. Both programs print `area=9`, `area=12` and `area=10`, and both compile and run as shown.
@@ -863,9 +865,12 @@ The symbols below come from `SKL/ABIX/ABIX.h`. Everything lives in namespace `sk
 **Cross-tool identity contract.** `InterfaceId` is defined identically by `AMC::interface_identity` and `ABIX::poly::interface_id`:
 
 ```
-hash_text("ABIX-INTERFACE:" + canonical_name + ":" + version + slot-ordered signatures,
-          domain = 0x494E544552464143)
+"AMC-IFACE" + u16(2) + u32(name_length) + name bytes
+           + u32(interface_version) + u32(method_count)
+           + for each slot-ordered signature: u64(lo) + u64(hi)
 ```
+
+All integers are big-endian, and the bytes are hashed with domain `0x494E544552464143`. The length prefix and method count remove the separator ambiguity of the old `"ABIX-INTERFACE:" + name + ":" + version` form.
 
 The domain tag is the 8-byte ASCII `"INTERFAC"` — a big-endian truncation of `"INTERFACE"` (the 9th byte, `E`, does not fit a `uint64_t`) — i.e. bytes `49 4E 54 45 52 46 41 43`. It is **mixed into the hash's initial state as an integer** (`lo ^= domain`, `hi += domain`), **not** used as a byte prefix. There is therefore no endianness choice to make; another language must use the same integer and the same mixing, not `reinterpret_cast` the integer's memory.
 
@@ -895,7 +900,7 @@ The seeds are shared with ABIX's own `fnv1a`: `lo` starts from the standard **FN
 
 ### `Registry.h` — binding-time registry
 
-`InterfaceRegistry<Capacity = 64>`: fixed capacity, allocation-free. Adding and resolving are setup work, so a linear scan is fine — it never runs on the call path. `add()` **registers**, `find()` **resolves**.
+`InterfaceRegistry<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`: fixed capacity, allocation-free. The default is 256 interfaces, and a host overrides the macro for a larger plugin set. Adding and resolving are setup work, so a linear scan is fine — it never runs on the call path. `add()` **registers**, `find()` **resolves**; `add_owned()` copies the method table when the registry must outlive the caller's table.
 
 On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the method pointer, `method_count`, `version`, the reserved `flags` and padding. `InterfaceRegistry<8>` is therefore 464 bytes (`8 * 56 + count/lookups`). This is bind-time memory; one shared registry is usually preferable to one per controller. A custom compact record can drop the unused `flags` field (48 bytes per entry) or use a smaller capacity, but that changes the public record layout.
 
@@ -913,7 +918,7 @@ On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the m
 
 ### `Ref.h` — resolved handle
 
-`InterfaceRef<MaxMethods = 32>`: one resolve copies the bound adapter pointers into a slot-indexed cache; every call afterwards is a plain native indirect call — no per-call lookup, name comparison or type inspection.
+`InterfaceRef<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` (default 64): one resolve copies the bound adapter pointers into a slot-indexed cache; every call afterwards is a plain native indirect call — no per-call lookup, name comparison or type inspection.
 
 | Method                                                                        | Return            | Description                                                                                                                                                                                                  |
 | ----------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -926,7 +931,7 @@ On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the m
 | `interface_id()` / `version()`                                                |                   | Resolved interface identity / version                                                                                                                                                                        |
 | `method_count()`                                                              | `uint32_t`        | Slots spanned by the implementation (highest bound slot + 1)                                                                                                                                                 |
 
-`query_interface<MaxMethods = 32, RegCap>(registry, object, concrete_type, interface_id, version = 0)` — convenience that returns an `InterfaceRef` by value; check `valid()`.
+`query_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS, RegCap>(registry, object, concrete_type, interface_id, version = 0)` — convenience that returns an `InterfaceRef` by value; check `valid()`.
 
 `InterfaceSlotCache<MaxMethods>` is the compact storage used by `UniqueInterfaceProxy`. It keeps only the object handle, the highest bound slot and the adapter entries; expected signatures are verified during resolve and then discarded. Its size is roughly `16 + 8 * MaxMethods` bytes instead of `InterfaceRef`'s `32 + 24 * MaxMethods`. Use `InterfaceRef` when you need `interface_id()` / `version()` / `signature()` diagnostics or a standalone raw handle; use a proxy for the per-object path.
 
@@ -998,7 +1003,7 @@ A lease is held for the duration of an active call or a live object handle. This
 
 `ModuleStatus`: `ok`, `already_registered`, `invalid_manifest`, `invalid_state`, `capacity_exceeded`, `interface_capacity_exceeded`, `duplicate_interface`, `not_registered`, `busy`.
 
-`ModuleRegistry<ModuleCapacity = 16, InterfaceCapacity = 128>`:
+`ModuleRegistry<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>`:
 
 | Method                                  | Return                   | Description                                                                                                                                                                                                                                |
 | --------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1012,14 +1017,14 @@ A lease is held for the duration of an active call or a live object handle. This
 
 Several modules may implement one interface; queries return all of them and never overwrite one with another; a version is exact when requested and "newest" when `0` is requested.
 
-`BoundInterface<MaxMethods = 32>` — a resolved binding plus the lease that keeps its module loaded; `valid()` requires both `ref.valid()` and `lease.valid()`. Calling through `ref` is only valid while this object is alive. `bind_interface<MaxMethods = 32>(binding, object)` — acquires the lease and resolves; returns an invalid binding (no lease, unresolved ref) when the module is no longer active.
+`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` — a resolved binding plus the lease that keeps its module loaded; `valid()` requires both `ref.valid()` and `lease.valid()`. Calling through `ref` is only valid while this object is alive. `bind_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` — acquires the lease and resolves; returns an invalid binding (no lease, unresolved ref) when the module is no longer active.
 
 ### `Discovery.h` — load and discover
 
-| Symbol                                                                                     | Type              | Description                                                                                                         |
-| ------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `DiscoveryResult`                                                                          | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`            |
-| `discover_module<ModuleCapacity = 16, InterfaceCapacity = 128>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query_v1` from a loaded module, validates it with `validate_manifest`, then `register_module` |
+| Symbol                                                                                                                                                   | Type              | Description                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `DiscoveryResult`                                                                                                                                        | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`            |
+| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query_v1` from a loaded module, validates it with `validate_manifest`, then `register_module` |
 
 The platform export table is consulted for **that one symbol only**: no other export is decoded and no interface meaning is inferred from a symbol. A missing entry, an unknown manifest version, a malformed manifest or a duplicate declaration all fail explicitly. On success `control` becomes `active`.
 
@@ -1165,14 +1170,15 @@ struct ShapeTraits {
 
 `signatures` is indexed by slot, so write the entries in slot order. Each entry is compared with the provider's `InterfaceMethod.signature`, and `interface_id` hashes the same values; a mismatch is reported as `signature_mismatch`, never called silently.
 
-`method_signature(name, return_type, parameters, count)` reproduces `AMC::signature_hash`:
+`method_signature(name, return_type, parameters, count)` reproduces `AMC::signature_hash`. The canonical input is versioned and length-prefixed:
 
 ```
-name + decimal(return_type.lo) + decimal(return_type.hi)
-     + for each parameter: decimal(type.lo) + decimal(type.hi)
+"AMC-SIG" + u16(2) + u32(name_length) + name bytes + u32(parameter_count)
+          + u64(return_type.lo) + u64(return_type.hi)
+          + for each parameter: u64(type.lo) + u64(type.hi)
 ```
 
-with domain `0x5349474E41545552` (`"SIGNATUR"`). Parameter names are not hashed. `name` and `parameters` are those of the **contract function** AMC recorded, not an arbitrary label. If that function takes the object handle first (the usual adapter convention), the handle is parameter 0 and belongs in `parameters`; a free function has no handle. AMC already emits the exact `signatures` array in the generated header — copy it when in doubt.
+All integers are big-endian, with domain `0x5349474E41545552` (`"SIGNATUR"`). Parameter names are not hashed. `name` and `parameters` are those of the **contract function** AMC recorded, not an arbitrary label. If that function takes the object handle first (the usual adapter convention), the handle is parameter 0 and belongs in `parameters`; a free function has no handle. AMC already emits the exact `signatures` array in the generated header — copy it when in doubt.
 
 The parameter list can be passed in three equivalent, allocation-free forms:
 

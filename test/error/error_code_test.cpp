@@ -181,3 +181,30 @@ TEST_CASE("error_code.maps_manifest_status", "[error][abi]") {
     CHECK(unknown.value == 250);
     CHECK(is_canonical(unknown));
 }
+
+TEST_CASE("error_code.status_and_result_facade", "[error][status]") {
+    using namespace skl::abix;
+
+    Status ok;
+    CHECK(ok.ok());
+    CHECK(static_cast<bool>(ok));
+    CHECK(is_success(ok.error()));
+
+    Status failed{to_error_code(dll::CallError::not_found)};
+    CHECK_FALSE(failed.ok());
+    CHECK(failed.error().domain == call_domain);
+    CHECK(failed.error().value == static_cast<int32_t>(dll::CallError::not_found));
+
+    Result<int> empty;
+    CHECK(empty.ok());
+    CHECK(*empty == 0);
+
+    Result<int> value{7};
+    CHECK(value.ok());
+    CHECK(*value == 7);
+
+    const Result<int> failure = Result<int>::failure(to_error_code(dll::CallError::invalid));
+    CHECK_FALSE(failure.ok());
+    CHECK(failure.status().error().domain == call_domain);
+    CHECK(*failure == 0);   // the payload is not published as valid
+}

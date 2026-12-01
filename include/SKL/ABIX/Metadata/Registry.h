@@ -21,6 +21,10 @@
 #include "SKL/ABIX/Model/ABI.h"
 #include "SKL/ABIX/Model/Bootstrap.h"
 
+#ifndef SKL_ABIX_METADATA_REGISTRY_CAPACITY
+#  define SKL_ABIX_METADATA_REGISTRY_CAPACITY 256
+#endif
+
 namespace skl::abix::metadata {
 
 enum class RegisterStatus : uint32_t {
@@ -49,9 +53,10 @@ struct RegistryEntry {
     uint64_t bootstrap_hash;
 };
 
-template<size_t Capacity = 64>
+template<size_t Capacity = SKL_ABIX_METADATA_REGISTRY_CAPACITY>
 class Registry {
 public:
+    static constexpr size_t capacity() noexcept { return Capacity; }
     using Entry = RegistryEntry;
 
     RegisterStatus register_type(

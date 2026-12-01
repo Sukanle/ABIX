@@ -22,6 +22,21 @@
 
 #include "SKL/ABIX/Interface/Contract.h"
 
+// Host-tunable interface capacities (CAP-01). These are explicit defaults, not
+// hidden maxima: a host with a larger plugin set overrides them in its build.
+#ifndef SKL_ABIX_INTERFACE_REGISTRY_CAPACITY
+#  define SKL_ABIX_INTERFACE_REGISTRY_CAPACITY 256
+#endif
+#ifndef SKL_ABIX_INTERFACE_REF_METHODS
+#  define SKL_ABIX_INTERFACE_REF_METHODS 64
+#endif
+#ifndef SKL_ABIX_MODULE_REGISTRY_CAPACITY
+#  define SKL_ABIX_MODULE_REGISTRY_CAPACITY 64
+#endif
+#ifndef SKL_ABIX_MODULE_INTERFACE_CAPACITY
+#  define SKL_ABIX_MODULE_INTERFACE_CAPACITY 512
+#endif
+
 namespace skl::abix::poly {
 
 // Binding-time registry of interface implementations. Adding and resolving are
@@ -33,9 +48,15 @@ namespace skl::abix::poly {
 // registry has been populated and is no longer mutated, concurrent `find()`
 // calls are safe; the diagnostic lookup counter is a relaxed atomic so it does
 // not introduce a data race on that read-only path.
-template<size_t Capacity = 64>
+//
+// Lifetime: `add()` borrows the provider's method table (API-04). Use
+// `add_owned()` when the registry must outlive the caller's table; it copies
+// the methods into the registry's fixed storage.
+template<size_t Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY, size_t MethodCapacity = Capacity * 4>
 class InterfaceRegistry {
 public:
+    static constexpr size_t capacity() noexcept { return Capacity; }
+    static constexpr size_t method_capacity() noexcept { return MethodCapacity; }
     InterfaceStatus add(const InterfaceImplementation &impl) noexcept {
         if (impl.interface_id == InterfaceId{}
             || impl.concrete_type == model::TypeId{}
@@ -47,6 +68,29 @@ public:
             return InterfaceStatus::duplicate_implementation;
         if (_count == Capacity) return InterfaceStatus::capacity_exceeded;
         _entries[_count++] = impl;
+        return InterfaceStatus::ok;
+    }
+
+    // Owning variant of `add()`: copies the provider's method table into the
+    // registry. The copied entries stay valid for the registry's lifetime.
+    template<size_t MethodCount>
+    InterfaceStatus add_owned(
+        const InterfaceImplementation &impl, const InterfaceMethod (&methods)[MethodCount]) noexcept {
+        if (impl.method_count > MethodCount) return InterfaceStatus::invalid_table;
+        if (_method_count + impl.method_count > MethodCapacity) return InterfaceStatus::capacity_exceeded;
+        if (impl.interface_id == InterfaceId{} || impl.concrete_type == model::TypeId{})
+            return InterfaceStatus::invalid_table;
+        if (find_exact(impl.concrete_type, impl.interface_id, impl.version) != nullptr)
+            return InterfaceStatus::duplicate_implementation;
+        if (_count == Capacity) return InterfaceStatus::capacity_exceeded;
+
+        InterfaceImplementation copy = impl;
+        if (impl.method_count != 0) {
+            memcpy(&_methods[_method_count], methods, sizeof(InterfaceMethod) * impl.method_count);
+            copy.methods = &_methods[_method_count];
+            _method_count += impl.method_count;
+        }
+        _entries[_count++] = copy;
         return InterfaceStatus::ok;
     }
 
@@ -101,7 +145,9 @@ private:
     }
 
     InterfaceImplementation _entries[Capacity == 0 ? 1 : Capacity]{};
+    InterfaceMethod _methods[MethodCapacity == 0 ? 1 : MethodCapacity]{};
     size_t _count = 0;
+    size_t _method_count = 0;
     mutable std::atomic<size_t> _lookups{0};
 };
 

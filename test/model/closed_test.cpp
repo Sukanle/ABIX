@@ -48,7 +48,7 @@ TEST_CASE("15.closed_source_type_access", "[closed][prompt15]") {
     SECTION("15a.basic_access") {
         INFO("15a: basic create, read/write public fields, auto-destroy");
         {
-            skl::abix::dll::UniquePtr<Player> player(create(42), destroy.raw());
+            skl::abix::dll::UniquePtr<Player> player(create(42), destroy.raw().fn);
             REQUIRE((bool)player);
             REQUIRE(alive() == 1);
             PlayerPublic *pp = pub(player.get());
@@ -78,7 +78,7 @@ TEST_CASE("15.closed_source_type_access", "[closed][prompt15]") {
 
     SECTION("15b.direct_field_access") {
         INFO("15b: read/write directly through safe facade offsets (bypassing function accessors)");
-        skl::abix::dll::UniquePtr<Player> player(create(99), destroy.raw());
+        skl::abix::dll::UniquePtr<Player> player(create(99), destroy.raw().fn);
         REQUIRE((bool)player);
         auto *pp = pub(player.get());
 
@@ -158,7 +158,7 @@ TEST_CASE("17.closed_cross_crt", "[closed][prompt17][cross]") {
     REQUIRE(alive() == 0);
 
     {
-        skl::abix::dll::UniquePtr<Player> player(create(77), destroy.raw());
+        skl::abix::dll::UniquePtr<Player> player(create(77), destroy.raw().fn);
         REQUIRE((bool)player);
         REQUIRE(alive() == 1);
         REQUIRE(get_health(player.get()) == 100);

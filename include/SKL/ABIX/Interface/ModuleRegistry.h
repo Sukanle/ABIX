@@ -86,9 +86,13 @@ constexpr const char *to_string(ModuleStatus status) noexcept {
 // caller (lookups return pointers into an array that compacts on unregister).
 // The lifecycle half is safe to drive from many threads: leases may be acquired
 // and released concurrently with `unregister_module`.
-template<size_t ModuleCapacity = 16, size_t InterfaceCapacity = 128>
+template<size_t ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY,
+    size_t InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>
 class ModuleRegistry {
 public:
+    static constexpr size_t module_capacity() noexcept { return ModuleCapacity; }
+    static constexpr size_t interface_capacity() noexcept { return InterfaceCapacity; }
+
     ModuleStatus register_module(ModuleControl &control, const ModuleManifest &manifest) noexcept {
         const ManifestStatus manifest_status = validate_manifest(&manifest);
         if (manifest_status != ManifestStatus::ok) return ModuleStatus::invalid_manifest;
@@ -221,7 +225,7 @@ private:
 
 // A resolved module interface binding plus the lease that keeps its module
 // loaded. Calling through `ref` is only valid while this object is alive.
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 struct BoundInterface {
     InterfaceRef<MaxMethods> ref;
     ModuleLease lease;
@@ -232,7 +236,7 @@ struct BoundInterface {
 // Resolve a discovered module interface against a provider object and hold a
 // lease. Returns an invalid binding (no lease, unresolved ref) when the module
 // is no longer active.
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 inline BoundInterface<MaxMethods> bind_interface(const ModuleInterface &binding, void *object) noexcept {
     BoundInterface<MaxMethods> result;
     if (binding.control == nullptr) return result;

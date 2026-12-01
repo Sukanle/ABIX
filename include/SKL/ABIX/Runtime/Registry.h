@@ -12,6 +12,13 @@
 #include "SKL/ABIX/Metadata/Registry.h"
 #include "SKL/ABIX/Metadata/Descriptor.h"
 
+#ifndef SKL_ABIX_RUNTIME_REGISTRY_CAPACITY
+#  define SKL_ABIX_RUNTIME_REGISTRY_CAPACITY 256
+#endif
+#ifndef SKL_ABIX_METADATA_REGISTRY_CAPACITY
+#  define SKL_ABIX_METADATA_REGISTRY_CAPACITY 256
+#endif
+
 namespace skl::abix::runtime {
 
 // Generated projections may specialize this trait for their native C++ type.
@@ -40,9 +47,15 @@ struct RegistryEntry {
     uint32_t version;
 };
 
-template<size_t Capacity = 64>
+// Lifetime contract (API-04): registration borrows the ModuleDescriptor's
+// `types`, `canonical_types`, `canonical_layouts`, `functions` and `symbols`
+// arrays; the registry does not deep-copy them. Generated descriptors are static
+// storage that outlives any registry. A hand-written descriptor must keep those
+// arrays alive for as long as the registry can return their entries.
+template<size_t Capacity = SKL_ABIX_RUNTIME_REGISTRY_CAPACITY>
 class Registry {
 public:
+    static constexpr size_t capacity() noexcept { return Capacity; }
     using CanonicalRegistry = metadata::Registry<Capacity>;
 
     RegisterStatus register_module(const metadata::ModuleDescriptor &module) noexcept {
@@ -175,11 +188,10 @@ public:
         return parse_version(module.version);
     }
 
-    // Name lookup is intentionally omitted in the compact descriptor build.
-    // Name strings live in a separate .abix.names section (or external .abix
-    // file) for diagnostic use only; runtime contract validation uses type_id.
-    // Use type_of<T>() or find_by_id() for runtime queries.
-    const RegistryEntry *find_by_name(const char *) const noexcept { return nullptr; }
+    // Name lookup is intentionally not part of the runtime registry. Name
+    // strings live in a separate .abix.names section (or external .abix file)
+    // for diagnostic use only; runtime contract validation uses type_id. Use
+    // type_of<T>() or find_by_id() for runtime queries.
 
     template<typename T>
     const RegistryEntry *type_of() const noexcept {

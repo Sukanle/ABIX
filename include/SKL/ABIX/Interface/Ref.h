@@ -30,9 +30,10 @@ namespace skl::abix::poly {
 // The provider's object must outlive the handle and must be the object the
 // adapters were generated for (the handle creator owns the correct pointer and
 // any `this` adjustment).
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 class InterfaceRef {
 public:
+    static constexpr size_t method_capacity() noexcept { return MaxMethods; }
     InterfaceRef() noexcept = default;
 
     // Resolve (concrete_type, interface_id, version) once. `object` is the
@@ -146,7 +147,7 @@ private:
 
 // Query convenience: resolve an interface handle for one object. Returns the
 // handle by value; check `valid()` or the status.
-template<size_t MaxMethods = 32, size_t RegistryCapacity>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS, size_t RegistryCapacity>
 inline InterfaceRef<MaxMethods> query_interface(const InterfaceRegistry<RegistryCapacity> &registry, void *object,
     model::TypeId concrete_type, InterfaceId interface_id, uint32_t version = 0) noexcept {
     InterfaceRef<MaxMethods> ref;
@@ -196,7 +197,7 @@ InterfaceStatus fill_slot_entries(uintptr_t *entries, uint32_t &highest, const I
 // object handle, the highest bound slot and the adapter entries; provider
 // signatures are checked during resolve and then discarded. This is the
 // per-proxy path, not a general-purpose InterfaceRef.
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 class InterfaceSlotCache {
 public:
     InterfaceSlotCache() noexcept = default;
@@ -270,7 +271,7 @@ private:
 // objects of the same concrete implementation. Build it once (from a registry
 // or a provider method table), keep it alive, and pass it to each proxy. The
 // table owns no object handle; the proxy supplies that per instance.
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 class InterfaceSlotTable {
 public:
     InterfaceSlotTable() noexcept = default;
