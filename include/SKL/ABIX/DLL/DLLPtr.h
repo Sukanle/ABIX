@@ -18,8 +18,6 @@
 
 #include "SKL/ABIX/DLL/UniquePtr.h"   // IWYU pragma: keep
 #include "SKL/ABIX/DLL/RefPtr.h"      // IWYU pragma: keep
-#include "SKL/ABIX/DLL/ViewPtr.h"     // IWYU pragma: keep
 #include "SKL/ABIX/DLL/SharedPtr.h"   // IWYU pragma: keep
-#include "SKL/ABIX/DLL/WeakPtr.h"     // IWYU pragma: keep
 
 #endif

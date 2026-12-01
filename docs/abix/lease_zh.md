@@ -4,7 +4,7 @@
   中文 · <a href="lease.md">English</a>
 </p>
 
-> **状态：ABIX v0.3.x 契约冻结；ABIX 头文件与 mock Host 测试已实现；AMC 参考 Host 与 C++/Rust/Zig interop 已在 Linux、macOS、Windows 验证（测试矩阵 1–10）。** 本文定义 ABIX 侧的跨语言模块 lease C ABI 契约。ABIX 在 `include/SKL/ABIX/Interface/LeaseABI.h` 提供 C 类型和状态映射，在 `test/interface/lease_abi_test.cpp` 提供 mock Host 契约测试。Host（例如 AMC）提供 function table 实现和 registry。ABIX 不导出全局 lease 符号，也不依赖 AMC。
+> **状态：ABIX v0.3.x 契约冻结；ABIX 头文件与 mock Host 测试已实现；AMC 参考 Host 与 C++/Rust/Zig interop 已在 Linux、macOS、Windows 验证（测试矩阵 1–10）。** 本文定义 ABIX 侧的跨语言模块 lease C ABI 契约。ABIX 在 `include/SKL/ABIX/Interface/OwnerLeaseABI.h` 提供 C 类型和状态映射，在 `test/interface/lease_abi_test.cpp` 提供 mock Host 契约测试。Host（例如 AMC）提供 function table 实现和 registry。ABIX 不导出全局 lease 符号，也不依赖 AMC。
 
 ## 目的
 
@@ -195,7 +195,7 @@ Acquire Lease
 - acquire 必须早于对象交付；不能出现 create/acquire 窗口。
 - 创建失败时立即释放 lease。
 - `owner::handle` 仍是模块/所有权身份，用于诊断和关联；其规范 C 拼写是 `abix_owner_handle`。
-- `owner::ref`（C++）内部持有同语义 lease。
+- `owner::guard`（C++）内部持有同语义 lease。
 - Rust/Zig wrapper 持有 `object + destroy + lease`，在 `Drop` / `deinit()` 中先 destroy 后 release。
 - `destroy` 必须有 no-unwind 契约。
 
@@ -227,7 +227,7 @@ ABIX 不得依赖 AMC 实现细节。AMC 不得向 Rust/Zig 暴露 `ModuleContro
 
 | 层                             | 状态                                                                             |
 | ------------------------------ | -------------------------------------------------------------------------------- |
-| ABIX C ABI 头文件              | `include/SKL/ABIX/Interface/LeaseABI.h`                                          |
+| ABIX C ABI 头文件              | `include/SKL/ABIX/Interface/OwnerLeaseABI.h`                                     |
 | ABIX 状态映射                  | `abix::to_error_code(abix_status)`                                               |
 | ABIX 契约测试                  | `test/interface/lease_abi_test.cpp`，使用 mock Host registry                     |
 | Host registry / function table | AMC 参考实现位于 `tests/interop/lease/`；interop 已在 Linux、macOS、Windows 验证 |

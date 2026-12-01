@@ -162,7 +162,7 @@ static void BM_ABIX_Call(benchmark::State &state) {
     if (!setup_call_bench(state)) return;
     int a = 1, b = 2;
     for (auto _ : state) {
-        int r = g_add(a, b);
+        int r = *g_add.call(a, b);
         benchmark::DoNotOptimize(r);
     }
 }
@@ -172,7 +172,7 @@ static void BM_ABIX_TinyFunction(benchmark::State &state) {
     if (!setup_call_bench(state)) return;
     int a = 1, b = 2;
     for (auto _ : state) {
-        int r = g_add(a, b);
+        int r = *g_add.call(a, b);
         benchmark::DoNotOptimize(r);
     }
 }
@@ -182,7 +182,7 @@ static void BM_ABIX_SmallFunction(benchmark::State &state) {
     if (!setup_call_bench(state)) return;
     int v = 42;
     for (auto _ : state) {
-        int r = g_e_0000(v);
+        int r = *g_e_0000.call(v);
         benchmark::DoNotOptimize(r);
     }
 }
@@ -199,9 +199,9 @@ static void BM_ABIX_Call_Raw(benchmark::State &state) {
 }
 BENCHMARK(BM_ABIX_Call_Raw);
 
-// --- Decomposition of the per-call cost in Function::operator() -------------
+// --- Decomposition of the per-call cost in Function::call() ------------------
 //
-// `Function::operator()` (SKL/ABIX/DLL/Function.h) does, per call: a state load, an
+// `Function::call()` (SKL/ABIX/DLL/Function.h) does, per call: a state load, an
 // RCU enter/exit bracket, a bounds check, a hash+sig verification, a strcmp of
 // the entry name, then an indirect call. These two benchmarks isolate the parts
 // so the ~6 ns delta against BM_ABIX_Call_Raw can be attributed instead of
@@ -211,7 +211,7 @@ BENCHMARK(BM_ABIX_Call_Raw);
 static void BM_ABIX_HandleRcuBracket(benchmark::State &state) {
     if (!setup_call_bench(state)) return;
     // Resolve the raw pointer once: raw() itself takes a writer lock, which is
-    // not part of what operator() does on the fast path.
+    // not part of what call() does on the fast path.
     auto fn = g_add.raw().fn;
     auto &dom = skl::abix::rcu::Domain::instance();
     int a = 1, b = 2;
@@ -239,7 +239,7 @@ BENCHMARK(BM_Strcmp_ShortName);
 
 // --- Prototype: what a "verified snapshot" call fast path can reach ----------
 //
-// `Function::operator()` re-validates (hash + sig + strcmp) on every call so a
+// `Function::call()` re-validates (hash + sig + strcmp) on every call so a
 // swapped table is detected immediately. This benchmark models the proposed
 // alternative: cache (table, index, raw fn) and decide validity with a single
 // acquire load of a generation stamp, falling back to the full check only when
@@ -272,7 +272,7 @@ static void BM_ABIX_Call_Stamped(benchmark::State &state) {
 BENCHMARK(BM_ABIX_Call_Stamped);
 
 // Model: isolate the cost of reaching the Domain through
-// `Domain::instance()` on every call (as operator() does) versus holding a
+// `Domain::instance()` on every call (as call() does) versus holding a
 // reference. Identical loop bodies otherwise, so the delta is exactly what
 // caching a Domain* in the handle could save.
 static void BM_Domain_EnterExit_Hoisted(benchmark::State &state) {
@@ -291,13 +291,3 @@ static void BM_Domain_EnterExit_Instance(benchmark::State &state) {
     }
 }
 BENCHMARK(BM_Domain_EnterExit_Instance);
-
-// Part of what separates the fast path from the bare bracket: the success path
-// still publishes `last_error() = none`. Measure the store alone so the
-// remaining gap is attributable.
-static void BM_LastError_Store(benchmark::State &state) {
-    for (auto _ : state) {
-        skl::abix::dll::last_error() = skl::abix::dll::CallError::none;
-    }
-}
-BENCHMARK(BM_LastError_Store);

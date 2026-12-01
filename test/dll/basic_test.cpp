@@ -12,14 +12,14 @@ TEST_CASE("1.basic_math_linear_scan", "[basic][prompt1]") {
     auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
     REQUIRE(add.valid());
     REQUIRE(add.handle_id() == 0u);
-    REQUIRE(add(2, 3) == 5);
-    REQUIRE(add(-5, 5) == 0);
-    log_info("add(2,3)=%d, add(-5,5)=%d passed, handle ID=0", add(2, 3), add(-5, 5));
+    REQUIRE(*add.call(2, 3) == 5);
+    REQUIRE(*add.call(-5, 5) == 0);
+    log_info("add(2,3)=%d, add(-5,5)=%d passed, handle ID=0", *add.call(2, 3), *add.call(-5, 5));
 
     auto mul = skl::abix::dll::Function<double(double, double)>(lib, "multiply");
     REQUIRE(mul.valid());
-    REQUIRE(mul(1.5, 4.0) == 6.0);
-    log_info("multiply(1.5, 4.0)=%.1f passed", mul(1.5, 4.0));
+    REQUIRE(*mul.call(1.5, 4.0) == 6.0);
+    log_info("multiply(1.5, 4.0)=%.1f passed", *mul.call(1.5, 4.0));
 
     const skl::abix::runtime::Table *t = lib.get_table();
     REQUIRE(t->magic == SKL_ABIX_TABLE_MAGIC);
@@ -46,7 +46,7 @@ TEST_CASE("API-01.try_call separates a zero result from a failure", "[dll][error
 
     skl::abix::dll::Function<int(int, int)> missing(lib, "does_not_exist");
     int untouched = 42;
-    const CallError failure = missing.try_call(untouched, 2, 3);
+    const skl::abix::Status failure = missing.try_call(untouched, 2, 3);
     CHECK(failure != CallError::none);
     CHECK(untouched == 42);
 }
@@ -60,12 +60,12 @@ TEST_CASE("API-03.a raw view detects a reloaded image", "[dll][lifetime]") {
     auto view = add.raw();
     REQUIRE(view.valid());
     REQUIRE(view.fn != nullptr);
-    CHECK(add(1, 2) == 3);
+    CHECK(*add.call(1, 2) == 3);
 
     REQUIRE(lib.reload(dll_path("math_dll").c_str()));
-    CHECK_FALSE(view.valid());   // the old image is retired
-    CHECK(view.fn != nullptr);   // but the pointer is still observable
-    CHECK(add(2, 3) == 5);       // operator() revalidates against the new image
+    CHECK_FALSE(view.valid());     // the old image is retired
+    CHECK(view.fn != nullptr);     // but the pointer is still observable
+    CHECK(*add.call(2, 3) == 5);   // call() revalidates against the new image
     CHECK(add.raw().valid());
 }
 
@@ -78,7 +78,7 @@ TEST_CASE("API-02.Function owns the name it resolved with", "[dll][lifetime]") {
     REQUIRE(add.valid());
     // The temporary the caller used must not be part of the handle's lifetime.
     name.assign(64, 'x');
-    CHECK(add(2, 3) == 5);
+    CHECK(*add.call(2, 3) == 5);
 }
 
 TEST_CASE("2.cross_compiler_variant", "[cross][prompt2]") {
@@ -98,9 +98,9 @@ TEST_CASE("2.cross_compiler_variant", "[cross][prompt2]") {
         auto sum = skl::abix::dll::Function<int(int, int)>(lib, "get_int_sum");
         auto mul = skl::abix::dll::Function<double(double, double)>(lib, "get_double_mul");
         REQUIRE(get_tag.valid());
-        REQUIRE(sum(10, 20) == 30);
-        REQUIRE(mul(2.5, 4.0) == 10.0);
-        const char *tag = get_tag();
+        REQUIRE(*sum.call(10, 20) == 30);
+        REQUIRE(*mul.call(2.5, 4.0) == 10.0);
+        const char *tag = *get_tag.call();
         CHECK(tag != nullptr);
         log_info(
             "cross-compiler variant %s validated: build_tag=%s, sum=30, mul=10.0", full.c_str(), (tag ? tag : "null"));
@@ -116,19 +116,14 @@ TEST_CASE("3.signature_hash_check", "[typesafe][prompt3]") {
 
     auto ok = skl::abix::dll::Function<void(int)>(lib, "process");
     REQUIRE(ok.valid());
-    ok(42);
+    CHECK(ok.call(42).ok());
     log_info("resolved process with the correct signature void(int) and called process(42) successfully");
 
-    auto bad = skl::abix::dll::Function<void(double)>(lib, "process");
+    skl::abix::dll::Function<void(double)> bad;
+    REQUIRE(bad.try_resolve(lib, "process") == skl::abix::dll::CallError::sig_mismatch);
     REQUIRE(!bad.valid());
-    REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::sig_mismatch);
-    log_info("resolving process with the wrong signature void(double) rejected (sig_mismatch=%d)",
-        (int)skl::abix::dll::CallError::sig_mismatch);
-    bad(1.0);
-    REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::table_changed);
-    log_info(
-        "calling an invalid handle does not crash and sets the table_changed error code; no silent int->double "
-        "conversion");
+    CHECK(bad.try_call(1.0) == skl::abix::dll::CallError::table_changed);
+    log_info("wrong signature rejected at resolve; calling the invalid handle reports table_changed");
 
     skl::abix::runtime::index_t idx;
     skl::abix::runtime::HashIndex empty_idx;

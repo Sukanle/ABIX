@@ -18,7 +18,7 @@
 - [6. `SKL/ABIX/DLL/FnSig.h` — 编译期签名哈希](#6-abixdllfnsigh--编译期签名哈希)
 - [7. `SKL/ABIX/Runtime/TypeSig.h` — 类型签名哈希](#7-abixruntimetypesigh--类型签名哈希)
 - [8. `SKL/ABIX/Runtime/Search.h` — 表查找函数](#8-abixruntimesearchh--表查找函数)
-- [9. `SKL/ABIX/Runtime/Function.h` — 跨边界闭包](#9-abixruntimefunctionh--跨边界闭包)
+- [9. `SKL/ABIX/Runtime/Closure.h` — 跨边界闭包](#9-abixruntimeclosureh--跨边界闭包)
 - [10. 智能指针（`SKL/ABIX/DLL/DLLPtr.h`）](#10-智能指针abixdlldllptrh)
 - [11. `SKL/ABIX/Bridge/Refl.h` — 动态反射集成](#11-abixbridgereflh--动态反射集成)
 - [12. `SKL/ABIX/Error/` — 错误身份](#12-abixerror--错误身份)
@@ -61,7 +61,7 @@ flowchart TB
 
     D --- D1["dll::Function&lt;Sig,CC&gt;"]
 
-    D --- D2["runtime::Function&lt;R(Args...)&gt;"]
+    D --- D2["runtime::Closure&lt;R(Args...)&gt;"]
 
     D --- D3["*_dll_ptr<br/>智能指针体系"]
 ```
@@ -87,11 +87,11 @@ amc-dump diff old.abix new.abix --json compatibility.json
 
 `amc-dump diff` 是面向人工/JSON 检查的对应命令：它复用 core 的 compatibility 计算而不写出 artifact，并同时打印两端 artifact identity、compatibility record 与 Map operation。普通 `amc-dump` 现已反映全部已定义的 `.abix` v4 section，包括可选的 compatibility、map 和 map-operation section。
 
-### `runtime::Registry`
+### `runtime::TypeRegistry`
 
-头文件：`SKL/ABIX/Metadata/Descriptor.h`、`SKL/ABIX/Runtime/Registry.h`。
+头文件：`SKL/ABIX/Metadata/Descriptor.h`、`SKL/ABIX/Runtime/TypeRegistry.h`。
 
-`ModuleDescriptor` 是一个 metadata module 的生成静态视图。`runtime::Registry<Capacity>::register_module()` 会先校验完整 module（包括 type 引用和重复 ID），随后从调用者视角原子地完成注册。Registry 同时保留 canonical 的 `model::TypeDesc`/`TypeLayout` 视图和生成 descriptor。注册以 `(TypeID, version)` 为键：同一 version 内重复的 `TypeID` 必须具有相同的 `LayoutHash`（Boundary #1）；而更新的 version 可以携带不同 layout，作为独立 entry 共存。
+`ModuleDescriptor` 是一个 metadata module 的生成静态视图。`runtime::TypeRegistry<Capacity>::register_module()` 会先校验完整 module（包括 type 引用和重复 ID），随后从调用者视角原子地完成注册。Registry 同时保留 canonical 的 `model::TypeDesc`/`TypeLayout` 视图和生成 descriptor。注册以 `(TypeID, version)` 为键：同一 version 内重复的 `TypeID` 必须具有相同的 `LayoutHash`（Boundary #1）；而更新的 version 可以携带不同 layout，作为独立 entry 共存。
 
 | API                                                                      | 结果                                                                       |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
@@ -101,7 +101,7 @@ amc-dump diff old.abix new.abix --json compatibility.json
 | `find_type(TypeId, uint32_t version)`                                    | 精确匹配该 `(TypeID, version)` 的 entry，或 `nullptr`                      |
 | `module_version(const ModuleDescriptor&)` / `parse_version(const char*)` | module version 字符串的前导十进制整数（`"2.1"` → `2`）                     |
 | `type_of<T>()`                                                           | 由生成的 `TypeTraits<T>::type_id` 选中的 entry                             |
-| `canonical()`                                                            | 底层有界 `metadata::Registry` 视图                                         |
+| `canonical()`                                                            | 底层有界 `metadata::TypeRegistry` 视图                                     |
 
 `type_of<T>()` 只对生成头文件定义了 `TypeTraits<T>` 的类型可用，这是刻意设计。显式启用这些特化：
 
@@ -110,7 +110,7 @@ amc-dump diff old.abix new.abix --json compatibility.json
 #define AMC_GENERATED_DECLARE_NATIVE_TYPE_TRAITS
 #include "package_metadata.hpp"
 
-skl::abix::runtime::Registry<128> registry;
+skl::abix::runtime::TypeRegistry<128> registry;
 if (registry.register_module(amc_generated::amc_module) ==
     skl::abix::runtime::RegisterStatus::ok) {
     const auto *metadata = registry.type_of<my::NativeType>();
@@ -243,17 +243,9 @@ inline const Table *make_table(const Entry (&arr)[N]) noexcept;
 | `unloading`        | DLL 正在卸载中（RCU 宽限期）                                                          |
 | `lock_timeout`     | 未能在配置的回收超时内取得 Control 写锁（仅在 `set_reclaim_timeout_ms()` 非零时可能） |
 
-### `last_error()`
-
-```cpp
-inline dll::CallError &last_error() noexcept;
-```
-
-返回进程级 per-thread 最近错误码的引用。该槽由 `abix-runtime-diagnostics` 持有，因此一个 DSO 写入的值在同一线程内可被宿主和其他 DSO 读取。它仍是诊断便利通道；需要跨调用边界传递失败时，使用显式返回值/`[[error]]` 契约。
-
 ### 显式错误上报
 
-DLL 的初始化操作提供显式错误输出重载。这些形式不读、不写 `last_error()`：
+不存在 TLS 错误槽。失败一律通过返回值/`CallError`/`Status` 报告；恢复性调用使用 `Function::try_call()`：
 
 ```cpp
 CallError error = CallError::none;
@@ -270,19 +262,19 @@ if (!lib.unload(error)) {
 }
 ```
 
-`dll::Function::try_resolve()` 是对应的符号解析显式形式。原有 `load` / `reload` / `unload` / `resolve` 签名保留为写入 `last_error()` 的兼容包装。`operator()` 的热路径调用仍通过 `last_error()` 上报；当 `0`/`nullptr` 是合法结果、必须区分失败时使用 `try_call(out, args...)`（API-01），或在 Interface 边界使用带 `InterfaceStatus` 的 checked 路径。
+`dll::Function::try_resolve()` 是对应的符号解析显式形式。`call(args...)` 是带检查的调用：非 void 形式返回 `StatusOr<R>`，void 形式返回 `Status`，因此失败绝不会与合法的 `0`/`nullptr` 结果混淆（API-01）。需要输出引用时用 `try_call(out, args...)`，或在 Interface 边界使用带 `InterfaceStatus` 的 checked 路径。
 
 ### `dll::Object`
 
 | 方法                         | 返回值                  | 说明                                                                                                                                                 |
 | ---------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `load(path)`                 | `bool`                  | 加载 DLL/SO，解析 `abi_get_table()`，校验魔数/版本并建索引——**全程不持锁**，最后在写锁下发布 image。加载失败时**保留**原 image（与 `reload()` 一致） |
-| `load(path, error)`          | `bool`                  | 显式形式；写入 `CallError`，不触碰 `last_error()`                                                                                                    |
+| `load(path, error)`          | `bool`                  | 显式形式；写入 `CallError`                                                                                                                           |
 | `unload()`                   | `bool`                  | 标记卸载 → 等待 RCU 读者 → 若 `ref_count() == 0` 则卸载；若有活跃句柄则返回 `false` 并设置 `stale_handle`                                            |
-| `unload(error)`              | `bool`                  | 显式形式；写入 `CallError`，不触碰 `last_error()`                                                                                                    |
+| `unload(error)`              | `bool`                  | 显式形式；写入 `CallError`                                                                                                                           |
 | `force_unload()`             | `void`                  | 无条件卸载，忽略引用计数（绕过 RCU，调用者需保证无并发读者）                                                                                         |
 | `reload(path)`               | `bool`                  | 在锁外加载新模块并建索引，原子换入，再退休旧 image（受 EBR 保护，**不是** `force_unload()` + `load(path)`）                                          |
-| `reload(path, error)`        | `bool`                  | 显式形式；写入 `CallError`，不触碰 `last_error()`                                                                                                    |
+| `reload(path, error)`        | `bool`                  | 显式形式；写入 `CallError`                                                                                                                           |
 | `is_loaded()`                | `bool`                  | 模块当前是否已加载且未处于卸载中                                                                                                                     |
 | `get_table()`                | `const runtime::Table*` | 获取已校验的导出表指针                                                                                                                               |
 | `module()`                   | `module_handle`         | 原始操作系统模块句柄（Windows 上为 `HMODULE`，POSIX 上为 `void*`）                                                                                   |
@@ -332,7 +324,7 @@ ABIX 使用全局 **`rcu::Domain`**（基于 Epoch-Based Reclamation）实现线
 ```cpp
 // 线程 1：读者
 auto add = dll::Function<int(int, int)>(lib, "add");
-int result = add(2, 3);  // operator() 自动调用 enter_read/exit_read
+auto result = add.call(2, 3);  // call() 自动调用 enter_read/exit_read
 
 // 线程 2：卸载者
 lib.unload();  // retire 旧 image → synchronize → 回收
@@ -340,14 +332,14 @@ lib.unload();  // retire 旧 image → synchronize → 回收
 
 ### 谁保证有效性
 
-宽限期保护的是**调用**：`dll::Function::operator()` 在整个调用期间持有读侧临界区，并按当前 image 复核缓存条目，因此 reload 永远不会让它调进已退休的模块。它**不**保护从模块里拷出来的裸指针——没有任何东西把那个指针绑到活着的 image 上：
+宽限期保护的是**调用**：`dll::Function::call()` 在整个调用期间持有读侧临界区，并按当前 image 复核缓存条目，因此 reload 永远不会让它调进已退休的模块。它**不**保护从模块里拷出来的裸指针——没有任何东西把那个指针绑到活着的 image 上：
 
 | 触达模块代码的方式           | 调用期间的保护                                        | 跨 reload 靠什么保持有效                                    |
 | ---------------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
-| `dll::Function::operator()`  | 读侧临界区 + 每次调用复核条目                         | `dll::Function` 句柄（且只要句柄存活，`unload()` 会被拒绝） |
+| `dll::Function::call()`      | 读侧临界区 + 每次调用复核条目                         | `dll::Function` 句柄（且只要句柄存活，`unload()` 会被拒绝） |
 | `dll::Function::raw()`       | 无                                                    | 无：reload 后必须重新解析                                   |
 | `Object::resolve(name)`      | 无                                                    | 无：reload 后必须重新解析                                   |
-| `runtime::Function`（闭包）  | 无                                                    | 无：需要调用者自己保证模块不被卸载                          |
+| `runtime::Closure`（闭包）   | 无                                                    | 无：需要调用者自己保证模块不被卸载                          |
 | `UniqueInterfaceProxy::call` | 自带 **lease** 模型（`ModuleControl`、`pin`/`unpin`） | lease：只要调用者持有 lease，绑定就一直有效                 |
 
 因此：**如果调用目标要跨越 reload，请持有句柄或 lease，而不是指针。**
@@ -360,7 +352,7 @@ lib.unload();  // retire 旧 image → synchronize → 回收
 
 **读侧契约。** 读侧临界区必须在**所有路径**上配平：
 
-- `dll::Function::operator()` 在调用返回**之后**才退出临界区，因此被调方**不得让异常逃逸**——那会跳过退出、把该线程永久留在临界区，从而卡住进程内之后**每一次**宽限期。
+- `dll::Function::call()` 在调用返回**之后**才退出临界区，因此被调方**不得让异常逃逸**——那会跳过退出、把该线程永久留在临界区，从而卡住进程内之后**每一次**宽限期。
 - 手工的 `enter_read()` / `exit_read()` 对同样有此义务；临界区若跨越可能抛异常或提前返回的代码，请使用 `rcu::LockGuard`。
 - 线程离开后会以 epoch = 0 留在读者链表中（永不阻塞宽限期），因此"退出"不会注销任何东西；链表只随"曾经进入过临界区的线程数"增长。
 
@@ -500,23 +492,23 @@ domain.synchronize();
 
 日志是可选的诊断副作用。程序可判断的失败由错误码 / `CallError` 返回；日志不能替代错误处理。
 
-| 类型 / 函数                                        | 说明                                                                   |
-| -------------------------------------------------- | ---------------------------------------------------------------------- |
-| `LogLevel`                                         | `Debug`、`Info`、`Warning`、`Error`、`Off`（8-bit 枚举）               |
-| `log_sink_t`                                       | 兼容回调：`void (*)(LogLevel, const char *)`；消息只在回调期间有效     |
-| `LogRecord`                                        | `{level, message, length, truncated}`，供需要长度/截断信息的消费者使用 |
-| `log_record_sink_t`                                | `void (*)(const LogRecord *)`；消息只在回调期间有效                    |
-| `ThreadSafeLogState`                               | `LogStateT<true>`；使用 ABIX 原子配置存储                              |
-| `SingleThreadedLogState`                           | `LogStateT<false>`；普通存储，由宿主保证配置访问安全                   |
-| `LogState`                                         | 由 `ABIX_LOG_THREAD_SAFE` 选择的别名（默认 `ThreadSafeLogState`）      |
-| `default_log_state()`                              | 便利状态；**每个 DSO/镜像一份**，不是进程级单例                        |
-| `set_log_sink(sink)` / `set_log_sink(state, sink)` | 设置/清除兼容 sink                                                     |
-| `set_log_record_sink(sink)` / 重载                 | 设置/清除带长度信息的 sink                                             |
-| `set_log_level(level)` / 重载                      | 设置运行时阈值                                                         |
-| `get_log_sink()` / `get_log_level()`               | 读取当前回调 / 阈值                                                    |
-| `log(level, fmt, ...)` / `log(state, ...)`         | 格式化到固定 1 KiB 缓冲区并同步分发                                    |
+| 类型 / 函数                                        | 说明                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `LogLevel`                                         | `Debug`、`Info`、`Warning`、`Error`、`Off`（8-bit 枚举）                     |
+| `log_sink_t`                                       | 兼容回调：`void (*)(LogLevel, const char *)`；消息只在回调期间有效           |
+| `LogRecord`                                        | `{level, message, length, truncated}`，供需要长度/截断信息的消费者使用       |
+| `log_record_sink_t`                                | `void (*)(const LogRecord *)`；消息只在回调期间有效                          |
+| `ThreadSafeLogState`                               | `LogStateT<true>`；使用 ABIX 原子配置存储                                    |
+| `SingleThreadedLogState`                           | `LogStateT<false>`；普通存储，由宿主保证配置访问安全                         |
+| `LogState`                                         | 始终是 `ThreadSafeLogState`；固定 sink 场景显式使用 `SingleThreadedLogState` |
+| `default_log_state()`                              | 便利状态；**每个 DSO/镜像一份**，不是进程级单例                              |
+| `set_log_sink(sink)` / `set_log_sink(state, sink)` | 设置/清除兼容 sink                                                           |
+| `set_log_record_sink(sink)` / 重载                 | 设置/清除带长度信息的 sink                                                   |
+| `set_log_level(level)` / 重载                      | 设置运行时阈值                                                               |
+| `get_log_sink()` / `get_log_level()`               | 读取当前回调 / 阈值                                                          |
+| `log(level, fmt, ...)` / `log(state, ...)`         | 格式化到固定 1 KiB 缓冲区并同步分发                                          |
 
-配置存储使用 `SKL/ABIX/Util/Atomic.h` 的 plain-storage 原语，而不是 `std::atomic`，避免标准库实现在 DLL/CRT 边界上影响状态布局。`ABIX_LOG_THREAD_SAFE` 默认 `1`：对普通函数指针和 `uint8_t` 字段使用 acquire/release 读写。设为 `0` 表示固定 sink / 单线程配置，所有配置变更必须发生在工作线程启动之前。该策略是编译期契约；共享同一个 `LogState` 的模块必须使用相同策略。
+配置存储使用 `SKL/ABIX/Util/Atomic.h` 的 plain-storage 原语，而不是 `std::atomic`，避免标准库实现在 DLL/CRT 边界上影响状态布局。便利 `LogState` 始终线程安全；固定 sink / 单线程宿主显式选择 `SingleThreadedLogState`。
 
 sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回调不能抛异常，若需要异步入队必须在返回前复制 `message`。允许回调重入日志 API，但必须避免无界递归。`length` 不包含 NUL 终止符；`truncated` 表示消息是否超过 1 KiB 缓冲区。Quill/fmtlog 等外部后端自行负责队列/锁；ABIX 不增加第二层分派锁。
 
@@ -547,18 +539,18 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 
 | 方法                          | 返回值            | 说明                                                                                |
 | ----------------------------- | ----------------- | ----------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`     | `void`            | 按名称和可选版本解析函数；写入 `last_error()`（兼容形式）                           |
-| `try_resolve(lib, name, ver)` | `CallError`       | 显式解析；返回结果，不触碰 `last_error()`                                           |
+| `resolve(lib, name, ver)`     | `CallError`       | 按名称和可选版本解析函数                                                            |
+| `try_resolve(lib, name, ver)` | `CallError`       | 显式解析                                                                            |
 | `valid()`                     | `bool`            | 句柄是否有效且库已加载                                                              |
 | `operator bool()`             | `bool`            | 同 `valid()`                                                                        |
 | `index()`                     | `index_t`         | 表中的条目索引                                                                      |
 | `handle_id()`                 | `uint64_t`        | 不透明句柄 ID（在重载中保持稳定）                                                   |
 | `raw()`                       | `RawFunction<Fn>` | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`（API-03） |
-| `operator()(Args...)`         | `R`               | 兼容调用：失败返回 `R{}` 并写入 `last_error()`                                      |
-| `try_call(out, Args...)`      | `CallError`       | 显式调用：仅在成功时写入 `out` 并返回失败原因；不读写 `last_error()`                |
+| `call(Args...)`               | `StatusOr<R>`     | 带检查的调用：返回 payload 或失败状态；`void` 签名返回 `Status`                     |
+| `try_call(out, Args...)`      | `CallError`       | 显式调用：仅在成功时写入 `out` 并返回失败原因                                       |
 | `try_call(Args...)`           | `CallError`       | 返回 `void` 的显式调用                                                              |
 
-**`operator()` 的行为：**
+**`call()` 的行为：**
 
 - **快路径**：先进入读侧临界区（`rcu::Domain::enter()`），再用一次 relaxed 读确认缓存的快照——当前 image 必须是 `_index` 当初被校验的那个，且该条目仍带着解析时的名字哈希与签名；只有都满足才调用，`strcmp` 留在慢路径。
 - **慢路径**（首次调用、重载之后、或快照失效时）：复核 state，再按索引、名字哈希、签名与 `strcmp` 重新校验条目，并记录快照。
@@ -595,7 +587,7 @@ auto proc = dll::Function<void(int), SKL_ABIX_CCPICK(Stdcall)>(lib, "process");
 // 调用
 int result = add(2, 3);
 if (!add.valid()) {
-    // 检查 last_error()
+    // 使用 try_call() 获取可恢复错误
 }
 ```
 
@@ -648,17 +640,15 @@ constexpr sig_t int_sig = type_sig<int>();
 
 ### `TypeSigImpl<T>`
 
-为 ABIX 智能指针类型和 `runtime::Function` 特化：
+为 ABIX 智能指针类型和 `runtime::Closure` 特化：
 
-| 类型                            | 哈希公式                                            |
-| ------------------------------- | --------------------------------------------------- |
-| `dll::UniquePtr<T>`             | `mix(cstr64("abix::dll::UniquePtr"), type_hash<T>)` |
-| `dll::RefPtr<T>`                | `mix(cstr64("abix::dll::RefPtr"), type_hash<T>)`    |
-| `dll::ViewPtr<T>`               | `mix(cstr64("abix::dll::ViewPtr"), type_hash<T>)`   |
-| `dll::SharedPtr<T>`             | `mix(cstr64("abix::dll::SharedPtr"), type_hash<T>)` |
-| `dll::WeakPtr<T>`               | `mix(cstr64("abix::dll::WeakPtr"), type_hash<T>)`   |
-| `runtime::Function<R(Args...)>` | 返回类型与所有参数类型的复合哈希                    |
-| 所有其他类型                    | 委托给 `Utils::type_hash<T>()`                      |
+| 类型                           | 哈希公式                                            |
+| ------------------------------ | --------------------------------------------------- |
+| `dll::UniquePtr<T>`            | `mix(cstr64("abix::dll::UniquePtr"), type_hash<T>)` |
+| `dll::RefPtr<T>`               | `mix(cstr64("abix::dll::RefPtr"), type_hash<T>)`    |
+| `dll::SharedPtr<T>`            | `mix(cstr64("abix::dll::SharedPtr"), type_hash<T>)` |
+| `runtime::Closure<R(Args...)>` | 返回类型与所有参数类型的复合哈希                    |
+| 所有其他类型                   | 委托给 `Utils::type_hash<T>()`                      |
 
 ### `SKL_ABIX_TYPE_TAG(T, tag)`
 
@@ -785,46 +775,46 @@ struct runtime::HashIndex {
 | `SKL_ABIX_HASH_THRESHOLD` | `64`          | 少于 64 条目的表使用线性扫描；≥ 64 条目的表使用 HashIndex |
 | `SKL_ABIX_HASHSLOT_EMPTY` | `~index_t{0}` | 空哈希槽位的哨兵值                                        |
 
-## 9. `SKL/ABIX/Runtime/Function.h` — 跨边界闭包
+## 9. `SKL/ABIX/Runtime/Closure.h` — 跨边界闭包
 
 **命名空间：** `skl::abix`
 
-### `runtime::Function<R(Args...)>`
+### `runtime::Closure<R(Args...)>`
 
 一个 8 字节（64 位）的闭包类型，用于跨 DLL 边界传递回调。类似于 `std::function`，但使用稳定的 ABI 并通过 `mem::alloc`/`mem::dealloc` 进行手动内存管理。
 
 **设计：**
 
-- `sizeof(runtime::Function<R(Args...)>)` == 8 字节（在 64 位平台上始终成立）
+- `sizeof(runtime::Closure<R(Args...)>)` == 8 字节（在 64 位平台上始终成立）
 - 将堆分配的 `closure_base` 指针存储为 `uint64_t` 句柄
 - 闭包包含调用/销毁/克隆函数指针
 - `SKL_ABIX_CLOSURE_MAGIC` 在调用时校验闭包
 
 **API：**
 
-| 方法                        | 返回值               | 说明                                   |
-| --------------------------- | -------------------- | -------------------------------------- |
-| `runtime::Function()`       | —                    | 默认构造函数，空闭包                   |
-| `runtime::Function(F f)`    | —                    | 从可调用对象构造（lambda、函数指针等） |
-| `runtime::Function(const&)` | —                    | 拷贝构造函数（通过克隆处理器深拷贝）   |
-| `runtime::Function(&&)`     | —                    | 移动构造函数                           |
-| `operator=(rhs)`            | `runtime::Function&` | 拷贝并交换赋值                         |
-| `operator()(Args...)`       | `R`                  | 调用存储的可调用对象                   |
-| `operator bool()`           | `bool`               | 闭包中是否包含可调用对象               |
-| `empty()`                   | `bool`               | 闭包是否为空                           |
-| `handle()`                  | `uint64_t`           | 原始句柄值                             |
-| `swap(other)`               | `void`               | 交换两个闭包                           |
+| 方法                       | 返回值              | 说明                                   |
+| -------------------------- | ------------------- | -------------------------------------- |
+| `runtime::Closure()`       | —                   | 默认构造函数，空闭包                   |
+| `runtime::Closure(F f)`    | —                   | 从可调用对象构造（lambda、函数指针等） |
+| `runtime::Closure(const&)` | —                   | 拷贝构造函数（通过克隆处理器深拷贝）   |
+| `runtime::Closure(&&)`     | —                   | 移动构造函数                           |
+| `operator=(rhs)`           | `runtime::Closure&` | 拷贝并交换赋值                         |
+| `operator()(Args...)`      | `R`                 | 调用存储的可调用对象                   |
+| `operator bool()`          | `bool`              | 闭包中是否包含可调用对象               |
+| `empty()`                  | `bool`              | 闭包是否为空                           |
+| `handle()`                 | `uint64_t`          | 原始句柄值                             |
+| `swap(other)`              | `void`              | 交换两个闭包                           |
 
 **使用示例：**
 
 ```cpp
 int captured = 100;
-runtime::Function<void(int)> cb = [captured](int x) {
+runtime::Closure<void(int)> cb = [captured](int x) {
     printf("捕获值=%d, 参数x=%d, 和=%d\n", captured, x, captured + x);
 };
 
 // 传递给 DLL
-auto reg = dll::Function<void(runtime::Function<void(int)>)>(lib, "register_callback");
+auto reg = dll::Function<void(runtime::Closure<void(int)>)>(lib, "register_callback");
 reg(std::move(cb));
 ```
 
@@ -885,19 +875,6 @@ struct dll::FnDeleter {
 | `try_unique()`      | `bool`           | `use_count() == 1` 是否成立     |
 | `from_unique(uhd)`  | `dll::RefPtr<D>` | 从 `dll::UniqueHandle` 静态创建 |
 
-### `dll::ViewPtr<T>`
-
-`dll::RefPtr<T>` 的非拥有观察者。不阻止资源销毁。
-
-| 方法                                  | 返回值           | 说明                             |
-| ------------------------------------- | ---------------- | -------------------------------- |
-| `dll::ViewPtr()`                      | —                | 默认构造函数，空                 |
-| `dll::ViewPtr(const dll::RefPtr<T>&)` | —                | 从 `dll::RefPtr` 构造            |
-| `alive()`                             | `bool`           | 引用的资源是否仍然存活           |
-| `expired()`                           | `bool`           | 资源是否已被销毁                 |
-| `lock()`                              | `dll::RefPtr<T>` | 提升为 `dll::RefPtr`（若仍存活） |
-| `use_count()`                         | `uint32_t`       | 底层资源的当前引用计数           |
-
 ### `dll::SharedPtr<T>`
 
 原子引用计数共享指针。线程安全。
@@ -907,22 +884,8 @@ struct dll::FnDeleter {
 | `dll::SharedPtr(p, d)` | —                   | 以指针和删除器构造              |
 | `get()`                | `T*`                | 原始指针                        |
 | `use_count()`          | `uint32_t`          | 当前强引用计数                  |
-| `weak_count()`         | `uint32_t`          | 当前弱引用计数                  |
 | `try_unique()`         | `bool`              | `use_count() == 1` 是否成立     |
 | `from_unique(uhd)`     | `dll::SharedPtr<D>` | 从 `dll::UniqueHandle` 静态创建 |
-
-### `dll::WeakPtr<T>`
-
-`dll::SharedPtr<T>` 的非拥有观察者。不阻止资源销毁。
-
-| 方法                                     | 返回值              | 说明                                |
-| ---------------------------------------- | ------------------- | ----------------------------------- |
-| `dll::WeakPtr()`                         | —                   | 默认构造函数，空                    |
-| `dll::WeakPtr(const dll::SharedPtr<T>&)` | —                   | 从 `dll::SharedPtr` 构造            |
-| `alive()`                                | `bool`              | 引用的资源是否仍然存活              |
-| `expired()`                              | `bool`              | 资源是否已被销毁                    |
-| `lock()`                                 | `dll::SharedPtr<T>` | 提升为 `dll::SharedPtr`（若仍存活） |
-| `use_count()`                            | `uint32_t`          | 底层资源的当前强引用计数            |
 
 ## 11. `SKL/ABIX/Bridge/Refl.h` — 动态反射集成
 
@@ -994,7 +957,7 @@ inline void register_dll_table(const runtime::Table *t, const char *dll_name);
 
 **命名空间：** `skl::abix`
 
-`Error/` 头文件定义错误在跨 DSO 或跨语言边界保存、比较、传输时使用的固定布局身份。子系统的状态枚举 (`dll::CallError`、`poly::InterfaceStatus`、`poly::ModuleStatus`、`poly::ManifestStatus`) 仍是主 API；`ErrorCode` 是边界值，不是运行时分发器。
+`Error/` 头文件定义错误在跨 DSO 或跨语言边界保存、比较、传输时使用的固定布局身份。公开 API 返回 `Status` / `StatusOr<T>`；子系统枚举 (`dll::CallError`、`poly::InterfaceStatus`、`poly::ModuleStatus`、`poly::ManifestStatus`) 位于 `Error/Diagnostics.h`，是诊断词汇。`ErrorCode` 是边界值，不是运行时分发器。
 
 ### `ErrorCode`
 
@@ -1024,16 +987,16 @@ struct ErrorCode final {
 
 零值配非零 domain 仍是成功，但不是规范形式。跨序列化或 ABI 边界前应规范化非规范值。
 
-### `Status` / `Result<T>`
+### `Status` / `StatusOr<T>`
 
-`Error/Status.h` 与 `Error/Result.h` 是 `ErrorCode` 之上的 C++ 进程内 facade：
+`Error/Status.h` 与 `Error/StatusOr.h` 是 `ErrorCode` 之上的 C++ 进程内 facade：
 
 ```cpp
 struct Status { ErrorCode code; bool ok() const; ErrorCode error() const; };
 template<class T> struct Result { ErrorCode code; T value; bool ok() const; };
 ```
 
-`Status` 不给 `ErrorCode` 增加状态；`Result<T>` 携带 payload 与同一固定布局身份。子系统的枚举仍是各自边界上的精确词汇，跨边界时用 `to_error_code()` 转换。`last_error()` 只作诊断；checked API（例如 `Function::try_call`）必须显式返回状态，不能要求调用方读取 TLS。
+`Status` 不给 `ErrorCode` 增加状态；`StatusOr<T>` 携带 payload 与同一固定布局身份。子系统的枚举仍是各自边界上的精确词汇，跨边界时用 `to_error_code()` 转换。checked API（例如 `Function::try_call`）显式返回状态；不存在 TLS fallback。
 
 ### Domain
 
@@ -1085,10 +1048,6 @@ skl::abix::ErrorCode code = skl::abix::to_error_code(unknown);
 // code.value == -1；低 32 位完整往返
 ```
 
-### 与 `last_error()` 的关系
-
-`dll::last_error()` 是进程级 per-thread 的诊断便利接口，由 `abix-runtime-diagnostics` 持有。错误需要跨调用存活或跨越边界时，使用显式返回值、输出参数或 `ErrorCode`。
-
 ## 13. 完整使用示例
 
 ```cpp
@@ -1115,8 +1074,9 @@ SKL_ABIX_DEFINE_TABLE(
 void host_example() {
     // --- 加载 DLL ---
     dll::Object lib;
-    if (!lib.load("math_dll.dll")) {
-        printf("加载失败：error=%d\n", (int)last_error());
+    dll::CallError error = dll::CallError::none;
+    if (!lib.load("math_dll.dll", error)) {
+        printf("加载失败：error=%d\n", (int)error);
         return;
     }
 
@@ -1143,7 +1103,7 @@ void host_example() {
     // --- 签名不匹配检测 ---
     auto bad = dll::Function<void(double)>(lib, "add");  // 签名错误！
     if (!bad.valid()) {
-        printf("检测到签名不匹配（error=%d）\n", (int)last_error());
+        printf("检测到签名不匹配（error=%d）\n", (int)bad.try_resolve(lib, "add"));
     }
 
     // --- 版本化函数 ---
@@ -1171,10 +1131,10 @@ void host_example() {
     // --- 跨边界回调 ---
     dll::Object clib;
     clib.load("callback_dll.dll");
-    auto reg = dll::Function<void(runtime::Function<void(int)>)>(clib, "register_callback");
+    auto reg = dll::Function<void(runtime::Closure<void(int)>)>(clib, "register_callback");
 
     int captured = 100;
-    runtime::Function<void(int)> cb = [captured](int x) {
+    runtime::Closure<void(int)> cb = [captured](int x) {
         printf("回调：捕获值=%d, 参数x=%d\n", captured, x);
     };
     reg(std::move(cb));

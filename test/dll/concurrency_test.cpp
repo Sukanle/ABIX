@@ -90,7 +90,7 @@ TEST_CASE("33.writer_concurrent", "[writer][stress][concurrent]") {
     REQUIRE(lib.is_loaded());
     auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
     REQUIRE(add.valid());
-    REQUIRE(add(2, 3) == 5);
+    REQUIRE(*add.call(2, 3) == 5);
     log_info(
         "Writer concurrent: %d/%d reloads succeeded, DLL still functional", success_count.load(), N_WRITERS * ROUNDS);
 }

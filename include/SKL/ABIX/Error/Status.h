@@ -16,23 +16,31 @@
 #ifndef SKL_ABIX_ERROR_STATUS_H
 #define SKL_ABIX_ERROR_STATUS_H
 
-#include "SKL/ABIX/Error/ErrorCode.h"
+#include "SKL/ABIX/Error/Mapping.h"
 
 namespace skl::abix {
 
 // Unified C++ status facade over the fixed-layout ErrorCode identity.
 //
-// Subsystem enums (`dll::CallError`, `poly::InterfaceStatus`, `ModuleStatus`,
-// `ManifestStatus`) remain the precise diagnostic vocabulary at their boundary;
-// `to_error_code()` maps them here when a failure must cross a module, be
-// stored, or be compared with another subsystem. TLS `dll::last_error()` is a
-// diagnostic convenience only and is never the sole source of a Status.
+// Public API returns `Status` / `StatusOr<T>`. The subsystem enums
+// (`dll::CallError`, `poly::InterfaceStatus`, `poly::ModuleStatus`,
+// `poly::ManifestStatus`) are diagnostic vocabulary: they convert into a
+// `Status` implicitly, and a `Status` can still be compared with them when a
+// caller needs the precise reason. There is no TLS fallback.
 struct Status final {
     ErrorCode code = success();
 
     constexpr Status() noexcept = default;
     constexpr explicit Status(ErrorCode value) noexcept
         : code(value) {}
+    constexpr Status(dll::CallError value) noexcept
+        : code(to_error_code(value)) {}
+    constexpr Status(poly::InterfaceStatus value) noexcept
+        : code(to_error_code(value)) {}
+    constexpr Status(poly::ModuleStatus value) noexcept
+        : code(to_error_code(value)) {}
+    constexpr Status(poly::ManifestStatus value) noexcept
+        : code(to_error_code(value)) {}
 
     [[nodiscard]] constexpr bool ok() const noexcept { return is_success(code); }
     [[nodiscard]] constexpr explicit operator bool() const noexcept { return ok(); }
@@ -51,6 +59,19 @@ static_assert(
 }
         .ok(),
     "named failure is not success");
+
+#define SKL_ABIX_STATUS_COMPARE(Enum)                                                                                 \
+    [[nodiscard]] constexpr bool operator==(Status lhs, Enum rhs) noexcept { return lhs.code == to_error_code(rhs); } \
+    [[nodiscard]] constexpr bool operator!=(Status lhs, Enum rhs) noexcept { return !(lhs == rhs); }                  \
+    [[nodiscard]] constexpr bool operator==(Enum lhs, Status rhs) noexcept { return rhs == lhs; }                     \
+    [[nodiscard]] constexpr bool operator!=(Enum lhs, Status rhs) noexcept { return !(rhs == lhs); }
+
+SKL_ABIX_STATUS_COMPARE(dll::CallError)
+SKL_ABIX_STATUS_COMPARE(poly::InterfaceStatus)
+SKL_ABIX_STATUS_COMPARE(poly::ModuleStatus)
+SKL_ABIX_STATUS_COMPARE(poly::ManifestStatus)
+
+#undef SKL_ABIX_STATUS_COMPARE
 
 }   // namespace skl::abix
 

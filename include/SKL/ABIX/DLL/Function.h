@@ -20,6 +20,8 @@
 #include "SKL/ABIX/DLL/FnSig.h"
 #include "SKL/ABIX/DLL/Object.h"
 #include "SKL/ABIX/RCU/Domain.h"
+#include "SKL/ABIX/Error/Status.h"
+#include "SKL/ABIX/Error/StatusOr.h"
 
 namespace skl::abix::dll {
 
@@ -85,14 +87,13 @@ public:
         return *this;
     }
 
-    void resolve(Object &lib, const char *name, runtime::version_t ver = 0) noexcept {
-        last_error() = try_resolve(lib, name, ver);
+    Status resolve(Object &lib, const char *name, runtime::version_t ver = 0) noexcept {
+        return try_resolve(lib, name, ver);
     }
 
-    // Explicit form: returns the resolve result and does not read or write
-    // last_error(). Use this when the failure must be propagated at a module or
-    // binding boundary.
-    [[nodiscard]] CallError try_resolve(Object &lib, const char *name, runtime::version_t ver = 0) noexcept {
+    // Explicit form: returns the resolve result. Use this when the failure must be
+    // propagated at a module or binding boundary.
+    [[nodiscard]] Status try_resolve(Object &lib, const char *name, runtime::version_t ver = 0) noexcept {
         release_lib();
         if (name == nullptr) return CallError::invalid;
         _control = lib.control();
@@ -152,37 +153,43 @@ public:
         return RawFunction<FnPtr>{fn, image, _control.get()};
     }
 
-    // Compatibility call: the return value is `R{}` on failure and the reason is
-    // in `last_error()`. Prefer `try_call()` when 0/null is a valid result
-    // (API-01).
-    R operator()(Args... args) const noexcept {
-        if constexpr (std::is_void_v<R>) {
-            last_error() = invoke(nullptr, args...);
-            return;
-        } else {
-            R result{};
-            last_error() = invoke(&result, args...);
-            return result;
-        }
+    // Checked call. The non-void overload returns StatusOr<R> so a valid
+    // zero/null payload is distinguishable from a failure; the void overload
+    // returns Status. Use try_call(out, ...) when an output reference is more
+    // convenient.
+    template<typename U = R, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+    StatusOr<R> call(Args... args) const noexcept {
+        R result{};
+        const CallError error = invoke(&result, args...);
+        if (error != CallError::none) return StatusOr<R>::failure(error_code(error));
+        return StatusOr<R>{static_cast<R &&>(result)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status call(Args... args) const noexcept {
+        return Status{error_code(invoke(nullptr, args...))};
     }
 
     // Explicit call form. Returns the failure reason and leaves `out` untouched
-    // when the call was not made. Does not read or write `last_error()`.
+    // when the call was not made.
     template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
-    CallError try_call(Out &out, Args... args) const noexcept {
+    Status try_call(Out &out, Args... args) const noexcept {
         return invoke(&out, args...);
     }
 
     // Void-returning explicit form.
     template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
-    CallError try_call(Args... args) const noexcept {
+    Status try_call(Args... args) const noexcept {
         return invoke(nullptr, args...);
     }
 
 private:
-    // Shared call body. `out` is null for a void return. It deliberately does
-    // not touch last_error(): the checked form reports through its return value,
-    // while operator() records the same result for diagnostic compatibility.
+    static constexpr ErrorCode error_code(CallError error) noexcept {
+        return error == CallError::none ? success() : ErrorCode{call_domain, static_cast<int32_t>(error), 0};
+    }
+
+    // Shared call body. `out` is null for a void return; every failure is
+    // reported through the return value, never through TLS.
     CallError invoke(R *out, Args... args) const noexcept {
         if (!_control) return CallError::not_loaded;
 

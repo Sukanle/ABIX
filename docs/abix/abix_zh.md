@@ -133,7 +133,7 @@ Hash 算法明确记录在 Header 中，而非隐含在实现里，从而使 `.a
 
 运行时集成使用 `SKL/ABIX/Metadata/Descriptor.h` 的固定布局 descriptor。MICS Runtime 的 `TypeId` 与 ABIX `model::TypeId` 均为完整 Hash128；跨命名空间转换必须通过显式的 `SKL/ABIX/Bridge/MICS.h` 函数完成，禁止将 ABI 身份截断为单个 `uint64_t`。
 
-`SKL/ABIX/Runtime/Registry.h` 提供 `runtime::Registry<Capacity>` bridge。它接收生成的 `ModuleDescriptor`，在写入前完成 module 级完整性检查、重复 TypeId 检查和字段/函数类型引用检查；失败时不会留下部分注册结果。成功后同时保留 runtime descriptor 指针和 canonical `metadata::Registry` entry，可按 Hash128 或名称查询。
+`SKL/ABIX/Runtime/TypeRegistry.h` 提供 `runtime::TypeRegistry<Capacity>` bridge。它接收生成的 `ModuleDescriptor`，在写入前完成 module 级完整性检查、重复 TypeId 检查和字段/函数类型引用检查；失败时不会留下部分注册结果。成功后同时保留 runtime descriptor 指针和 canonical `metadata::TypeRegistry` entry，可按 Hash128 或名称查询。
 
 ### Section Directory
 

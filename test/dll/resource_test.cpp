@@ -17,33 +17,35 @@ TEST_CASE("4.unique_resource_takeover", "[resource][prompt4]") {
         REQUIRE(create.valid());
         REQUIRE(destroy.valid());
 
-        REQUIRE(alive() == 0);
-        log_info("initial alive resource count = %d", alive());
+        REQUIRE(*alive.call() == 0);
+        log_info("initial alive resource count = %d", *alive.call());
 
         {
-            skl::abix::dll::UniquePtr<Resource> h(create(7), destroy.raw().fn);
+            skl::abix::dll::UniquePtr<Resource> h(*create.call(7), destroy.raw().fn);
             REQUIRE((bool)h);
-            REQUIRE(rid(h.get()) == 7);
-            REQUIRE(rpay(h.get(), 3) == 3);
-            log_info("method A: dll::UniquePtr holds resource id=%d, payload[3]=%d", rid(h.get()), rpay(h.get(), 3));
+            REQUIRE(*rid.call(h.get()) == 7);
+            REQUIRE(*rpay.call(h.get(), 3) == 3);
+            log_info("method A: dll::UniquePtr holds resource id=%d, payload[3]=%d", *rid.call(h.get()),
+                *rpay.call(h.get(), 3));
         }
-        REQUIRE(alive() == 0);
+        REQUIRE(*alive.call() == 0);
         log_info("after leaving scope, the DLL destroy_resource was called and the alive count dropped to zero");
 
         {
             skl::abix::dll::FnDeleter<Resource> dl(destroy.raw().fn);
-            ::std::unique_ptr<Resource, skl::abix::dll::FnDeleter<Resource>> up(create(3), dl);
-            REQUIRE(rid(up.get()) == 3);
-            log_info("method B: unique_ptr<Resource, dll::FnDeleter> holds resource id=%d", rid(up.get()));
+            ::std::unique_ptr<Resource, skl::abix::dll::FnDeleter<Resource>> up(*create.call(3), dl);
+            REQUIRE(*rid.call(up.get()) == 3);
+            log_info("method B: unique_ptr<Resource, dll::FnDeleter> holds resource id=%d", *rid.call(up.get()));
         }
-        REQUIRE(alive() == 0);
+        REQUIRE(*alive.call() == 0);
         log_info("unique_ptr called the DLL release function via dll::FnDeleter; the alive count dropped to zero");
 
         {
-            skl::abix::dll::UniquePtr<Resource> h(create(1), destroy.raw().fn);
+            skl::abix::dll::UniquePtr<Resource> h(*create.call(1), destroy.raw().fn);
             REQUIRE(lib.ref_count() >= 1);
-            REQUIRE(lib.unload() == false);
-            REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::stale_handle);
+            skl::abix::Status error;
+            REQUIRE(lib.unload(error) == false);
+            REQUIRE(error == skl::abix::dll::CallError::stale_handle);
             REQUIRE(lib.is_loaded());
             log_info("ref-count token: unload() rejected while live handles exist (stale_handle)");
             h.reset();
@@ -69,10 +71,10 @@ TEST_CASE("5.dll::RefPtr_refcount", "[resource][prompt5]") {
     REQUIRE(create_shared.valid());
 
     {
-        skl::abix::dll::RefPtr<Config> a = create_shared(3, 4);
+        skl::abix::dll::RefPtr<Config> a = *create_shared.call(3, 4);
         REQUIRE(a.use_count() == 1);
-        REQUIRE(area(a.get()) == 12);
-        log_info("first handle a created, ref-count=1, config_area=%d", area(a.get()));
+        REQUIRE(*area.call(a.get()) == 12);
+        log_info("first handle a created, ref-count=1, config_area=%d", *area.call(a.get()));
 
         skl::abix::dll::RefPtr<Config> b = a;
         REQUIRE(a.use_count() == 2);
@@ -88,10 +90,10 @@ TEST_CASE("5.dll::RefPtr_refcount", "[resource][prompt5]") {
             log_info("after copying d=c ref-count=4");
         }
         REQUIRE(a.use_count() == 3);
-        REQUIRE(area(a.get()) == 12);
+        REQUIRE(*area.call(a.get()) == 12);
         log_info("after d was destroyed ref-count=3, the shared resource is still alive");
     }
-    REQUIRE(alive() == 0);
+    REQUIRE(*alive.call() == 0);
     log_info(
         "all handles destroyed, ref-count dropped to zero, and the DLL release was called last (get_config_alive=0)");
 }
@@ -110,7 +112,7 @@ TEST_CASE("11.char_string_copy", "[resource][prompt11][charcopy]") {
 
     const char *src = "Cross DLL character copy - hello mics table";
     int len = -1;
-    char *dst = strdup(src, &len);
+    char *dst = *strdup.call(src, &len);
     REQUIRE(dst != nullptr);
     REQUIRE(len == static_cast<int>(strlen(src)));
     REQUIRE(strcmp(dst, src) == 0);
@@ -120,7 +122,7 @@ TEST_CASE("11.char_string_copy", "[resource][prompt11][charcopy]") {
     log_info(
         "verified the buffer ends with '\\0'; the host did not release it directly (string_destroy will be called)");
 
-    freed(dst);
+    CHECK(freed.call(dst).ok());
     log_info("string_destroy released the DLL-allocated buffer; no cross-CRT heap conflict");
 }
 
@@ -143,30 +145,30 @@ TEST_CASE("12.socket_resource_lifecycle", "[resource][prompt12][socket]") {
     REQUIRE(send_.valid());
     REQUIRE(recv_.valid());
 
-    REQUIRE(alive() == 0);
+    REQUIRE(*alive.call() == 0);
     log_info("initial state: socket_alive=0 (no connections yet)");
 
     {
-        skl::abix::dll::UniquePtr<Socket> s(open("127.0.0.1", 8'080), close.raw().fn);
+        skl::abix::dll::UniquePtr<Socket> s(*open.call("127.0.0.1", 8'080), close.raw().fn);
         REQUIRE((bool)s);
-        REQUIRE(isopen(s.get()) == 1);
-        REQUIRE(fd(s.get()) >= 0);
-        REQUIRE(alive() == 1);
-        log_info("opened a Socket (fd=%d, http://127.0.0.1:8080), socket_alive=1", fd(s.get()));
+        REQUIRE(*isopen.call(s.get()) == 1);
+        REQUIRE(*fd.call(s.get()) >= 0);
+        REQUIRE(*alive.call() == 1);
+        log_info("opened a Socket (fd=%d, http://127.0.0.1:8080), socket_alive=1", *fd.call(s.get()));
 
         const char *payload = "GET /api HTTP/1.1";
-        int n = send_(s.get(), payload);
+        int n = *send_.call(s.get(), payload);
         REQUIRE(n == static_cast<int>(strlen(payload)));
         log_info("socket_send sent [%s] successfully, returned byte count=%d", payload, n);
 
         char buf[128];
         memset(buf, 0, sizeof(buf));
-        int got = recv_(s.get(), buf, (int)sizeof(buf) - 1);
+        int got = *recv_.call(s.get(), buf, (int)sizeof(buf) - 1);
         REQUIRE(got == static_cast<int>(strlen(payload)));
         REQUIRE(strcmp(buf, payload) == 0);
         log_info("socket_recv read the receive buffer, got [%s] (byte count=%d)", buf, got);
     }
-    REQUIRE(alive() == 0);
+    REQUIRE(*alive.call() == 0);
     log_info("after leaving scope dll::UniquePtr automatically called socket_close, socket_alive=0");
     log_info("Socket resource lifecycle test complete: open -> send -> recv -> close all correct");
 }
@@ -193,11 +195,11 @@ TEST_CASE("13.cross_crt_msvc_resource", "[cross][prompt13][msvc][resource]") {
         REQUIRE(strdup.valid());
         REQUIRE(freed.valid());
         int len;
-        char *s = strdup("Cross DLL character copy - hello mics table", &len);
+        char *s = *strdup.call("Cross DLL character copy - hello mics table", &len);
         REQUIRE(s != nullptr);
         REQUIRE(strcmp(s, "Cross DLL character copy - hello mics table") == 0);
         log_info(" [MSVC] strdup_copy cross-CRT copy of [%s] (%d bytes) succeeded", s, len);
-        freed(s);
+        CHECK(freed.call(s).ok());
         log_info(" [MSVC] string_destroy release succeeded, no heap conflict");
     }
 
@@ -208,13 +210,13 @@ TEST_CASE("13.cross_crt_msvc_resource", "[cross][prompt13][msvc][resource]") {
         auto rid = skl::abix::dll::Function<int(Resource *)>(lib, "resource_id");
         REQUIRE(create.valid());
         REQUIRE(destroy.valid());
-        REQUIRE(alive() == 0);
+        REQUIRE(*alive.call() == 0);
         {
-            skl::abix::dll::UniquePtr<Resource> h(create(9), destroy.raw().fn);
-            REQUIRE(rid(h.get()) == 9);
-            REQUIRE(alive() == 1);
+            skl::abix::dll::UniquePtr<Resource> h(*create.call(9), destroy.raw().fn);
+            REQUIRE(*rid.call(h.get()) == 9);
+            REQUIRE(*alive.call() == 1);
         }
-        REQUIRE(alive() == 0);
+        REQUIRE(*alive.call() == 0);
         log_info(" [MSVC] Resource created/released across CRT via dll::UniquePtr, alive count dropped to zero");
     }
 
@@ -226,16 +228,16 @@ TEST_CASE("13.cross_crt_msvc_resource", "[cross][prompt13][msvc][resource]") {
         auto recv_ = skl::abix::dll::Function<int(Socket *, char *, int)>(lib, "socket_recv");
         REQUIRE(open.valid());
         {
-            skl::abix::dll::UniquePtr<Socket> s(open("10.0.0.1", 443), close.raw().fn);
-            REQUIRE(alive() == 1);
-            send_(s.get(), "PING");
+            skl::abix::dll::UniquePtr<Socket> s(*open.call("10.0.0.1", 443), close.raw().fn);
+            REQUIRE(*alive.call() == 1);
+            *send_.call(s.get(), "PING");
             char buf[16];
             memset(buf, 0, sizeof(buf));
-            int got = recv_(s.get(), buf, (int)sizeof(buf) - 1);
+            int got = *recv_.call(s.get(), buf, (int)sizeof(buf) - 1);
             REQUIRE(got == static_cast<int>(strlen("PING")));
             REQUIRE(strcmp(buf, "PING") == 0);
         }
-        REQUIRE(alive() == 0);
+        REQUIRE(*alive.call() == 0);
         log_info(" [MSVC] Socket open->send->recv->close across CRT, alive count dropped to zero");
     }
 
@@ -245,12 +247,12 @@ TEST_CASE("13.cross_crt_msvc_resource", "[cross][prompt13][msvc][resource]") {
         auto area = skl::abix::dll::Function<int(Config *)>(lib, "config_area");
         REQUIRE(create.valid());
         {
-            skl::abix::dll::RefPtr<Config> a = create(5, 2);
-            REQUIRE(area(a.get()) == 10);
+            skl::abix::dll::RefPtr<Config> a = *create.call(5, 2);
+            REQUIRE(*area.call(a.get()) == 10);
             skl::abix::dll::RefPtr<Config> b = a;
             REQUIRE(a.use_count() == 2);
         }
-        REQUIRE(alive() == 0);
+        REQUIRE(*alive.call() == 0);
         log_info(" [MSVC] dll::RefPtr ref-count dropped to zero across CRT and released correctly");
     }
     log_info("MinGW host loaded the MSVC resource_dll; all resource lifecycles are correct across CRT");

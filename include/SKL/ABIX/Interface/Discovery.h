@@ -17,7 +17,8 @@
 #define SKL_ABIX_INTERFACE_DISCOVERY_H
 
 #include "SKL/ABIX/DLL/Object.h"
-#include "SKL/ABIX/Interface/ModuleRegistry.h"
+#include "SKL/ABIX/Interface/ModuleCatalog.h"
+#include "SKL/ABIX/Runtime/ModuleId.h"
 
 #if defined(__linux__)
 #  include <link.h>
@@ -31,8 +32,8 @@ namespace skl::abix::poly {
 // no interface meaning is inferred from any other export.
 
 struct DiscoveryResult {
-    ManifestStatus manifest = ManifestStatus::null_manifest;
-    ModuleStatus registration = ModuleStatus::invalid_manifest;
+    Status manifest{ManifestStatus::null_manifest};
+    Status registration{ModuleStatus::invalid_manifest};
     const ModuleManifest *queried = nullptr;
 
     bool ok() const noexcept { return manifest == ManifestStatus::ok && registration == ModuleStatus::ok; }
@@ -109,7 +110,7 @@ inline void bind_module_platform(ModuleControl &control, const dll::Object &modu
 // manifest or a duplicate declaration all fail explicitly.
 template<size_t ModuleCapacity = 16, size_t InterfaceCapacity = 128>
 inline DiscoveryResult discover_module(const dll::Object &module, ModuleControl &control,
-    ModuleRegistry<ModuleCapacity, InterfaceCapacity> &registry) noexcept {
+    ModuleCatalog<ModuleCapacity, InterfaceCapacity> &registry) noexcept {
     DiscoveryResult result;
     using QueryFn = const ModuleManifest *(*)(void);
     auto query = reinterpret_cast<QueryFn>(module.resolve(abix_module_query_symbol));
@@ -125,6 +126,9 @@ inline DiscoveryResult discover_module(const dll::Object &module, ModuleControl 
         return result;
     }
     bind_module_platform(control, module);
+    // Identity is assigned by the loader, not the catalog. Keep an existing id so
+    // a repeated discovery still reports `already_registered` for the same load.
+    if (control.id == invalid_module_instance) control.id = next_module_instance_id();
     result.registration = registry.register_module(control, *result.queried);
     return result;
 }

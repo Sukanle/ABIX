@@ -33,10 +33,10 @@ namespace bench_interface_dispatch {
 using skl::abix::model::TypeId;
 using skl::abix::poly::interface_entry;
 using skl::abix::poly::interface_id;
+using skl::abix::poly::InterfaceCatalog;
 using skl::abix::poly::InterfaceId;
 using skl::abix::poly::InterfaceMethod;
 using skl::abix::poly::InterfaceRef;
-using skl::abix::poly::InterfaceRegistry;
 using skl::abix::poly::InterfaceStatus;
 using skl::abix::poly::method_signature;
 using skl::abix::poly::UniqueInterfaceProxy;
@@ -73,14 +73,14 @@ public:
     using Base::Base;
 
     int32_t area() const noexcept { return this->template call<AreaFn>(ShapeTraits::slots.area); }
-    InterfaceStatus area(int32_t &out) const noexcept {
+    skl::abix::Status area(int32_t &out) const noexcept {
         return this->template call_checked<AreaFn>(out, ShapeTraits::slots.area);
     }
 
     int32_t resize(int32_t width, int32_t height) const noexcept {
         return this->template call<ResizeFn>(ShapeTraits::slots.resize, width, height);
     }
-    InterfaceStatus resize(int32_t &out, int32_t width, int32_t height) const noexcept {
+    skl::abix::Status resize(int32_t &out, int32_t width, int32_t height) const noexcept {
         return this->template call_checked<ResizeFn>(out, ShapeTraits::slots.resize, width, height);
     }
 };
@@ -124,7 +124,7 @@ constexpr TypeId box_id{0x51, 0x01};
 struct Fixture {
     Box object{3, 4};
     InterfaceMethod methods[2];
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     InterfaceRef<2> ref;
     Shape proxy;
     DeclaredShape declared;
@@ -208,7 +208,7 @@ void BM_Interface_ProxyCheckedCall(benchmark::State &state) {
     if (f == nullptr) return;
     int32_t out = 0;
     for (auto _ : state) {
-        InterfaceStatus status = f->proxy.area(out);
+        auto status = f->proxy.area(out);
         benchmark::DoNotOptimize(status);
         benchmark::DoNotOptimize(out);
     }
@@ -233,7 +233,7 @@ void BM_Interface_VerifyPerCall(benchmark::State &state) {
     Fixture *f = fixture_for(state);
     if (f == nullptr) return;
     for (auto _ : state) {
-        InterfaceStatus status = f->proxy.verify(ShapeTraits::slots.area);
+        auto status = f->proxy.verify(ShapeTraits::slots.area);
         benchmark::DoNotOptimize(status);
     }
 }
@@ -244,7 +244,7 @@ void BM_Interface_ResolvePerCall(benchmark::State &state) {
     if (f == nullptr) return;
     for (auto _ : state) {
         InterfaceRef<2> ref;
-        InterfaceStatus status = ref.resolve(f->registry, &f->object, box_id, ShapeTraits::id, ShapeTraits::version);
+        auto status = ref.resolve(f->registry, &f->object, box_id, ShapeTraits::id, ShapeTraits::version);
         const AreaFn area = ref.method<AreaFn>(ShapeTraits::slots.area);
         int32_t result = area == nullptr ? 0 : area(ref.object());
         benchmark::DoNotOptimize(status);

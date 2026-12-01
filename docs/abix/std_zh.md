@@ -26,7 +26,7 @@ ABIX-STD 是**跨语言标准 ABI 原语层**。它不是替代 STL，也不会�
 | ----------------- | ---------------------- | --------------------- |
 | `SequenceView<T>` | 连续读写视图           | 数组、切片、向量借用  |
 | `StringView`      | 文本字节 + 长度 + 编码 | 字符串参数、解析      |
-| `Owner<T>`        | 所有权 + 释放协议      | 跨 DLL 对象、资源句柄 |
+| `Owner`           | 所有权 + 释放协议      | 跨 DLL 对象、资源句柄 |
 | `Optional<T>`     | 值可能缺失             | 可选参数、查询结果    |
 | `Result<T, E>`    | 成功或失败             | 跨语言错误            |
 | `Range<T>`        | 可迭代范围             | 非连续容器            |
@@ -168,7 +168,7 @@ code unit 按数据指针 pointee 的 `TypeID` 匹配；encoding 是**运行期�
 
 ## Owner 投影
 
-规范 owner handle 是 C 可见的 `abix_owner_handle`；`abix_std::Owner<T>` 与 `skl::abix::owner::handle` 是同一类型的源码拼写，不是独立布局。模板参数只是生成绑定的标签：
+规范 owner handle 是 C 可见的 `abix_owner_handle`；`skl::abix::owner::handle` 是同一类型的 C++ 源码拼写，不是独立布局：
 
 ```c
 typedef void (*abix_owner_destroy_fn)(void *object);
@@ -182,12 +182,12 @@ typedef struct abix_owner_handle {
 } abix_owner_handle;
 ```
 
-64 位目标上 handle 为 32 字节、8 字节对齐（`object=0`、`mode=8`、`flags=12`、`destroy=16`、`module_instance=24`）。32 位目标的大小与偏移由目标 ABI 决定；`SKL/ABIX/Interface/OwnerABI.h` 是权威，AMC 解析它而不是硬编码 64 位值。安装包通过 `ABIX_OWNER_HANDLE_JSON`（`share/ABIX/owner_handle.json`）暴露规范布局。
+64 位目标上 handle 为 32 字节、8 字节对齐（`object=0`、`mode=8`、`flags=12`、`destroy=16`、`module_instance=24`）。32 位目标的大小与偏移由目标 ABI 决定；`SKL/ABIX/Interface/OwnerLeaseABI.h` 是权威，AMC 解析它而不是硬编码 64 位值。安装包通过 `ABIX_OWNER_HANDLE_JSON`（`share/ABIX/owner_handle.json`）暴露规范布局。
 
 ```text
-Owner<T> = abix_owner_handle
+owner::handle = abix_owner_handle
 instances = abix_owner_<Type>   // 生成名称
-runtime = owner::ref（C++）或语言 wrapper
+runtime = owner::guard（C++）或语言 wrapper
 ```
 
 handle 携带身份、mode、destroy 与 module instance。保证 destroy 入口有效的模块 lease 是独立的 `abix_lease` C ABI，见 [`lease_zh.md`](lease_zh.md)。
@@ -212,12 +212,11 @@ abix_owned_span_<ContainerElement>
 
 ### 最终 API
 
-- 源码类型：`abix_std::Owner<T>`
+- 源码类型：`skl::abix::owner::handle`（C++）/ `abix_owner_handle`（C）
 - 规范 C 类型：`abix_owner_handle`
 - 生成实例：`abix_owner_<Type>`
 - owned 实例：`abix_owned_str_utf8`、`abix_owned_span_i32`、`abix_owned_span_<Type>`
-- 运行时：C++ 用 `owner::ref`；Rust/Zig 用生成的 wrapper
-- `T` 只是标签，不新增字段
+- 运行时：C++ 用 `owner::guard`；Rust/Zig 用生成的 wrapper
 - destroy 必须来自创建模块；release 前必须持有 `abix_lease`
 - 不新增裸 destroy 函数指针 ABI
 
@@ -233,7 +232,7 @@ ABIX 描述布局，不描述语言类型。AMC 用显式 adapter 做 lowering�
 | `abix_span<T>`        | `&[T]`                       | slice                  | 仅借用；元素 `TypeID` 与长度单位必须匹配                                                                                      |
 | `abix_callback`       | function + context           | fn + context           | borrowed：调用方保持 context 存活并负责注销                                                                                   |
 | `abix_callback_owned` | function + context + release | fn + context + release | producer 拥有 context；最后一次调用后恰好 release 一次；不得 unwind；release 后不得再调用                                     |
-| `Owner<T>`            | wrapper                      | wrapper                | `abix_owner_handle` 的别名；destroy 来自创建模块；release 前持有 `abix_lease`                                                 |
+| `abix_owner_handle`   | wrapper                      | wrapper                | 规范 owner handle；destroy 来自创建模块；release 前持有 `abix_lease`                                                          |
 | `abix_owned_str`      | view + owner wrapper         | view + owner wrapper   | `view` 可直接作为 `abix_str`；通过 `owner.destroy(owner.object)` 恰好释放一次                                                 |
 | `abix_owned_span<T>`  | view + owner wrapper         | view + owner wrapper   | `view` 可直接作为 `abix_span<T>`；通过 `owner.destroy(owner.object)` 恰好释放一次                                             |
 

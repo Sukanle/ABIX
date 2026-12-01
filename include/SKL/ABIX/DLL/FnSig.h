@@ -68,7 +68,7 @@ template<typename Sig, cc::tag C = SKL_ABIX_CCPICK(Cdecl)>
 inline constexpr auto FnSigV = FnSig<Sig, C>::value;
 
 template<cc::tag C, typename R, typename... Args>
-struct FnSigCC<C, runtime::Function<R(Args...)>> : detail::FnSigImpl<C, runtime::Function<R(Args...)>> {};
+struct FnSigCC<C, runtime::Closure<R(Args...)>> : detail::FnSigImpl<C, runtime::Closure<R(Args...)>> {};
 }   // namespace dll
 }   // namespace skl::abix
 

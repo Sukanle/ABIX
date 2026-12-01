@@ -25,6 +25,7 @@
 #include <stdint.h>
 
 #include "SKL/ABIX/Interface/Interface.h"
+#include "SKL/ABIX/Runtime/ModuleId.h"
 
 namespace bench_interface_lifecycle {
 
@@ -35,17 +36,17 @@ using skl::abix::poly::activate_module;
 using skl::abix::poly::bind_interface;
 using skl::abix::poly::interface_entry;
 using skl::abix::poly::interface_id;
+using skl::abix::poly::InterfaceCatalog;
 using skl::abix::poly::InterfaceId;
 using skl::abix::poly::InterfaceManifestEntry;
 using skl::abix::poly::InterfaceMethod;
 using skl::abix::poly::InterfaceMethodHash;
-using skl::abix::poly::InterfaceRegistry;
 using skl::abix::poly::InterfaceStatus;
 using skl::abix::poly::ManifestStatus;
 using skl::abix::poly::method_signature;
+using skl::abix::poly::ModuleCatalog;
 using skl::abix::poly::ModuleControl;
 using skl::abix::poly::ModuleManifest;
-using skl::abix::poly::ModuleRegistry;
 using skl::abix::poly::ModuleStatus;
 using skl::abix::poly::UniqueInterfaceProxy;
 using skl::abix::poly::validate_manifest;
@@ -120,11 +121,11 @@ struct Fixture {
     InterfaceMethod mismatched[kSlots];
     InterfaceManifestEntry entries[kInterfaces];
     ModuleManifest manifest;
-    InterfaceRegistry<8> registry;
-    InterfaceRegistry<8> mismatch_registry;
+    InterfaceCatalog<8> registry;
+    InterfaceCatalog<8> mismatch_registry;
 
     ModuleControl module_control;
-    ModuleRegistry<8, 32> modules;
+    ModuleCatalog<8, 32> modules;
 
     Fixture() {
         methods[0] = {ServiceTraits::signatures[0], interface_entry(&counter_add), ServiceTraits::slots.add, 0};
@@ -146,6 +147,7 @@ struct Fixture {
 
         (void)registry.add({ServiceTraits::id, counter_id, methods, kSlots, ServiceTraits::version, 0});
         (void)mismatch_registry.add({ServiceTraits::id, counter_id, mismatched, kSlots, ServiceTraits::version, 0});
+        module_control.id = skl::abix::poly::next_module_instance_id();
         (void)modules.register_module(module_control, manifest);
     }
 };
@@ -168,7 +170,7 @@ void BM_Interface_ValidateManifest(benchmark::State &state) {
     Fixture *f = fixture_for(state);
     if (f == nullptr) return;
     for (auto _ : state) {
-        ManifestStatus status = validate_manifest(&f->manifest);
+        auto status = validate_manifest(&f->manifest);
         benchmark::DoNotOptimize(status);
     }
 }
@@ -177,12 +179,13 @@ BENCHMARK(BM_Interface_ValidateManifest);
 void BM_Interface_ModuleRegister(benchmark::State &state) {
     Fixture *f = fixture_for(state);
     if (f == nullptr) return;
-    ModuleRegistry<8, 32> registry;
+    ModuleCatalog<8, 32> registry;
     for (auto _ : state) {
         ModuleControl control;
-        ModuleStatus added = registry.register_module(control, f->manifest);
+        control.id = skl::abix::poly::next_module_instance_id();
+        auto added = registry.register_module(control, f->manifest);
         benchmark::DoNotOptimize(added);
-        ModuleStatus removed = registry.unregister_module(control.id);
+        auto removed = registry.unregister_module(control.id);
         benchmark::DoNotOptimize(removed);
     }
 }
@@ -223,7 +226,7 @@ void BM_Interface_ProxyBind(benchmark::State &state) {
     if (f == nullptr) return;
     for (auto _ : state) {
         Service proxy;
-        InterfaceStatus status = proxy.bind(f->registry, &f->object, counter_id);
+        auto status = proxy.bind(f->registry, &f->object, counter_id);
         benchmark::DoNotOptimize(status);
     }
 }
@@ -234,8 +237,7 @@ void BM_Interface_ProxyBindMethods(benchmark::State &state) {
     if (f == nullptr) return;
     for (auto _ : state) {
         Service proxy;
-        InterfaceStatus status =
-            proxy.bind_methods(ServiceTraits::id, ServiceTraits::version, f->methods, kSlots, &f->object);
+        auto status = proxy.bind_methods(ServiceTraits::id, ServiceTraits::version, f->methods, kSlots, &f->object);
         benchmark::DoNotOptimize(status);
     }
 }
@@ -255,7 +257,7 @@ void BM_Interface_ProxyBindMismatch(benchmark::State &state) {
     }
     for (auto _ : state) {
         Service proxy;
-        InterfaceStatus status = proxy.bind(f->mismatch_registry, &f->object, counter_id);
+        auto status = proxy.bind(f->mismatch_registry, &f->object, counter_id);
         benchmark::DoNotOptimize(status);
     }
 }

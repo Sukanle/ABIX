@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "SKL/ABIX/Interface/OwnerABI.h"
+#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
 
 #if defined(_WIN32)
 #  define CONFORMANCE_IMPORT __declspec(dllimport)

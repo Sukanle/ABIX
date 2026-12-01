@@ -195,15 +195,15 @@ TEST_CASE("error_code.status_and_result_facade", "[error][status]") {
     CHECK(failed.error().domain == call_domain);
     CHECK(failed.error().value == static_cast<int32_t>(dll::CallError::not_found));
 
-    Result<int> empty;
+    StatusOr<int> empty;
     CHECK(empty.ok());
     CHECK(*empty == 0);
 
-    Result<int> value{7};
+    StatusOr<int> value{7};
     CHECK(value.ok());
     CHECK(*value == 7);
 
-    const Result<int> failure = Result<int>::failure(to_error_code(dll::CallError::invalid));
+    const StatusOr<int> failure = StatusOr<int>::failure(to_error_code(dll::CallError::invalid));
     CHECK_FALSE(failure.ok());
     CHECK(failure.status().error().domain == call_domain);
     CHECK(*failure == 0);   // the payload is not published as valid

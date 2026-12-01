@@ -7,11 +7,10 @@ TEST_CASE("10.edge_handling", "[edge][prompt10]") {
     {
         skl::abix::dll::Object lib;
         REQUIRE(lib.load(dll_path("edge_dll").c_str()));
-        auto missing = skl::abix::dll::Function<int(int, int)>(lib, "no_such_fn");
+        skl::abix::dll::Function<int(int, int)> missing;
+        CHECK(missing.try_resolve(lib, "no_such_fn") == skl::abix::dll::CallError::not_found);
         REQUIRE(!missing.valid());
-        REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::not_found);
-        log_info("a) name no_such_fn not found in the table -> valid()=false, error code=not_found(%d)",
-            (int)skl::abix::dll::CallError::not_found);
+        log_info("a) name no_such_fn not found in the table -> valid()=false, error code=not_found");
     }
 
     {
@@ -21,14 +20,12 @@ TEST_CASE("10.edge_handling", "[edge][prompt10]") {
         REQUIRE(fn.valid());
         lib->force_unload();
         REQUIRE(!fn.valid());
-        int r = fn(3, 2);
-        REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::not_loaded);
-        log_info(
-            "b) calling the stale compute handle after unload -> no crash, returns default, error code=not_loaded(%d)",
-            (int)skl::abix::dll::CallError::not_loaded);
-        (void)r;
+        int r = 99;
+        CHECK(fn.try_call(r, 3, 2) == skl::abix::dll::CallError::not_loaded);
+        CHECK(r == 99);
+        log_info("b) calling the stale compute handle after unload -> reports not_loaded, out untouched");
         delete lib;
-        REQUIRE(fn(1, 2) == 0);   // handle outlives the Object: shared Control keeps it safe
+        CHECK(!fn.call(1, 2));   // handle outlives the Object: shared Control keeps it safe and reports not_loaded
     }
 
     {
@@ -38,7 +35,7 @@ TEST_CASE("10.edge_handling", "[edge][prompt10]") {
         REQUIRE(fn.valid());
         REQUIRE(lib.unload() == false);
         REQUIRE(lib.is_loaded());
-        REQUIRE(fn(10, 4) == 6);
+        REQUIRE(*fn.call(10, 4) == 6);
         log_info("b2) ref-count token: unload() rejected while live handles exist, compute=6");
     }
 
@@ -49,13 +46,13 @@ TEST_CASE("10.edge_handling", "[edge][prompt10]") {
         }
         skl::abix::dll::Object lib;
         REQUIRE(lib.load(dll_path("edge_stdcall_dll").c_str()));
-        auto wrong = skl::abix::dll::Function<int(int, int)>(lib, "compute");
+        skl::abix::dll::Function<int(int, int)> wrong;
+        CHECK(wrong.try_resolve(lib, "compute") == skl::abix::dll::CallError::sig_mismatch);
         REQUIRE(!wrong.valid());
-        REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::sig_mismatch);
         log_info("c) requesting the stdcall-registered compute with cdecl rejected (sig_mismatch)");
         auto right = skl::abix::dll::Function<int(int, int), SKL_ABIX_CCPICK(Stdcall)>(lib, "compute");
         REQUIRE(right.valid());
-        REQUIRE(right(6, 7) == 42);
+        REQUIRE(*right.call(6, 7) == 42);
         log_info("  stdcall request matched, compute(6,7)=42");
     }
 }

@@ -15,7 +15,7 @@ TEST_CASE("12.interface discovery and dispatch across a DLL", "[interface]") {
     }
     using namespace skl::abix::poly;
 
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;
     control.name = "interface_dll";
 
@@ -67,7 +67,7 @@ TEST_CASE("12b.interface lease keeps the module mapped across unload", "[interfa
     }
     using namespace skl::abix::poly;
 
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;
     control.name = "interface_dll";
     REQUIRE(discover_module(lib, control, registry).ok());

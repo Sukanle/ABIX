@@ -18,7 +18,7 @@
 - [6. `SKL/ABIX/DLL/FnSig.h` — Compile-time Signature Hashing](#6-abixdllfnsigh--compile-time-signature-hashing)
 - [7. `SKL/ABIX/Runtime/TypeSig.h` — Type Signature Hashing](#7-abixruntimetypesigh--type-signature-hashing)
 - [8. `SKL/ABIX/Runtime/Search.h` — Table Search Functions](#8-abixruntimesearchh--table-search-functions)
-- [9. `SKL/ABIX/Runtime/Function.h` — Cross-Boundary Closure](#9-abixruntimefunctionh--cross-boundary-closure)
+- [9. `SKL/ABIX/Runtime/Closure.h` — Cross-Boundary Closure](#9-abixruntimeclosureh--cross-boundary-closure)
 - [10. Smart Pointers (`SKL/ABIX/DLL/DLLPtr.h`)](#10-smart-pointers-abixdlldllptrh)
 - [11. `SKL/ABIX/Bridge/Refl.h` — Dynamic mics Integration](#11-abixbridgereflh--dynamic-mics-integration)
 - [12. `SKL/ABIX/Error/` — Error Identity](#12-abixerror--error-identity)
@@ -61,7 +61,7 @@ flowchart TB
 
     D --- D1["dll::Function&lt;Sig, CC&gt;<br/>Typed Function Handle"]
 
-    D --- D2["runtime::Function&lt;R(Args...)&gt;<br/>8-byte Closure"]
+    D --- D2["runtime::Closure&lt;R(Args...)&gt;<br/>8-byte Closure"]
 
     D --- D3["*_dll_ptr<br/>Smart Pointer System"]
 ```
@@ -87,11 +87,11 @@ amc-dump diff old.abix new.abix --json compatibility.json
 
 `amc-dump diff` is the human/JSON inspection counterpart: it computes the same core compatibility report without writing an artifact, and prints both artifact identities plus compatibility records and Map operations. Plain `amc-dump` reflects every currently defined `.abix` v4 section, including the optional compatibility, map, and map-operation sections.
 
-### `runtime::Registry`
+### `runtime::TypeRegistry`
 
-Headers: `SKL/ABIX/Metadata/Descriptor.h`, `SKL/ABIX/Runtime/Registry.h`.
+Headers: `SKL/ABIX/Metadata/Descriptor.h`, `SKL/ABIX/Runtime/TypeRegistry.h`.
 
-`ModuleDescriptor` is the generated, static view of one metadata module. `runtime::Registry<Capacity>::register_module()` first validates the entire module, including type references and duplicate IDs, then registers it atomically from the caller's perspective. The registry retains canonical `model::TypeDesc`/`TypeLayout` views alongside generated descriptors. Registration is keyed by `(TypeID, version)`: a repeated `TypeID` within the same version must carry an identical `LayoutHash` (Boundary #1), while a later version may carry a different layout and coexists as its own entry.
+`ModuleDescriptor` is the generated, static view of one metadata module. `runtime::TypeRegistry<Capacity>::register_module()` first validates the entire module, including type references and duplicate IDs, then registers it atomically from the caller's perspective. The registry retains canonical `model::TypeDesc`/`TypeLayout` views alongside generated descriptors. Registration is keyed by `(TypeID, version)`: a repeated `TypeID` within the same version must carry an identical `LayoutHash` (Boundary #1), while a later version may carry a different layout and coexists as its own entry.
 
 | API                                                                      | Result                                                                                       |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
@@ -101,7 +101,7 @@ Headers: `SKL/ABIX/Metadata/Descriptor.h`, `SKL/ABIX/Runtime/Registry.h`.
 | `find_type(TypeId, uint32_t version)`                                    | Entry for that exact `(TypeID, version)` pair, or `nullptr`                                  |
 | `module_version(const ModuleDescriptor&)` / `parse_version(const char*)` | Leading decimal integer of a module version string (`"2.1"` → `2`)                           |
 | `type_of<T>()`                                                           | Entry selected by generated `TypeTraits<T>::type_id`                                         |
-| `canonical()`                                                            | Underlying bounded `metadata::Registry` view                                                 |
+| `canonical()`                                                            | Underlying bounded `metadata::TypeRegistry` view                                             |
 
 `type_of<T>()` is intentionally available only for types whose generated header defines `TypeTraits<T>`. Enable those specializations explicitly:
 
@@ -110,7 +110,7 @@ Headers: `SKL/ABIX/Metadata/Descriptor.h`, `SKL/ABIX/Runtime/Registry.h`.
 #define AMC_GENERATED_DECLARE_NATIVE_TYPE_TRAITS
 #include "package_metadata.hpp"
 
-skl::abix::runtime::Registry<128> registry;
+skl::abix::runtime::TypeRegistry<128> registry;
 if (registry.register_module(amc_generated::amc_module) ==
     skl::abix::runtime::RegisterStatus::ok) {
     const auto *metadata = registry.type_of<my::NativeType>();
@@ -227,7 +227,9 @@ Internal allocator, declared in `SKL/ABIX/Util/Mem.h` (`skl::abix::mem`):
 
 **Namespace:** `skl::abix::dll`
 
-### `dll::CallError` Enum
+### `dll::CallError` Diagnostics
+
+`CallError` is the detail vocabulary behind a `Status`. Public API returns `Status`; a `Status` converts from and compares with `CallError` when a caller needs the exact reason.
 
 | Value              | Description                                                                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -243,20 +245,12 @@ Internal allocator, declared in `SKL/ABIX/Util/Mem.h` (`skl::abix::mem`):
 | `unloading`        | DLL is currently unloading (RCU grace period)                                                                                              |
 | `lock_timeout`     | The Control writer lock was not acquired within the configured reclaim timeout (only possible when `set_reclaim_timeout_ms()` is non-zero) |
 
-### `last_error()`
-
-```cpp
-inline dll::CallError &last_error() noexcept;
-```
-
-Returns a reference to the process-wide per-thread last error code. The slot is owned by `abix-runtime-diagnostics`, so a value written by one DSO is visible to the host and other DSOs on the same thread. It remains a diagnostic convenience, not a substitute for an explicit return value or `[[error]]` contract when a failure must cross a call boundary.
-
 ### Explicit error reporting
 
-Setup-time DLL operations provide an explicit error-output overload. These forms do not read or write `last_error()`:
+There is no TLS error slot. Failures are returned by value as `Status`; the detailed `CallError` values remain available for branching:
 
 ```cpp
-CallError error = CallError::none;
+Status error;
 if (!lib.load(path, error)) {
     // error names the reason; lib is unchanged
 }
@@ -270,19 +264,19 @@ if (!lib.unload(error)) {
 }
 ```
 
-`dll::Function::try_resolve()` is the matching explicit form for symbol resolution. The original `load` / `reload` / `unload` / `resolve` signatures remain as compatibility wrappers that write `last_error()`. A hot call through `operator()` still reports through `last_error()`; use `try_call(out, args...)` when `0`/`nullptr` is a valid result and the failure must be distinguishable (API-01), or the checked interface path (`InterfaceStatus`) at an interface boundary.
+`dll::Function::try_resolve()` is the matching explicit form for symbol resolution. `call(args...)` is the checked call: the non-void form returns `StatusOr<R>` and the void form returns `Status`, so a failure is never confused with a valid `0`/`nullptr` result (API-01). Use `try_call(out, args...)` when an output reference is more convenient, or the checked interface path at an interface boundary.
 
 ### `dll::Object`
 
 | Method                       | Returns                 | Description                                                                                                                                                                                                                          |
 | ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `load(path)`                 | `bool`                  | Load a DLL/SO, resolve `abi_get_table()`, validate magic/version and build the hash index **with no lock held**, then publish the image under the writer lock. A failed load leaves the previous image in place (same as `reload()`) |
-| `load(path, error)`          | `bool`                  | Explicit form; writes `CallError` and does not touch `last_error()`                                                                                                                                                                  |
+| `load(path, error)`          | `bool`                  | Explicit form; writes `Status`                                                                                                                                                                                                       |
 | `unload()`                   | `bool`                  | Refuses with `stale_handle` while any `Function` handle is alive (`ref_count() != 0`); otherwise swaps the image out and retires it for the domain to reclaim after a grace period                                                   |
-| `unload(error)`              | `bool`                  | Explicit form; writes `CallError` and does not touch `last_error()`                                                                                                                                                                  |
+| `unload(error)`              | `bool`                  | Explicit form; writes `Status`                                                                                                                                                                                                       |
 | `force_unload()`             | `void`                  | Detach and free the image immediately, bypassing the grace period (the caller must already have excluded readers)                                                                                                                    |
 | `reload(path)`               | `bool`                  | Load the new module and build its index with no lock held, swap it in atomically, then retire the previous image (EBR-protected, not a `force_unload` + `load`)                                                                      |
-| `reload(path, error)`        | `bool`                  | Explicit form; writes `CallError` and does not touch `last_error()`                                                                                                                                                                  |
+| `reload(path, error)`        | `bool`                  | Explicit form; writes `Status`                                                                                                                                                                                                       |
 | `is_loaded()`                | `bool`                  | `state == rcu::State::active` and an image is published                                                                                                                                                                              |
 | `get_table()`                | `const runtime::Table*` | The validated export table of the current image                                                                                                                                                                                      |
 | `module()`                   | `module_handle`         | Raw OS module handle (`HMODULE` on Windows, `void*` on POSIX)                                                                                                                                                                        |
@@ -336,7 +330,7 @@ ABIX implements RCU (Read-Copy-Update) with epoch-based reclamation (EBR) for th
 ```cpp
 // Thread 1: Reader
 auto add = dll::Function<int(int, int)>(lib, "add");
-int result = add(2, 3);  // operator() auto-calls enter_read/exit_read
+auto result = add.call(2, 3);  // call() auto-calls enter_read/exit_read
 
 // Thread 2: Unloader
 lib.unload();  // retires the old image -> synchronize -> reclaim
@@ -428,13 +422,13 @@ The counters keep apart what a single "RCU timeout" number would conflate:
 
 ### Who Owns Validity
 
-| The grace period protects _calls_: `dll::Function::operator()` holds a read-side section for the whole call and revalidates the cached entry against the current image, so a reload can never make it call into a retired module. It does **not** protect a bare pointer that was copied out of the module, because nothing ties that pointer to a live image: | Way to reach module code                                 | Protection across the call                                                       | What keeps it valid across a reload |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------- |
-| `dll::Function::operator()`                                                                                                                                                                                                                                                                                                                                    | read-side section, entry revalidated per call            | the `dll::Function` handle (and `unload()` refuses while any handle is alive)    |
-| `dll::Function::raw()`                                                                                                                                                                                                                                                                                                                                         | none                                                     | nothing: re-resolve after a reload                                               |
-| `Object::resolve(name)`                                                                                                                                                                                                                                                                                                                                        | none                                                     | nothing: re-resolve after a reload                                               |
-| `runtime::Function` (closure)                                                                                                                                                                                                                                                                                                                                  | none                                                     | nothing: keep the module loaded yourself                                         |
-| `UniqueInterfaceProxy::call`                                                                                                                                                                                                                                                                                                                                   | its own **lease** model (`ModuleControl`, `pin`/`unpin`) | the lease: "the binding stays valid exactly as long as the caller holds a lease" |
+| The grace period protects _calls_: `dll::Function::call()` holds a read-side section for the whole call and revalidates the cached entry against the current image, so a reload can never make it call into a retired module. It does **not** protect a bare pointer that was copied out of the module, because nothing ties that pointer to a live image: | Way to reach module code                                 | Protection across the call                                                       | What keeps it valid across a reload |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------- |
+| `dll::Function::call()`                                                                                                                                                                                                                                                                                                                                    | read-side section, entry revalidated per call            | the `dll::Function` handle (and `unload()` refuses while any handle is alive)    |
+| `dll::Function::raw()`                                                                                                                                                                                                                                                                                                                                     | none                                                     | nothing: re-resolve after a reload                                               |
+| `Object::resolve(name)`                                                                                                                                                                                                                                                                                                                                    | none                                                     | nothing: re-resolve after a reload                                               |
+| `runtime::Closure` (closure)                                                                                                                                                                                                                                                                                                                               | none                                                     | nothing: keep the module loaded yourself                                         |
+| `UniqueInterfaceProxy::call`                                                                                                                                                                                                                                                                                                                               | its own **lease** model (`ModuleControl`, `pin`/`unpin`) | the lease: "the binding stays valid exactly as long as the caller holds a lease" |
 
 So if a call target has to survive a reload, hold a handle or a lease — not a pointer.
 
@@ -446,7 +440,7 @@ There is no automatic policy on top of that: no forced unload on timeout (a time
 
 **Read-side contract.** A read-side section must be balanced on every path:
 
-- `dll::Function::operator()` releases the section after the call returns, so a callee must not let an exception escape — it would skip the release and leave that thread inside its section permanently, which stalls every later grace period in the process.
+- `dll::Function::call()` releases the section after the call returns, so a callee must not let an exception escape — it would skip the release and leave that thread inside its section permanently, which stalls every later grace period in the process.
 - Manual `enter_read()` / `exit_read()` pairs carry the same obligation; use `rcu::LockGuard` where the section spans anything that can throw or return early.
 - A thread that has left is kept in the reader list with epoch 0 (never blocking), so leaving does not unregister anything; the list only grows with the number of threads that ever entered.
 
@@ -493,7 +487,7 @@ Logging is an optional diagnostic side channel. Program-visible failures use err
 | `log_record_sink_t`                                    | `void (*)(const LogRecord *)`; message is valid only during the call                       |
 | `ThreadSafeLogState`                                   | `LogStateT<true>`; ABIX atomic configuration storage                                       |
 | `SingleThreadedLogState`                               | `LogStateT<false>`; plain storage, host guarantees configuration safety                    |
-| `LogState`                                             | Alias selected by `ABIX_LOG_THREAD_SAFE` (default `ThreadSafeLogState`)                    |
+| `LogState`                                             | Always `ThreadSafeLogState`; use `SingleThreadedLogState` explicitly for a fixed sink      |
 | `default_log_state()`                                  | Convenience state; it is **per DSO/image**, not a process-global singleton                 |
 | `set_log_sink(sink)` / `set_log_sink(state, sink)`     | Install/clear a legacy sink                                                                |
 | `set_log_record_sink(sink)` / overload                 | Install/clear a length-aware sink                                                          |
@@ -501,7 +495,7 @@ Logging is an optional diagnostic side channel. Program-visible failures use err
 | `get_log_sink()` / `get_log_level()`                   | Read current callback / threshold                                                          |
 | `log(level, fmt, ...)` / `log(state, level, fmt, ...)` | Format into a fixed 1 KiB buffer and dispatch synchronously                                |
 
-Configuration storage uses the plain-storage primitives in `SKL/ABIX/Util/Atomic.h`, not `std::atomic`, so the state layout does not depend on the standard-library implementation across DLL/CRT boundaries. `ABIX_LOG_THREAD_SAFE` defaults to `1`: reads/writes use acquire/release operations over plain function-pointer and `uint8_t` fields. Set it to `0` for a fixed sink / single-threaded configuration where all configuration changes happen before worker threads start. The policy is a compile-time contract; modules sharing a `LogState` must use the same policy.
+Configuration storage uses the plain-storage primitives in `SKL/ABIX/Util/Atomic.h`, not `std::atomic`, so the state layout does not depend on the standard-library implementation across DLL/CRT boundaries. The convenience `LogState` is always thread-safe; a fixed-sink/single-threaded host chooses `SingleThreadedLogState` explicitly.
 
 A sink is observer-only. It runs on the calling thread, without an ABIX lock; it must not throw, and it must copy `message` before returning if it enqueues it for asynchronous processing. Re-entrant logging calls are allowed but must be bounded. `length` excludes the NUL terminator; `truncated` reports whether the message exceeded the 1 KiB buffer. External backends such as Quill/fmtlog own their own queue/locking; ABIX does not add a second dispatch lock.
 
@@ -532,26 +526,26 @@ The primary template for typed function handles. Template parameters:
 
 | Method                        | Returns           | Description                                                                                                                   |
 | ----------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`     | `void`            | Resolve a function by name and optional version; writes `last_error()` (compatibility form)                                   |
-| `try_resolve(lib, name, ver)` | `CallError`       | Resolve explicitly; returns the result and does not touch `last_error()`                                                      |
+| `resolve(lib, name, ver)`     | `Status`          | Resolve a function by name and optional version                                                                               |
+| `try_resolve(lib, name, ver)` | `Status`          | Resolve explicitly                                                                                                            |
 | `valid()`                     | `bool`            | Whether the handle is valid and the library is loaded                                                                         |
 | `operator bool()`             | `bool`            | Same as `valid()`                                                                                                             |
 | `index()`                     | `index_t`         | Entry index in the table                                                                                                      |
 | `handle_id()`                 | `uint64_t`        | Opaque handle ID (stable across reload)                                                                                       |
 | `raw()`                       | `RawFunction<Fn>` | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()` (API-03) |
-| `operator()(Args...)`         | `R`               | Compatibility call: returns `R{}` on failure and writes `last_error()`                                                        |
-| `try_call(out, Args...)`      | `CallError`       | Explicit call: writes the payload to `out` only on success and returns the failure; does not touch `last_error()`             |
-| `try_call(Args...)`           | `CallError`       | Void-returning explicit call                                                                                                  |
+| `call(Args...)`               | `StatusOr<R>`     | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                  |
+| `try_call(out, Args...)`      | `Status`          | Explicit call: writes the payload to `out` only on success and returns the failure                                            |
+| `try_call(Args...)`           | `Status`          | Void-returning explicit call                                                                                                  |
 
-**`operator()` behavior:**
+**`call()` behavior:**
 
 - Fast path: enters the read-side critical section (`rcu::Domain::enter()`), then confirms the cached snapshot in one relaxed load — the current image must be the one `_index` was validated against, and that entry must still carry the resolved name hash and signature. Only then does it call; the `strcmp` stays on the slow path.
 - Slow path (first call, after a reload, or on a stale snapshot): re-checks the state, revalidates the entry by index, name hash, signature and `strcmp`, and records the snapshot.
 - Releases the critical section via `exit_read()` on all exit paths (including error paths).
-- If nothing is loaded → sets `dll::CallError::not_loaded`, returns default `R{}`.
-- If the index is out of bounds for the current table → sets `dll::CallError::table_changed`, returns default `R{}`.
-- If the entry's signature/name hash/name changed → sets `dll::CallError::table_changed`, returns default `R{}`.
-- If the function pointer is null → sets `dll::CallError::invalid`, returns default `R{}`.
+- If nothing is loaded → returns a `not_loaded` failure status.
+- If the index is out of bounds for the current table → returns a `table_changed` failure status.
+- If the entry's signature/name hash/name changed → returns a `table_changed` failure status.
+- If the function pointer is null → returns an `invalid` failure status.
 
 ### `dll::Function<Sig, C>`
 
@@ -580,7 +574,7 @@ auto proc = dll::Function<void(int), SKL_ABIX_CCPICK(Stdcall)>(lib, "process");
 // Call
 int result = add(2, 3);
 if (!add.valid()) {
-    // Check last_error()
+    // Use try_call() for a recoverable error
 }
 ```
 
@@ -633,17 +627,15 @@ constexpr sig_t int_sig = type_sig<int>();
 
 ### `TypeSigImpl<T>`
 
-Specialized for ABIX smart pointer types and `runtime::Function`:
+Specialized for ABIX smart pointer types and `runtime::Closure`:
 
-| Type                            | Hash Formula                                        |
-| ------------------------------- | --------------------------------------------------- |
-| `dll::UniquePtr<T>`             | `mix(cstr64("abix::dll::UniquePtr"), type_hash<T>)` |
-| `dll::RefPtr<T>`                | `mix(cstr64("abix::dll::RefPtr"), type_hash<T>)`    |
-| `dll::ViewPtr<T>`               | `mix(cstr64("abix::dll::ViewPtr"), type_hash<T>)`   |
-| `dll::SharedPtr<T>`             | `mix(cstr64("abix::dll::SharedPtr"), type_hash<T>)` |
-| `dll::WeakPtr<T>`               | `mix(cstr64("abix::dll::WeakPtr"), type_hash<T>)`   |
-| `runtime::Function<R(Args...)>` | Compound hash of return type and all argument types |
-| All other types                 | Delegates to `Utils::type_hash<T>()`                |
+| Type                           | Hash Formula                                        |
+| ------------------------------ | --------------------------------------------------- |
+| `dll::UniquePtr<T>`            | `mix(cstr64("abix::dll::UniquePtr"), type_hash<T>)` |
+| `dll::RefPtr<T>`               | `mix(cstr64("abix::dll::RefPtr"), type_hash<T>)`    |
+| `dll::SharedPtr<T>`            | `mix(cstr64("abix::dll::SharedPtr"), type_hash<T>)` |
+| `runtime::Closure<R(Args...)>` | Compound hash of return type and all argument types |
+| All other types                | Delegates to `Utils::type_hash<T>()`                |
 
 ### `SKL_ABIX_TYPE_TAG(T, tag)`
 
@@ -770,17 +762,17 @@ Runtime hash index for large tables. Built once at DLL load time.
 | `SKL_ABIX_HASH_THRESHOLD` | `64`          | Tables with fewer entries use linear scan; tables with ≥ 64 entries use HashIndex |
 | `SKL_ABIX_HASHSLOT_EMPTY` | `~index_t{0}` | Sentinel value for empty hash slots                                               |
 
-## 9. `SKL/ABIX/Runtime/Function.h` — Cross-Boundary Closure
+## 9. `SKL/ABIX/Runtime/Closure.h` — Cross-Boundary Closure
 
 **Namespace:** `skl::abix::runtime`
 
-### `runtime::Function<R(Args...)>`
+### `runtime::Closure<R(Args...)>`
 
 An 8-byte (64-bit) closure type for passing callbacks across DLL boundaries. Similar to `std::function` but uses a stable ABI with manual memory management via `mem::alloc`/`mem::dealloc`.
 
 **Design:**
 
-- `sizeof(runtime::Function<R(Args...)>)` == 8 bytes (always, on 64-bit platforms)
+- `sizeof(runtime::Closure<R(Args...)>)` == 8 bytes (always, on 64-bit platforms)
 - Stores a heap-allocated `closure_base` pointer as a `uint64_t` handle
 - Closure contains invoke/destroy/clone function pointers
 - `SKL_ABIX_CLOSURE_MAGIC` validates the closure at call time
@@ -789,29 +781,29 @@ An 8-byte (64-bit) closure type for passing callbacks across DLL boundaries. Sim
 
 **API:**
 
-| Method                      | Returns              | Description                                                |
-| --------------------------- | -------------------- | ---------------------------------------------------------- |
-| `runtime::Function()`       | —                    | Default constructor, empty                                 |
-| `runtime::Function(F f)`    | —                    | Construct from a callable (lambda, function pointer, etc.) |
-| `runtime::Function(const&)` | —                    | Copy constructor (deep copy via clone handler)             |
-| `runtime::Function(&&)`     | —                    | Move constructor                                           |
-| `operator=(rhs)`            | `runtime::Function&` | Copy-and-swap assignment                                   |
-| `operator()(Args...)`       | `R`                  | Invoke the stored callable                                 |
-| `operator bool()`           | `bool`               | Whether the closure contains a callable                    |
-| `empty()`                   | `bool`               | Whether the closure is empty                               |
-| `handle()`                  | `uint64_t`           | Raw handle value                                           |
-| `swap(other)`               | `void`               | Swap two closures                                          |
+| Method                     | Returns             | Description                                                |
+| -------------------------- | ------------------- | ---------------------------------------------------------- |
+| `runtime::Closure()`       | —                   | Default constructor, empty                                 |
+| `runtime::Closure(F f)`    | —                   | Construct from a callable (lambda, function pointer, etc.) |
+| `runtime::Closure(const&)` | —                   | Copy constructor (deep copy via clone handler)             |
+| `runtime::Closure(&&)`     | —                   | Move constructor                                           |
+| `operator=(rhs)`           | `runtime::Closure&` | Copy-and-swap assignment                                   |
+| `operator()(Args...)`      | `R`                 | Invoke the stored callable                                 |
+| `operator bool()`          | `bool`              | Whether the closure contains a callable                    |
+| `empty()`                  | `bool`              | Whether the closure is empty                               |
+| `handle()`                 | `uint64_t`          | Raw handle value                                           |
+| `swap(other)`              | `void`              | Swap two closures                                          |
 
 **Usage Example:**
 
 ```cpp
 int captured = 100;
-runtime::Function<void(int)> cb = [captured](int x) {
+runtime::Closure<void(int)> cb = [captured](int x) {
     printf("captured=%d, x=%d, sum=%d\n", captured, x, captured + x);
 };
 
 // Pass to DLL
-auto reg = dll::Function<void(runtime::Function<void(int)>)>(lib, "register_callback");
+auto reg = dll::Function<void(runtime::Closure<void(int)>)>(lib, "register_callback");
 reg(std::move(cb));
 ```
 
@@ -872,19 +864,6 @@ Non-atomic reference-counted shared pointer. Single-thread safe.
 | `try_unique()`      | `bool`           | Whether `use_count() == 1`              |
 | `from_unique(uhd)`  | `dll::RefPtr<D>` | Static factory from `dll::UniqueHandle` |
 
-### `dll::ViewPtr<T>`
-
-Non-owning observer for `dll::RefPtr<T>`. Does not prevent resource destruction.
-
-| Method                                | Returns          | Description                                    |
-| ------------------------------------- | ---------------- | ---------------------------------------------- |
-| `dll::ViewPtr()`                      | —                | Default constructor, empty                     |
-| `dll::ViewPtr(const dll::RefPtr<T>&)` | —                | Construct from a `dll::RefPtr`                 |
-| `alive()`                             | `bool`           | Whether the referenced resource is still alive |
-| `expired()`                           | `bool`           | Whether the resource has been destroyed        |
-| `lock()`                              | `dll::RefPtr<T>` | Promote to a `dll::RefPtr` (if alive)          |
-| `use_count()`                         | `uint32_t`       | Current ref count of the underlying resource   |
-
 ### `dll::SharedPtr<T>`
 
 Atomic reference-counted shared pointer. Thread-safe.
@@ -894,22 +873,8 @@ Atomic reference-counted shared pointer. Thread-safe.
 | `dll::SharedPtr(p, d)` | —                   | Construct with pointer and deleter      |
 | `get()`                | `T*`                | Raw pointer                             |
 | `use_count()`          | `uint32_t`          | Current strong reference count          |
-| `weak_count()`         | `uint32_t`          | Current weak reference count            |
 | `try_unique()`         | `bool`              | Whether `use_count() == 1`              |
 | `from_unique(uhd)`     | `dll::SharedPtr<D>` | Static factory from `dll::UniqueHandle` |
-
-### `dll::WeakPtr<T>`
-
-Non-owning observer for `dll::SharedPtr<T>`. Does not prevent resource destruction.
-
-| Method                                   | Returns             | Description                                     |
-| ---------------------------------------- | ------------------- | ----------------------------------------------- |
-| `dll::WeakPtr()`                         | —                   | Default constructor, empty                      |
-| `dll::WeakPtr(const dll::SharedPtr<T>&)` | —                   | Construct from a `dll::SharedPtr`               |
-| `alive()`                                | `bool`              | Whether the referenced resource is still alive  |
-| `expired()`                              | `bool`              | Whether the resource has been destroyed         |
-| `lock()`                                 | `dll::SharedPtr<T>` | Promote to a `dll::SharedPtr` (if alive)        |
-| `use_count()`                            | `uint32_t`          | Current strong count of the underlying resource |
 
 ## 11. `SKL/ABIX/Bridge/Refl.h` — Dynamic mics Integration
 
@@ -981,7 +946,7 @@ Registers all entries from an ABIX export table into the dynamic mics registry.
 
 **Namespace:** `skl::abix`
 
-The `Error/` headers define the fixed-layout identity used when a failure is stored, compared or transported across a DSO or language boundary. The subsystem status enums (`dll::CallError`, `poly::InterfaceStatus`, `poly::ModuleStatus`, `poly::ManifestStatus`) remain the primary API; `ErrorCode` is a boundary value, not a runtime dispatcher.
+The `Error/` headers define the fixed-layout identity used when a failure is stored, compared or transported across a DSO or language boundary. Public API returns `Status` / `StatusOr<T>`; the subsystem enums (`dll::CallError`, `poly::InterfaceStatus`, `poly::ModuleStatus`, `poly::ManifestStatus`) live in `Error/Diagnostics.h` as detail vocabulary. `ErrorCode` is a boundary value, not a runtime dispatcher.
 
 ### `ErrorCode`
 
@@ -1011,16 +976,16 @@ The record owns no text, pointer, allocator or module handle, so a saved value s
 
 A zero value with a non-zero domain is still a success, but it is not canonical. Normalize non-canonical values before crossing a serialization or ABI boundary.
 
-### `Status` / `Result<T>`
+### `Status` / `StatusOr<T>`
 
-`Error/Status.h` and `Error/Result.h` are the in-process C++ facade over `ErrorCode`:
+`Error/Status.h` and `Error/StatusOr.h` are the in-process C++ facade over `ErrorCode`:
 
 ```cpp
 struct Status { ErrorCode code; bool ok() const; ErrorCode error() const; };
 template<class T> struct Result { ErrorCode code; T value; bool ok() const; };
 ```
 
-`Status` adds no state to `ErrorCode`; `Result<T>` carries a payload plus the same fixed-layout identity. The subsystem enums stay the precise vocabulary at their own boundary and are converted with `to_error_code()` when a failure crosses that boundary. `last_error()` is diagnostic only: a checked API (such as `Function::try_call`) must return the status explicitly rather than making callers inspect TLS.
+`Status` adds no state to `ErrorCode`; `StatusOr<T>` carries a payload plus the same fixed-layout identity. The subsystem enums stay the precise vocabulary at their own boundary and are converted with `to_error_code()` when a failure crosses that boundary. A checked API (such as `Function::try_call`) returns the status explicitly; there is no TLS fallback.
 
 ### Domains
 
@@ -1072,10 +1037,6 @@ skl::abix::ErrorCode code = skl::abix::to_error_code(unknown);
 // code.value == -1; the low 32 bits round-trip
 ```
 
-### Relationship to `last_error()`
-
-`dll::last_error()` is a process-wide per-thread diagnostic convenience owned by `abix-runtime-diagnostics`. Use an explicit return value, an output parameter or `ErrorCode` when a failure must outlive the call or cross a boundary.
-
 ## 13. Complete Usage Example
 
 ```cpp
@@ -1102,8 +1063,9 @@ SKL_ABIX_DEFINE_TABLE(
 void host_example() {
     // --- Load the DLL ---
     dll::Object lib;
-    if (!lib.load("math_dll.dll")) {
-        printf("Failed to load: error=%d\n", (int)last_error());
+    dll::CallError error = dll::CallError::none;
+    if (!lib.load("math_dll.dll", error)) {
+        printf("Failed to load: error=%d\n", (int)error);
         return;
     }
 
@@ -1130,7 +1092,7 @@ void host_example() {
     // --- Signature mismatch detection ---
     auto bad = dll::Function<void(double)>(lib, "add");  // Wrong signature!
     if (!bad.valid()) {
-        printf("Signature mismatch detected (error=%d)\n", (int)last_error());
+        printf("Signature mismatch detected (error=%d)\n", (int)bad.try_resolve(lib, "add"));
     }
 
     // --- Versioned functions ---
@@ -1158,10 +1120,10 @@ void host_example() {
     // --- Cross-boundary callback ---
     dll::Object clib;
     clib.load("callback_dll.dll");
-    auto reg = dll::Function<void(runtime::Function<void(int)>)>(clib, "register_callback");
+    auto reg = dll::Function<void(runtime::Closure<void(int)>)>(clib, "register_callback");
 
     int captured = 100;
-    runtime::Function<void(int)> cb = [captured](int x) {
+    runtime::Closure<void(int)> cb = [captured](int x) {
         printf("Callback: captured=%d, x=%d\n", captured, x);
     };
     reg(std::move(cb));

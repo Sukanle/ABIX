@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_ERROR_RESULT_H
-#define SKL_ABIX_ERROR_RESULT_H
+#ifndef SKL_ABIX_ERROR_STATUS_OR_H
+#define SKL_ABIX_ERROR_STATUS_OR_H
 
 #include <utility>
 
@@ -22,17 +22,17 @@
 
 namespace skl::abix {
 
-// C++ value-or-error helper for runtime APIs that return a payload. It is not
+// C++ StatusOr helper for runtime APIs that return a payload. It is not
 // the ABIX-STD wire `abix_result<T>`; that layout belongs to the [[error]]
-// contract. This is the in-process facade used when `last_error()` must not be
-// the only way to distinguish a valid zero/null payload from a failure.
+// contract. This is the in-process facade that distinguishes a valid zero/null
+// payload from a failure without a TLS side channel.
 template<typename T>
-struct Result final {
+struct StatusOr final {
     ErrorCode code = success();
     T value{};
 
-    constexpr Result() noexcept = default;
-    constexpr Result(T payload, ErrorCode status = success()) noexcept
+    constexpr StatusOr() noexcept = default;
+    constexpr StatusOr(T payload, ErrorCode status = success()) noexcept
         : code(status)
         , value(static_cast<T &&>(payload)) {}
 
@@ -45,8 +45,8 @@ struct Result final {
     [[nodiscard]] constexpr T *operator->() noexcept { return &value; }
     [[nodiscard]] constexpr const T *operator->() const noexcept { return &value; }
 
-    [[nodiscard]] static constexpr Result failure(ErrorCode status) noexcept {
-        Result result;
+    [[nodiscard]] static constexpr StatusOr failure(ErrorCode status) noexcept {
+        StatusOr result;
         result.code = status;
         return result;
     }
@@ -54,4 +54,4 @@ struct Result final {
 
 }   // namespace skl::abix
 
-#endif   // SKL_ABIX_ERROR_RESULT_H
+#endif   // SKL_ABIX_ERROR_STATUS_OR_H

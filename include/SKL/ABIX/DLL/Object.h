@@ -16,7 +16,8 @@
 #ifndef SKL_ABIX_DLL_OBJECT_H
 #define SKL_ABIX_DLL_OBJECT_H
 #include "SKL/ABIX/Runtime/Type.h"
-#include "SKL/ABIX/DLL/CallError.h"
+#include "SKL/ABIX/Error/Diagnostics.h"
+#include "SKL/ABIX/Error/Status.h"
 #include "SKL/ABIX/DLL/Export.h"
 #include "SKL/ABIX/DLL/SharedPtr.h"
 #include "SKL/ABIX/Runtime/Search.h"
@@ -41,14 +42,6 @@ using ModuleHandle = HMODULE;
 #else
 using ModuleHandle = void *;
 #endif
-
-// Per-thread diagnostic state owned by `abix-runtime-diagnostics`. Before the
-// runtime was split, this was a header-local `thread_local`, so every DSO got
-// its own slot. Routing it through the diagnostics library makes the slot
-// process-wide per thread (RT-09) while keeping the access inline.
-inline CallError &last_error() noexcept {
-    return *reinterpret_cast<CallError *>(::abix_runtime_last_error(::abix_runtime_process()));
-}
 
 // What happened to the image retired by the most recent load/reload/unload. Kept
 // separate from the operation's own success: swapping in a new module can succeed
@@ -192,25 +185,23 @@ public:
         : _c(make_control()) {}
     // The destructor must complete, so it waits for the writer lock unconditionally
     // (unload() itself honours a configured reclaim timeout).
-    ~Object() { unload_impl(/*bounded=*/false, &last_error()); }
+    ~Object() { unload_impl(/*bounded=*/false, nullptr); }
     Object(const Object &) = delete;
     Object &operator=(const Object &) = delete;
 
     SharedPtr<Control> control() const noexcept { return _c; }
 
-    // Diagnostic-compatible form: reports through last_error() as before.
+    // Compatibility form: the result is the boolean; use the Status overload
+    // when the reason matters.
     bool load(const char *path) noexcept {
-        CallError error = CallError::none;
-        const bool ok = load(path, error);
-        last_error() = error;
-        return ok;
+        Status error;
+        return load(path, error);
     }
 
-    // Explicit form: reports the result through `error` and does not read or write
-    // last_error(). Prefer this at a module boundary; last_error() stays a
-    // thread-local, per-DSO diagnostic convenience.
-    bool load(const char *path, CallError &error) noexcept {
-        error = CallError::none;
+    // Explicit form: reports the result through `error`. Prefer this at a module
+    // boundary; `error` is the public `Status` facade.
+    bool load(const char *path, Status &error) noexcept {
+        error = Status{};
         if (!_c) {
             error = CallError::load_failed;
             return false;
@@ -239,15 +230,13 @@ public:
     }
 
     bool unload() noexcept {
-        CallError error = CallError::none;
-        const bool ok = unload_impl(/*bounded=*/true, &error);
-        last_error() = error;
-        return ok;
+        Status error;
+        return unload_impl(/*bounded=*/true, &error);
     }
 
     // Explicit unload. On failure `error` names the reason and the object is
-    // unchanged; on success it is CallError::none.
-    bool unload(CallError &error) noexcept { return unload_impl(/*bounded=*/true, &error); }
+    // unchanged; on success it is a default (success) Status.
+    bool unload(Status &error) noexcept { return unload_impl(/*bounded=*/true, &error); }
 
     void force_unload() noexcept {
         if (!_c) return;
@@ -266,15 +255,13 @@ public:
     }
 
     bool reload(const char *path) noexcept {
-        CallError error = CallError::none;
-        const bool ok = reload(path, error);
-        last_error() = error;
-        return ok;
+        Status error;
+        return reload(path, error);
     }
 
-    // Explicit reload; does not read or write last_error().
-    bool reload(const char *path, CallError &error) noexcept {
-        error = CallError::none;
+    // Explicit reload; reports the reason through `error`.
+    bool reload(const char *path, Status &error) noexcept {
+        error = Status{};
         if (!_c) {
             error = CallError::load_failed;
             return false;
@@ -339,7 +326,6 @@ public:
         auto *img = _c ? util::load_acquire(&_c->image) : nullptr;
         if (!img) {
             rcu::Domain::instance().exit();
-            last_error() = CallError::unloading;
             return nullptr;
         }
         return img->export_table;
@@ -452,8 +438,8 @@ private:
     // Detaches the image under the writer lock and retires it outside. `bounded`
     // selects whether a configured reclaim timeout also bounds the lock wait; the
     // destructor passes false because it must complete.
-    bool unload_impl(bool bounded, CallError *error) noexcept {
-        if (error) *error = CallError::none;
+    bool unload_impl(bool bounded, Status *error) noexcept {
+        if (error) *error = Status{};
         if (!_c) return false;
         if (_c.use_count() > 1) {
             ABIX_LOG_WARNING("Object::unload: %u live handles, cannot unload", _c.use_count() - 1);

@@ -54,7 +54,7 @@ struct RegistryEntry {
 };
 
 template<size_t Capacity = SKL_ABIX_METADATA_REGISTRY_CAPACITY>
-class Registry {
+class TypeRegistry {
 public:
     static constexpr size_t capacity() noexcept { return Capacity; }
     using Entry = RegistryEntry;
@@ -133,7 +133,7 @@ public:
     }
 
     static void consume_bootstrap(const model::BootRecord *records, uint32_t count, void *context) noexcept {
-        auto *registry = static_cast<Registry *>(context);
+        auto *registry = static_cast<TypeRegistry *>(context);
         for (uint32_t i = 0; i < count; ++i) {
             const auto *metadata = static_cast<const Bootstrap *>(records[i].metadata);
             if (metadata) registry->register_type(metadata->desc, metadata->layout, records[i].type_hash);

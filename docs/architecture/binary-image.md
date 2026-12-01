@@ -129,5 +129,5 @@ Segments, imports and relocations are added only when a concrete ABIX workflow n
   BinaryImage::parse ── exports()  ── abix_module_query_v1
         │              └ find_region(".abix.metadata") ── ModuleManifest
         ▼
-  InterfaceRegistry → InterfaceId → native binding (resolve once)
+  InterfaceCatalog → InterfaceId → native binding (resolve once)
   ```

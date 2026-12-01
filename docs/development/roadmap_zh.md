@@ -63,7 +63,7 @@ ABIX 0.3.0 — Ecosystem                 AMC 拆分 + 其他项目建立在 ABIX
 
 本版本只修复现有行为、补测试和文档，不改变公共 ABI 或错误协议。
 
-- 修复 `last_error()` 的线程局部实现，明确 per-thread / per-DSO 语义。
+- 删除 TLS `last_error()` 通道，调用方使用显式 `CallError`/`Status` 返回。
 - 为现有错误状态枚举补充显式数值和稳定 `to_string()`，不重编号。
 - 增加线程隔离、错误字符串、跨语言错误传播和 `[[error]]` 负面测试。
 - 明确 Zig 尚未投影错误集/错误联合。
@@ -93,7 +93,7 @@ ABIX 0.3.0 — Ecosystem                 AMC 拆分 + 其他项目建立在 ABIX
 - `ABIXConfig.cmake` 只在请求 format/ABI/metadata/tools component 或完整聚合目标时解析 fmt。
 - 作为子项目时，测试、benchmark、AMC、DLL variants 和 bundled MICS 安装默认关闭，且不再强制覆盖 `MICS_INSTALL`。
 - 新增不依赖 fmt 的 `ABIX::runtime` 安装消费测试。
-- 日志增加显式 `LogState`、ABIX 原子 sink/阈值注册、运行时过滤、带长度的 `LogRecord` 回调，以及回调 / 跨 DLL 所有权规则文档；`ABIX_LOG_THREAD_SAFE` 可选择默认线程安全配置或固定 sink/单线程策略。
+- 日志增加显式 `LogState`、ABIX 原子 sink/阈值注册、运行时过滤、带长度的 `LogRecord` 回调，以及回调 / 跨 DLL 所有权规则文档；便利 `LogState` 线程安全；`SingleThreadedLogState` 是显式的固定 sink 策略。
 
 `.abix` 格式、`TypeID` 和公共 ABI 不变。
 

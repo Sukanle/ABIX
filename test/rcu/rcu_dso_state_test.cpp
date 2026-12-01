@@ -8,27 +8,25 @@
 //
 // Both probe modules are built with CXX_VISIBILITY_PRESET=hidden (abi_add_dll),
 // which is exactly the configuration that used to give each DSO its own
-// Domain::instance(), module-id counter and last_error slot. The split runtime
-// libraries export one owner of each state, so the addresses and the values
-// agree across the host and both modules.
+// Domain::instance() and the module-id/pool owners. The split runtime libraries
+// export one owner of each state, so the addresses and the values agree across
+// the host and both modules.
 
 #include "test_common.hpp"
+
+#include "SKL/ABIX/Runtime/ModuleId.h"
 
 namespace {
 
 using DomainFn = void *(*)();
 using PoolFn = void *(*)();
 using NextIdFn = uint64_t (*)();
-using SetErrorFn = void (*)(int);
-using GetErrorFn = int (*)();
 
 struct DsoProbe {
     skl::abix::dll::Object lib;
     DomainFn domain = nullptr;
     PoolFn pool = nullptr;
     NextIdFn next_id = nullptr;
-    SetErrorFn set_error = nullptr;
-    GetErrorFn get_error = nullptr;
 
     bool open(const char *name, const char *suffix) {
         std::string reason;
@@ -39,19 +37,13 @@ struct DsoProbe {
         const std::string domain_symbol = std::string("abix_test_runtime_domain_") + suffix;
         const std::string pool_symbol = std::string("abix_test_runtime_pool_") + suffix;
         const std::string id_symbol = std::string("abix_test_runtime_next_id_") + suffix;
-        const std::string set_error_symbol = std::string("abix_test_set_last_error_") + suffix;
-        const std::string get_error_symbol = std::string("abix_test_get_last_error_") + suffix;
 
         domain = reinterpret_cast<DomainFn>(lib.resolve(domain_symbol.c_str()));
         pool = reinterpret_cast<PoolFn>(lib.resolve(pool_symbol.c_str()));
         next_id = reinterpret_cast<NextIdFn>(lib.resolve(id_symbol.c_str()));
-        set_error = reinterpret_cast<SetErrorFn>(lib.resolve(set_error_symbol.c_str()));
-        get_error = reinterpret_cast<GetErrorFn>(lib.resolve(get_error_symbol.c_str()));
         REQUIRE(domain != nullptr);
         REQUIRE(pool != nullptr);
         REQUIRE(next_id != nullptr);
-        REQUIRE(set_error != nullptr);
-        REQUIRE(get_error != nullptr);
         return true;
     }
 };
@@ -89,14 +81,4 @@ TEST_CASE("RT-01.hidden DSOs share the split process runtime state", "[rcu][dso]
     CHECK(host_id2 > host_id);
     CHECK(id_a2 > id_a);
     CHECK(host_id2 != id_a2);
-
-    // Diagnostics: a value written through DSO A is visible through DSO B and
-    // through the host on the same thread.
-    a.set_error(static_cast<int>(skl::abix::dll::CallError::invalid));
-    CHECK(b.get_error() == static_cast<int>(skl::abix::dll::CallError::invalid));
-    CHECK(skl::abix::dll::last_error() == skl::abix::dll::CallError::invalid);
-
-    b.set_error(static_cast<int>(skl::abix::dll::CallError::not_found));
-    CHECK(a.get_error() == static_cast<int>(skl::abix::dll::CallError::not_found));
-    CHECK(skl::abix::dll::last_error() == skl::abix::dll::CallError::not_found);
 }

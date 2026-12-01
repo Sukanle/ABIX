@@ -14,7 +14,7 @@ TEST_CASE("9.hot_reload", "[reload][prompt9]") {
     auto v = skl::abix::dll::Function<int()>(lib, "get_version");
     REQUIRE(v.valid());
     uint64_t id = v.handle_id();
-    REQUIRE(v() == 1);
+    REQUIRE(*v.call() == 1);
     log_info("loaded reload_dll_a: get_version()=1, integer handle ID=%llu", (unsigned long long)id);
 
     REQUIRE(lib.reload(dll_path("reload_dll_b").c_str()));
@@ -22,7 +22,7 @@ TEST_CASE("9.hot_reload", "[reload][prompt9]") {
     log_info("hot-reload: unload A and load reload_dll_b");
 
     REQUIRE(v.handle_id() == id);
-    REQUIRE(v() == 2);
+    REQUIRE(*v.call() == 2);
     log_info("after hot-reload the handle ID is still %llu, get_version()=2 (zero-downtime upgrade succeeded)",
         (unsigned long long)v.handle_id());
 }
@@ -107,8 +107,8 @@ TEST_CASE("26.rcu_unload_paths", "[rcu][prompt26]") {
         REQUIRE(lib.is_loaded());
         auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
         REQUIRE(add.valid());
-        REQUIRE(add(2, 3) == 5);
-        log_info("reload after unload: DLL functional, add(2,3)=%d", add(2, 3));
+        REQUIRE(*add.call(2, 3) == 5);
+        log_info("reload after unload: DLL functional, *add.call(2,3)=%d", *add.call(2, 3));
     }
 }
 
@@ -129,7 +129,7 @@ TEST_CASE("27.logging_in_dll_operations", "[log][integration][prompt27]") {
     {
         auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
         REQUIRE(add.valid());
-        REQUIRE(add(2, 3) == 5);
+        REQUIRE(*add.call(2, 3) == 5);
     }
 
     REQUIRE(lib.unload());
@@ -155,12 +155,12 @@ TEST_CASE("28.load_call_unload_roundtrip", "[integration][prompt28]") {
     {
         auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
         REQUIRE(add.valid());
-        REQUIRE(add(3, 4) == 7);
-        REQUIRE(add(10, -2) == 8);
+        REQUIRE(*add.call(3, 4) == 7);
+        REQUIRE(*add.call(10, -2) == 8);
 
         auto mul = skl::abix::dll::Function<double(double, double)>(lib, "multiply");
         REQUIRE(mul.valid());
-        REQUIRE(mul(2.5, 4.0) == 10.0);
+        REQUIRE(*mul.call(2.5, 4.0) == 10.0);
     }
 
     REQUIRE(lib.unload());
@@ -205,8 +205,8 @@ TEST_CASE("29.force_unload_while_reader_held", "[rcu][prompt29]") {
     REQUIRE(lib.is_loaded());
     auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
     REQUIRE(add.valid());
-    REQUIRE(add(1, 2) == 3);
-    log_info("reload after ForceUnload: DLL functional, add(1,2)=%d", add(1, 2));
+    REQUIRE(*add.call(1, 2) == 3);
+    log_info("reload after ForceUnload: DLL functional, *add.call(1,2)=%d", *add.call(1, 2));
 }
 
 TEST_CASE("31.unload_blocks_until_reader_exits", "[rcu][prompt31]") {
@@ -252,11 +252,11 @@ TEST_CASE("31.unload_blocks_until_reader_exits", "[rcu][prompt31]") {
     REQUIRE(lib.is_loaded());
     auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
     REQUIRE(add.valid());
-    REQUIRE(add(1, 2) == 3);
-    log_info("reload after unload: DLL functional, add(1,2)=%d", add(1, 2));
+    REQUIRE(*add.call(1, 2) == 3);
+    log_info("reload after unload: DLL functional, *add.call(1,2)=%d", *add.call(1, 2));
 }
 
-// The cached ("verified snapshot") call path in Function::operator() must not
+// The cached ("verified snapshot") call path in Function::call() must not
 // outlive the image it was validated against. These three cases are the
 // regression guard for that optimization.
 TEST_CASE("9b.a cached handle never calls a stale image", "[reload][prompt9b]") {
@@ -267,16 +267,16 @@ TEST_CASE("9b.a cached handle never calls a stale image", "[reload][prompt9b]") 
 
     auto helper = skl::abix::dll::Function<int(int)>(lib, "helper");
     REQUIRE(helper.valid());
-    REQUIRE(helper(5) == 105);
-    REQUIRE(helper(5) == 105);   // now served by the cached path
-    log_info("reload_dll_a: helper(5)=105 (twice, cached path established)");
+    REQUIRE(*helper.call(5) == 105);
+    REQUIRE(*helper.call(5) == 105);   // now served by the cached path
+    log_info("reload_dll_a: *helper.call(5)=105 (twice, cached path established)");
 
     // Positive: after the swap the same handle must reach the NEW implementation.
     REQUIRE(lib.reload(dll_path("reload_dll_b").c_str()));
     REQUIRE(lib.is_loaded());
-    REQUIRE(helper(5) == 205);
-    REQUIRE(helper(5) == 205);
-    log_info("after reload to reload_dll_b: helper(5)=205 (stable pointer not reused)");
+    REQUIRE(*helper.call(5) == 205);
+    REQUIRE(*helper.call(5) == 205);
+    log_info("after reload to reload_dll_b: *helper.call(5)=205 (stable pointer not reused)");
 
     // Negative: after the module is force-unloaded the handle must refuse
     // instead of calling into a module that is on its way out. (`unload()`
@@ -284,9 +284,10 @@ TEST_CASE("9b.a cached handle never calls a stale image", "[reload][prompt9b]") 
     // strand a handle.)
     lib.force_unload();
     REQUIRE(!lib.is_loaded());
-    REQUIRE(helper(5) == 0);
-    REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::not_loaded);
-    log_info("after force_unload: helper(5) refused with not_loaded");
+    int out = 99;
+    CHECK(helper.try_call(out, 5) == skl::abix::dll::CallError::not_loaded);
+    CHECK(out == 99);
+    log_info("after force_unload: *helper.call(5) refused with not_loaded");
 }
 
 TEST_CASE("9c.a handle resolved against one module rejects another module's table", "[reload][prompt9c]") {
@@ -296,15 +297,15 @@ TEST_CASE("9c.a handle resolved against one module rejects another module's tabl
     REQUIRE(lib.load(dll_path("math_dll").c_str()));
     auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
     REQUIRE(add.valid());
-    REQUIRE(add(2, 3) == 5);
+    REQUIRE(*add.call(2, 3) == 5);
 
     REQUIRE(lib.reload(dll_path("edge_dll").c_str()));
     REQUIRE(lib.is_loaded());
 
-    const int refused = add(2, 3);
-    REQUIRE(refused == 0);
-    REQUIRE(skl::abix::dll::last_error() == skl::abix::dll::CallError::table_changed);
-    log_info("stale handle refused after the module swap (result=%d, error=table_changed)", refused);
+    int refused = 99;
+    CHECK(add.try_call(refused, 2, 3) == skl::abix::dll::CallError::table_changed);
+    CHECK(refused == 99);
+    log_info("stale handle refused after the module swap (out untouched, error=table_changed)");
 }
 
 TEST_CASE("9d.concurrent calls through a cached handle", "[reload][threads][prompt9d]") {
@@ -314,7 +315,7 @@ TEST_CASE("9d.concurrent calls through a cached handle", "[reload][threads][prom
     REQUIRE(lib.load(dll_path("math_dll").c_str()));
     auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
     REQUIRE(add.valid());
-    REQUIRE(add(1, 1) == 2);   // establish the snapshot before the threads start
+    REQUIRE(*add.call(1, 1) == 2);   // establish the snapshot before the threads start
 
     std::atomic<int> wrong{0};
     std::vector<std::thread> threads;
@@ -322,7 +323,7 @@ TEST_CASE("9d.concurrent calls through a cached handle", "[reload][threads][prom
     for (int t = 0; t < 8; ++t) {
         threads.emplace_back([&add, &wrong] {
             for (int i = 0; i < 20'000; ++i)
-                if (add(i, 1) != i + 1) ++wrong;
+                if (*add.call(i, 1) != i + 1) ++wrong;
         });
     }
     for (auto &thread : threads)
@@ -361,7 +362,7 @@ TEST_CASE("43.reload_an_indexed_module_under_concurrent_calls", "[reload][pool][
     const std::string hot_entry = hot_name(0);
     auto hot = skl::abix::dll::Function<int(int)>(lib, hot_entry.c_str());
     REQUIRE(hot.valid());
-    REQUIRE(hot(5) == 5);
+    REQUIRE(*hot.call(5) == 5);
 
     std::atomic<int> wrong{0};
     std::atomic<bool> stop{false};
@@ -375,16 +376,17 @@ TEST_CASE("43.reload_an_indexed_module_under_concurrent_calls", "[reload][pool][
             while (!stop.load(std::memory_order_relaxed)) {
                 // The cached call path: `hot` names an entry of this module, so
                 // after a same-path swap it must still reach that entry.
-                if (hot(9) != 9) ++wrong;
+                const auto hot_result = hot.call(9);
+                if (!hot_result || *hot_result != 9) ++wrong;
 
                 // Resolve a cold name (hash-index path) and call it. A reload can
-                // land between the two, and then the call *must* be refused (0)
+                // land between the two, and then the call *must* be refused
                 // rather than reach the new image through a stale index: that
-                // refusal is the contract, so only a third value is a bug.
+                // refusal is the contract, so only a wrong payload is a bug.
                 auto cold = skl::abix::dll::Function<int(int)>(lib, name);
                 if (cold.valid()) {
-                    const int got = cold(2);
-                    if (got != 0 && got != 2 + n) ++wrong;
+                    const auto got = cold.call(2);
+                    if (got && *got != 2 + n) ++wrong;
                 }
             }
         });
@@ -402,10 +404,10 @@ TEST_CASE("43.reload_an_indexed_module_under_concurrent_calls", "[reload][pool][
 
     REQUIRE(lib.is_loaded());
     REQUIRE(wrong.load() == 0);
-    REQUIRE(hot(3) == 3);
+    REQUIRE(*hot.call(3) == 3);
     auto cold = skl::abix::dll::Function<int(int)>(lib, cold_name(42));
     REQUIRE(cold.valid());
-    REQUIRE(cold(1) == 43);
+    REQUIRE(*cold.call(1) == 43);
     log_info("50 reloads with 4 concurrent readers: 0 wrong results, cold lookups still resolve");
 }
 
@@ -427,7 +429,7 @@ TEST_CASE("46a.a stuck reader defers reclamation without blocking reload", "[rel
     REQUIRE(lib.load(path.c_str()));
     auto add = skl::abix::dll::Function<int(int, int)>(lib, "add");
     REQUIRE(add.valid());
-    REQUIRE(add(1, 2) == 3);
+    REQUIRE(*add.call(1, 2) == 3);
 
     REQUIRE(lib.reclaim_timeout_ms() == 0);   // unbounded by default
     lib.set_reclaim_timeout_ms(5);
@@ -451,7 +453,7 @@ TEST_CASE("46a.a stuck reader defers reclamation without blocking reload", "[rel
         REQUIRE(lib.reload(path.c_str()));
         REQUIRE(lib.is_loaded());
         if (lib.reclaim_outcome() == skl::abix::dll::ReclaimOutcome::deferred_timeout) ++deferred;
-        REQUIRE(add(2, 3) == 5);   // the handle stays correct through every swap
+        REQUIRE(*add.call(2, 3) == 5);   // the handle stays correct through every swap
     }
     REQUIRE(deferred == 5);
 
@@ -460,7 +462,7 @@ TEST_CASE("46a.a stuck reader defers reclamation without blocking reload", "[rel
 
     REQUIRE(lib.reload(path.c_str()));
     REQUIRE(lib.reclaim_outcome() == skl::abix::dll::ReclaimOutcome::reclaimed);
-    REQUIRE(add(4, 4) == 8);
+    REQUIRE(*add.call(4, 4) == 8);
     log_info("5 reloads while a reader was held: all deferred, then reclaimed once it left");
 }
 

@@ -16,17 +16,10 @@
 #ifndef SKL_ABIX_LOG_H
 #define SKL_ABIX_LOG_H
 
-// 1 = atomic configuration storage (default); 0 = plain storage for a fixed
-// sink / single-threaded configuration. The policy is a compile-time contract,
-// not a per-call switch. Modules that share a LogState must use the same policy.
-#ifndef ABIX_LOG_THREAD_SAFE
-#  define ABIX_LOG_THREAD_SAFE 1
-#endif
-
-#if ABIX_LOG_THREAD_SAFE != 0 && ABIX_LOG_THREAD_SAFE != 1
-#  error "ABIX_LOG_THREAD_SAFE must be 0 or 1"
-#endif
-
+// The convenience `LogState` is always the thread-safe policy. A host that
+// needs a fixed-sink/single-threaded configuration chooses the explicit
+// `SingleThreadedLogState` type; there is no compile-time policy that would make
+// two DSOs interpret the same object differently.
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -138,11 +131,7 @@ static_assert(std::is_standard_layout_v<SingleThreadedLogState>, "LogState must 
 static_assert(sizeof(ThreadSafeLogState) == sizeof(SingleThreadedLogState),
     "the dispatch policy must not change LogState layout");
 
-#if ABIX_LOG_THREAD_SAFE
 using LogState = ThreadSafeLogState;
-#else
-using LogState = SingleThreadedLogState;
-#endif
 
 // Header-only ABIX cannot promise that this state is process-global: a DSO
 // that compiles ABIX gets its own inline copy. Use an explicit LogState when

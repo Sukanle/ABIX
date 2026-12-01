@@ -15,7 +15,7 @@ TEST_CASE("13.owner and interface across a DLL", "[interface][owner]") {
     }
     using namespace skl::abix::poly;
 
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;
     control.name = "owner_dll";
     const DiscoveryResult discovery = discover_module(lib, control, registry);
@@ -36,7 +36,7 @@ TEST_CASE("13.owner and interface across a DLL", "[interface][owner]") {
     {
         // Adopt with the module lease: the object can only be released while the
         // module that must destroy it is still loaded.
-        const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, control);
+        const skl::abix::owner::guard object = skl::abix::owner::guard::adopt(raw, control);
         REQUIRE(object.valid());
         REQUIRE(object.leased());
 
@@ -75,7 +75,7 @@ TEST_CASE("13b.owner and interface across a cross-CRT MSVC DLL", "[interface][ow
     REQUIRE(lib.load(variant.c_str()));
     using namespace skl::abix::poly;
 
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;
     control.name = "owner_dll(msvc)";
     REQUIRE(discover_module(lib, control, registry).ok());
@@ -91,7 +91,7 @@ TEST_CASE("13b.owner and interface across a cross-CRT MSVC DLL", "[interface][ow
 
     {
         // Adopt with the module lease: destroy stays in the MSVC DLL's CRT.
-        const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, control);
+        const skl::abix::owner::guard object = skl::abix::owner::guard::adopt(raw, control);
         REQUIRE(object.valid());
         auto bound = bind_interface(*binding, object.object());
         REQUIRE(bound.valid());

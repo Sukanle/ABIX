@@ -69,19 +69,19 @@ struct ClosureImpl : ClosureBase<R, Args...> {
 }   // namespace detail
 
 template<typename Sig>
-class Function;
+class Closure;
 
 template<typename R, typename... Args>
-class Function<R(Args...)> {
+class Closure<R(Args...)> {
 public:
     static_assert(sizeof(void *) == sizeof(uint64_t), "Only 64-bit platform is supported");
 
-    constexpr Function() noexcept
+    constexpr Closure() noexcept
         : _h(0) {}
 
-    template<typename F, typename = std::enable_if_t<!std::is_same_v<std::decay_t<F>, Function>
+    template<typename F, typename = std::enable_if_t<!std::is_same_v<std::decay_t<F>, Closure>
                                                      && std::is_invocable_r_v<R, F &, Args...>>>
-    Function(F f) {
+    Closure(F f) {
         using CF = detail::ClosureImpl<F, R, Args...>;
         void *mem = skl::abix::mem::alloc(sizeof(CF));
         if (!mem) {
@@ -92,7 +92,7 @@ public:
         _h = reinterpret_cast<uint64_t>(c);
     }
 
-    Function(const Function &o) noexcept
+    Closure(const Closure &o) noexcept
         : _h(0) {
         if (o._h) {
             auto *c = to_closure(o._h);
@@ -100,15 +100,15 @@ public:
             _h = clone ? reinterpret_cast<uint64_t>(clone) : 0;
         }
     }
-    Function &operator=(Function rhs) noexcept {
+    Closure &operator=(Closure rhs) noexcept {
         swap(rhs);
         return *this;
     }
-    Function(Function &&o) noexcept
+    Closure(Closure &&o) noexcept
         : _h(o._h) {
         o._h = 0;
     }
-    ~Function() noexcept { destroy_closure(); }
+    ~Closure() noexcept { destroy_closure(); }
 
     explicit operator bool() const noexcept { return _h != 0; }
     bool empty() const noexcept { return _h == 0; }
@@ -120,21 +120,14 @@ public:
     // loaded for as long as the closure may be called - a `dll::Function` handle or
     // an Interface lease does that, a bare pointer does not.
     R operator()(Args... a) const {
-        if (!_h) {
-            dll::last_error() = dll::CallError::invalid;
-            return default_ret();
-        }
+        if (!_h) return default_ret();
         auto *c = to_closure(_h);
-        if (c->magic != detail::SKL_ABIX_CLOSURE_MAGIC) {
-            dll::last_error() = dll::CallError::invalid;
-            return default_ret();
-        }
-        dll::last_error() = dll::CallError::none;
+        if (c->magic != detail::SKL_ABIX_CLOSURE_MAGIC) return default_ret();
         return c->invoke(c, a...);
     }
 
-    void swap(Function &o) noexcept { std::swap(_h, o._h); }
-    friend void swap(Function &a, Function &b) noexcept { a.swap(b); }
+    void swap(Closure &o) noexcept { std::swap(_h, o._h); }
+    friend void swap(Closure &a, Closure &b) noexcept { a.swap(b); }
 
 private:
     static R default_ret() noexcept {

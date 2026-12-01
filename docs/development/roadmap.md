@@ -63,7 +63,7 @@ Build-system / package-manager integration and deeper debugger integration are p
 
 This release only fixes existing behavior and adds tests/documentation; it does not change the public ABI or error protocol.
 
-- Fix the thread-local implementation of `last_error()` and document its per-thread / per-DSO scope.
+- Remove the TLS `last_error()` channel; callers use explicit `CallError`/`Status` returns.
 - Add explicit numeric values and stable `to_string()` for existing error-status enums; do not renumber.
 - Add thread-isolation, error-string, cross-language error-propagation and `[[error]]` negative tests.
 - Document that Zig does not project error sets / error unions yet.
@@ -93,7 +93,7 @@ Makes the header-only runtime and its CMake package independent of the AMC toolc
 - `ABIXConfig.cmake` resolves fmt only for the optional format/ABI/metadata/ tools components or the full aggregate.
 - Subproject defaults no longer enable tests, benchmarks, AMC, DLL variants or bundled MICS installation, and `MICS_INSTALL` is not forced.
 - A runtime-only package consumer test covers `ABIX::runtime` without fmt.
-- Logging gains an explicit `LogState`, ABIX-atomic sink/threshold registration, runtime filtering, a length-aware `LogRecord` callback and documented callback / cross-DLL ownership rules. `ABIX_LOG_THREAD_SAFE` selects the default thread-safe configuration or a fixed-sink/single-threaded policy.
+- Logging gains an explicit `LogState`, ABIX-atomic sink/threshold registration, runtime filtering, a length-aware `LogRecord` callback and documented callback / cross-DLL ownership rules. The convenience `LogState` is thread-safe; `SingleThreadedLogState` is an explicit fixed-sink policy.
 
 The `.abix` format, `TypeID` values and public ABI are unchanged.
 

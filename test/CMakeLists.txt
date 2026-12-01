@@ -43,7 +43,7 @@ set(ABIX_TEST_SOURCES
     model/compatibility_test.cpp
     model/hash_test.cpp
     model/map_test.cpp
-    model/metadata_registry_test.cpp
+    model/type_registry_test.cpp
     model/mics_test.cpp
     # dynamic library lifecycle
     dll/basic_test.cpp
@@ -106,7 +106,6 @@ target_compile_definitions(rcu_stats_test PRIVATE SKL_ABIX_RCU_ENABLE_STATS=1)
 
 add_executable(logging_single_thread_test logging/logging_single_thread_test.cpp)
 abi_configure_test_target(logging_single_thread_test)
-target_compile_definitions(logging_single_thread_test PRIVATE ABIX_LOG_THREAD_SAFE=0)
 
 if(ABIX_ENABLE_QUILL_TEST)
     if(ABIX_QUILL_ROOT AND NOT TARGET quill::quill)

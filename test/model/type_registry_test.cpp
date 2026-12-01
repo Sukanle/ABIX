@@ -1,8 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include "SKL/ABIX/Metadata/Registry.h"
+#include "SKL/ABIX/Metadata/TypeRegistry.h"
 #include "SKL/ABIX/Metadata/Descriptor.h"
-#include "SKL/ABIX/Runtime/Registry.h"
+#include "SKL/ABIX/Runtime/TypeRegistry.h"
 
 TEST_CASE("bootstrap records are promoted into the single-thread registry") {
     using namespace skl::abix;
@@ -15,9 +15,9 @@ TEST_CASE("bootstrap records are promoted into the single-thread registry") {
     };
     const metadata::Bootstrap metadata{&desc, &layout};
     const model::BootRecord record{0x1234, sizeof(desc), alignof(model::TypeDesc), &metadata};
-    metadata::Registry<2> registry;
+    metadata::TypeRegistry<2> registry;
     const model::BootImage image{&record, 1, SKL_ABIX_BOOTSTRAP_FORMAT_VERSION, SKL_ABIX_BOOTSTRAP_LITTLE_ENDIAN,
-        metadata::Registry<2>::consume_bootstrap, &registry};
+        metadata::TypeRegistry<2>::consume_bootstrap, &registry};
 
     REQUIRE(model::abix_bootstrap(image) == model::BootStatus::ok);
     REQUIRE(registry.size() == 1);
@@ -39,7 +39,7 @@ TEST_CASE("metadata registry validates descriptors and classifies shared types")
     const model::TypeLayout conflicting{
         8, 8, 0, 0, {2, 0}
     };
-    metadata::Registry<2> registry;
+    metadata::TypeRegistry<2> registry;
 
     REQUIRE(registry.register_type(&desc, &layout) == metadata::RegisterStatus::ok);
     // Same TypeID + same LayoutHash: a compatible shared type, deduplicated.
@@ -51,7 +51,7 @@ TEST_CASE("metadata registry validates descriptors and classifies shared types")
 }
 
 TEST_CASE("registry bootstraps metadata describing its own entry format") {
-    skl::abix::metadata::Registry<4> registry;
+    skl::abix::metadata::TypeRegistry<4> registry;
 
     REQUIRE(registry.bootstrap_self() == skl::abix::model::BootStatus::ok);
     REQUIRE(registry.size() == 2);
@@ -84,7 +84,7 @@ TEST_CASE("runtime registry bridges generated descriptors atomically") {
     static const metadata::ModuleDescriptor module{
         "bridge", "1", types, canonical_types, canonical_layouts, 2, 0, nullptr, nullptr, 0};
 
-    runtime::Registry<4> registry;
+    runtime::TypeRegistry<4> registry;
     REQUIRE(registry.register_module(module) == runtime::RegisterStatus::ok);
     REQUIRE(registry.size() == 2);
     REQUIRE(registry.find_by_id(foo_id) != nullptr);
@@ -144,7 +144,7 @@ TEST_CASE("runtime registry validates shared type ids across modules") {
     static const metadata::ModuleDescriptor module_c{
         "c", "1", c_types, c_canonical, c_layouts, 1, 0, nullptr, nullptr, 0};
 
-    runtime::Registry<4> registry;
+    runtime::TypeRegistry<4> registry;
     REQUIRE(registry.register_module(module_a) == runtime::RegisterStatus::ok);
     REQUIRE(registry.size() == 1);
 
@@ -202,10 +202,10 @@ TEST_CASE("runtime registry dispatches a TypeID across module versions") {
     static const metadata::ModuleDescriptor module_v2b{
         "pkg", "2", v2b_types, v2b_canonical, v2b_layouts, 1, 0, nullptr, nullptr, 0};
 
-    REQUIRE(runtime::Registry<4>::parse_version("1.0") == 1);
-    REQUIRE(runtime::Registry<4>::module_version(module_v2) == 2);
+    REQUIRE(runtime::TypeRegistry<4>::parse_version("1.0") == 1);
+    REQUIRE(runtime::TypeRegistry<4>::module_version(module_v2) == 2);
 
-    runtime::Registry<4> registry;
+    runtime::TypeRegistry<4> registry;
     REQUIRE(registry.register_module(module_v1) == runtime::RegisterStatus::ok);
     REQUIRE(registry.size() == 1);
     REQUIRE(registry.find_type(shared_id, 1)->layout == &v1_layouts[0]);
@@ -250,7 +250,7 @@ TEST_CASE("runtime registry rejects unknown references without partial registrat
     static const metadata::ModuleDescriptor module{
         "invalid", "1", &type, canonical_types, canonical_layouts, 1, 0, nullptr, nullptr, 0};
 
-    runtime::Registry<4> registry;
+    runtime::TypeRegistry<4> registry;
     REQUIRE(registry.register_module(module) == runtime::RegisterStatus::unknown_type_reference);
     REQUIRE(registry.size() == 0);
 }

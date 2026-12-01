@@ -3,14 +3,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <type_traits>
 
-static_assert(std::is_same_v<skl::abix::util::LogState, skl::abix::util::SingleThreadedLogState>,
-    "ABIX_LOG_THREAD_SAFE=0 must select the plain-storage policy");
+static_assert(std::is_same_v<skl::abix::util::LogState, skl::abix::util::ThreadSafeLogState>,
+    "the convenience LogState is always thread-safe");
 
-TEST_CASE("24.logging_single_thread_policy", "[log][policy]") {
+TEST_CASE("24.explicit_single_threaded_log_state", "[log][policy]") {
     using namespace skl::abix::util;
 
     static int calls = 0;
-    LogState state;
+    SingleThreadedLogState state;
 
     set_log_level(state, LogLevel::Debug);
     set_log_sink(state, [](LogLevel, const char *) { ++calls; });

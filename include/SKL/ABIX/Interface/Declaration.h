@@ -19,7 +19,7 @@
  * list into `TypeTraits` (signatures / id / Slots) and a proxy. `storage` is
  * `UNIQUE` (inline slot entries, class `Type`) or `SHARED` (class `SharedType`,
  * with a shared `InterfaceSlotTable`). Runtime registration stays explicit:
- * register `TypeTraits::id` and an adapter table with `InterfaceRegistry`, or
+ * register `TypeTraits::id` and an adapter table with `InterfaceCatalog`, or
  * pass the table directly to `bind_methods()`.
  *
  * Each list entry is:
@@ -43,7 +43,7 @@
  * For each method the proxy generates:
  *
  *   ret_t method(Args&&...) const noexcept;                  // direct call
- *   InterfaceStatus method(ret_t& out, Args&&...) const;    // checked slot
+ *   Status method(ret_t& out, Args&&...) const;             // checked slot
  *
  * Argument types are deduced from the call site (`std::decay_t<Args>...`), so
  * pass values whose native types match the adapter. The checked overload
@@ -237,16 +237,16 @@ struct member_adapter<Member> {
 #define SKL_ABIX_INTERFACE_METHOD(fn, ret_t, reg_ret_t, ...) \
     skl::abix::poly::method_signature(#fn, reg_ret_t, skl::mics::util::array __VA_ARGS__),
 
-#define SKL_ABIX_INTERFACE_FORWARD(fn, ret_t, ...)                                             \
-    template<typename... Args>                                                                 \
-    auto fn(Args &&...args) const noexcept -> ret_t {                                          \
-        return this->template call<ret_t (*)(const void *, std::decay_t<Args>...)>(            \
-            Traits::slots.fn, std::forward<Args>(args)...);                                    \
-    }                                                                                          \
-    template<typename... Args>                                                                 \
-    auto fn(ret_t &out, Args &&...args) const noexcept -> ::skl::abix::poly::InterfaceStatus { \
-        return this->template call_checked<ret_t (*)(const void *, std::decay_t<Args>...)>(    \
-            out, Traits::slots.fn, std::forward<Args>(args)...);                               \
+#define SKL_ABIX_INTERFACE_FORWARD(fn, ret_t, ...)                                          \
+    template<typename... Args>                                                              \
+    auto fn(Args &&...args) const noexcept -> ret_t {                                       \
+        return this->template call<ret_t (*)(const void *, std::decay_t<Args>...)>(         \
+            Traits::slots.fn, std::forward<Args>(args)...);                                 \
+    }                                                                                       \
+    template<typename... Args>                                                              \
+    auto fn(ret_t &out, Args &&...args) const noexcept -> ::skl::abix::Status {             \
+        return this->template call_checked<ret_t (*)(const void *, std::decay_t<Args>...)>( \
+            out, Traits::slots.fn, std::forward<Args>(args)...);                            \
     }
 
 #define SKL_ABIX_INTERFACE_SLOT(fn, ...) uint32_t fn;

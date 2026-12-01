@@ -12,6 +12,7 @@
 
 #include "SKL/ABIX/Error/Mapping.h"
 #include "SKL/ABIX/Interface/Interface.h"
+#include "SKL/ABIX/Runtime/ModuleId.h"
 
 namespace {
 
@@ -25,11 +26,11 @@ using skl::abix::poly::InterfaceMethod;
 using skl::abix::poly::invalid_module_instance;
 using skl::abix::poly::ManifestStatus;
 using skl::abix::poly::module_state;
+using skl::abix::poly::ModuleCatalog;
 using skl::abix::poly::ModuleControl;
 using skl::abix::poly::ModuleInstanceId;
 using skl::abix::poly::ModuleInterface;
 using skl::abix::poly::ModuleManifest;
-using skl::abix::poly::ModuleRegistry;
 using skl::abix::poly::ModuleState;
 using skl::abix::poly::ModuleStatus;
 using skl::abix::poly::try_acquire_lease;
@@ -67,6 +68,15 @@ private:
     InterfaceManifestEntry entries[1]{};
 };
 
+
+// The catalog never invents identity: a test load assigns an instance id the
+// same way a real loader does before registering.
+template<size_t ModuleCapacity, size_t InterfaceCapacity>
+skl::abix::Status add_module(
+    ModuleCatalog<ModuleCapacity, InterfaceCapacity> &catalog, ModuleControl &control, const ModuleManifest &manifest) {
+    if (control.id == invalid_module_instance) control.id = skl::abix::poly::next_module_instance_id();
+    return catalog.register_module(control, manifest);
+}
 }   // namespace
 
 TEST_CASE("module manifest validation rejects malformed shapes") {
@@ -95,13 +105,23 @@ TEST_CASE("module manifest validation rejects malformed shapes") {
     REQUIRE(validate_manifest(&null_methods) == ManifestStatus::invalid_interface);
 }
 
+TEST_CASE("the catalog rejects a control without a loader-assigned id") {
+    ModuleCatalog<> registry;
+    Adder adder;
+    ModuleControl control;
+    control.name = "unidentified";
+
+    REQUIRE(registry.register_module(control, adder.manifest) == ModuleStatus::invalid_id);
+    REQUIRE(registry.module_count() == 0);
+}
+
 TEST_CASE("a discovered module registers, dispatches and unloads") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     Adder adder;
     ModuleControl control;
     control.name = "adder";
 
-    REQUIRE(registry.register_module(control, adder.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, control, adder.manifest) == ModuleStatus::ok);
     REQUIRE(registry.module_count() == 1);
     REQUIRE(registry.interface_count() == 1);
     REQUIRE(control.id != 0);
@@ -131,7 +151,7 @@ TEST_CASE("a discovered module registers, dispatches and unloads") {
 }
 
 TEST_CASE("several modules may implement the same interface") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     Adder first;
     Adder second;
     ModuleControl a;
@@ -139,8 +159,8 @@ TEST_CASE("several modules may implement the same interface") {
     a.name = "a";
     b.name = "b";
 
-    REQUIRE(registry.register_module(a, first.manifest) == ModuleStatus::ok);
-    REQUIRE(registry.register_module(b, second.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, a, first.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, b, second.manifest) == ModuleStatus::ok);
     REQUIRE(registry.module_count() == 2);
     REQUIRE(registry.interface_count() == 2);
 
@@ -150,12 +170,12 @@ TEST_CASE("several modules may implement the same interface") {
 }
 
 TEST_CASE("re-registration is idempotent and duplicates are rejected") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     Adder adder;
     ModuleControl control;
     control.name = "idem";
-    REQUIRE(registry.register_module(control, adder.manifest) == ModuleStatus::ok);
-    REQUIRE(registry.register_module(control, adder.manifest) == ModuleStatus::already_registered);
+    REQUIRE(add_module(registry, control, adder.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, control, adder.manifest) == ModuleStatus::already_registered);
     REQUIRE(registry.module_count() == 1);
     REQUIRE(registry.interface_count() == 1);
 
@@ -167,19 +187,19 @@ TEST_CASE("re-registration is idempotent and duplicates are rejected") {
     double_manifest.interfaces = two;
     ModuleControl other;
     other.name = "dup";
-    REQUIRE(registry.register_module(other, double_manifest) == ModuleStatus::duplicate_interface);
+    REQUIRE(add_module(registry, other, double_manifest) == ModuleStatus::duplicate_interface);
 }
 
 TEST_CASE("interface versions coexist and resolve by version") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     Adder v1(1);
     Adder v2(2);
     ModuleControl a;
     ModuleControl b;
     a.name = "v1";
     b.name = "v2";
-    REQUIRE(registry.register_module(a, v1.manifest) == ModuleStatus::ok);
-    REQUIRE(registry.register_module(b, v2.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, a, v1.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, b, v2.manifest) == ModuleStatus::ok);
 
     REQUIRE(registry.find_first(InterfaceId{0x11, 0x12}, 1)->version == 1);
     REQUIRE(registry.find_first(InterfaceId{0x11, 0x12}, 2)->version == 2);
@@ -189,11 +209,11 @@ TEST_CASE("interface versions coexist and resolve by version") {
 }
 
 TEST_CASE("unload is refused while a lease is held, then completes") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     Adder adder;
     ModuleControl control;
     control.name = "leased";
-    REQUIRE(registry.register_module(control, adder.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, control, adder.manifest) == ModuleStatus::ok);
     const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
     REQUIRE(binding != nullptr);
 
@@ -214,11 +234,11 @@ TEST_CASE("unload is refused while a lease is held, then completes") {
 TEST_CASE("error codes stay valid across module unload") {
     using namespace skl::abix;
 
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     Adder adder;
     ModuleControl control;
     control.name = "error-lifecycle";
-    REQUIRE(registry.register_module(control, adder.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, control, adder.manifest) == ModuleStatus::ok);
     const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
     REQUIRE(binding != nullptr);
 
@@ -256,17 +276,17 @@ TEST_CASE("error codes stay valid across module unload") {
 }
 
 TEST_CASE("reloading the same module gets a fresh instance id") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     Adder adder;
     ModuleControl first;
     first.name = "reload";
-    REQUIRE(registry.register_module(first, adder.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, first, adder.manifest) == ModuleStatus::ok);
     const auto first_id = first.id;
     REQUIRE(registry.unregister_module(first_id) == ModuleStatus::ok);
 
     ModuleControl second;
     second.name = "reload";
-    REQUIRE(registry.register_module(second, adder.manifest) == ModuleStatus::ok);
+    REQUIRE(add_module(registry, second, adder.manifest) == ModuleStatus::ok);
     // Same file, new load: never reuse the old identity, so a stale binding
     // can never be mistaken for a live one.
     REQUIRE(second.id != first_id);
@@ -280,7 +300,7 @@ TEST_CASE("multithreaded register, dispatch and unregister stress") {
     constexpr int kWorkers = 4;
     constexpr int kRounds = 150;
 
-    ModuleRegistry<16, 64> registry;
+    ModuleCatalog<16, 64> registry;
     std::mutex registry_mutex;
 
     std::vector<Adder> adders;
@@ -301,7 +321,7 @@ TEST_CASE("multithreaded register, dispatch and unregister stress") {
                 ModuleInstanceId id = invalid_module_instance;
                 {
                     std::lock_guard<std::mutex> lock(registry_mutex);
-                    if (registry.register_module(control, adders[w].manifest) != ModuleStatus::ok) {
+                    if (add_module(registry, control, adders[w].manifest) != ModuleStatus::ok) {
                         failures.fetch_add(1, std::memory_order_relaxed);
                         continue;
                     }
@@ -328,7 +348,7 @@ TEST_CASE("multithreaded register, dispatch and unregister stress") {
                 }
                 bool unloaded = false;
                 for (int attempt = 0; attempt < 1'000'000 && !unloaded; ++attempt) {
-                    ModuleStatus status;
+                    skl::abix::Status status;
                     {
                         std::lock_guard<std::mutex> lock(registry_mutex);
                         status = registry.unregister_module(id);
@@ -355,7 +375,7 @@ TEST_CASE("multithreaded register, dispatch and unregister stress") {
 TEST_CASE("concurrent leases contend with an unload") {
     constexpr int kWorkers = 4;
 
-    ModuleRegistry<16, 64> registry;
+    ModuleCatalog<16, 64> registry;
     std::mutex registry_mutex;
 
     Adder adder;
@@ -364,7 +384,7 @@ TEST_CASE("concurrent leases contend with an unload") {
     control.name = "shared";
     {
         std::lock_guard<std::mutex> lock(registry_mutex);
-        REQUIRE(registry.register_module(control, adder.manifest) == ModuleStatus::ok);
+        REQUIRE(add_module(registry, control, adder.manifest) == ModuleStatus::ok);
     }
     const ModuleInstanceId id = control.id;
     ModuleInterface binding{};
@@ -399,7 +419,7 @@ TEST_CASE("concurrent leases contend with an unload") {
     for (int spin = 0; spin < 1'000'000 && dispatched.load() == 0; ++spin)
         std::this_thread::yield();
 
-    ModuleStatus status = ModuleStatus::busy;
+    skl::abix::Status status = ModuleStatus::busy;
     for (int attempt = 0; attempt < 1'000'000 && status != ModuleStatus::ok; ++attempt) {
         {
             std::lock_guard<std::mutex> lock(registry_mutex);

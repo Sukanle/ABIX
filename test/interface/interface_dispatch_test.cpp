@@ -11,11 +11,11 @@ namespace {
 
 using skl::abix::model::TypeId;
 using skl::abix::poly::interface_entry;
+using skl::abix::poly::InterfaceCatalog;
 using skl::abix::poly::InterfaceId;
 using skl::abix::poly::InterfaceMethod;
 using skl::abix::poly::InterfaceMethodHash;
 using skl::abix::poly::InterfaceRef;
-using skl::abix::poly::InterfaceRegistry;
 using skl::abix::poly::InterfaceStatus;
 using skl::abix::poly::UniqueInterfaceProxy;
 
@@ -55,7 +55,7 @@ TEST_CASE("interface dispatch resolves once and then calls natively") {
         {{0xa2, 0x0}, interface_entry(&vec2_scale), 1, 0},
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add({ivec, vec_id, vec_methods, 2, 1, 0}) == InterfaceStatus::ok);
     REQUIRE(registry.size() == 1);
 
@@ -97,7 +97,7 @@ TEST_CASE("interface versions are selected exactly and default to newest") {
         {{0xb1, 0x0}, interface_entry(&counter_value), 0, 0},
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add({icount, counter_id, v1_methods, 1, 1, 0}) == InterfaceStatus::ok);
     REQUIRE(registry.add({icount, counter_id, v2_methods, 1, 2, 0}) == InterfaceStatus::ok);
 
@@ -132,7 +132,7 @@ TEST_CASE("interface registry rejects malformed and conflicting tables") {
     const InterfaceMethod vec_methods[] = {
         {{0xa1, 0x0}, interface_entry(&vec2_axis), 0, 0},
     };
-    InterfaceRegistry<2> registry;
+    InterfaceCatalog<2> registry;
 
     // Zero interface id, or a method count with no table, is invalid.
     REQUIRE(registry.add({{}, vec_id, vec_methods, 1, 1, 0}) == InterfaceStatus::invalid_table);
@@ -157,7 +157,7 @@ TEST_CASE("interface registry rejects malformed and conflicting tables") {
     const InterfaceMethod wide[] = {
         {{0xc1, 0x0}, interface_entry(&vec2_axis), 5, 0},
     };
-    InterfaceRegistry<2> wide_registry;
+    InterfaceCatalog<2> wide_registry;
     REQUIRE(wide_registry.add({ivec, vec_id, wide, 1, 1, 0}) == InterfaceStatus::ok);
     REQUIRE(ref.resolve(wide_registry, &v, vec_id, ivec, 1) == InterfaceStatus::method_capacity_exceeded);
 }
@@ -170,7 +170,7 @@ TEST_CASE("unbound interface slots are reported rather than guessed") {
         {{0xd1, 0x0},  interface_entry(&vec2_axis), 0, 0},
         {{0xd3, 0x0}, interface_entry(&vec2_scale), 2, 0},
     };
-    InterfaceRegistry<2> registry;
+    InterfaceCatalog<2> registry;
     REQUIRE(registry.add({ivec, vec_id, sparse, 2, 1, 0}) == InterfaceStatus::ok);
 
     Vec2 v{1, 2};
@@ -192,7 +192,7 @@ TEST_CASE("a resolved method binding verifies its recorded signature") {
         {    axis_sig,  interface_entry(&vec2_axis), 0, 0},
         {{0xcc, 0xdd}, interface_entry(&vec2_scale), 2, 0}, // slot 1 is unbound
     };
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add({ivec, vec_id, methods, 2, 1, 0}) == InterfaceStatus::ok);
 
     Vec2 v{1, 2};
@@ -236,7 +236,7 @@ class TestShape : public UniqueInterfaceProxy<TestShapeTraits> {
 public:
     using Base::Base;
     int area() const noexcept { return this->template call<int (*)(const void *)>(TestShapeTraits::slots.area); }
-    InterfaceStatus area(int &out) const noexcept {
+    skl::abix::Status area(int &out) const noexcept {
         return this->template call_checked<int (*)(const void *)>(out, TestShapeTraits::slots.area);
     }
 };
@@ -251,7 +251,7 @@ TEST_CASE("an interface proxy binds, verifies and calls through cached entries")
     const InterfaceMethod methods[] = {
         {{0x1111, 0x2222}, interface_entry(&counter_area), 0, 0}
     };
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add({TestShapeTraits::id, counter_id, methods, 1, 1, 0}) == InterfaceStatus::ok);
 
     Counter c{7};
@@ -267,7 +267,7 @@ TEST_CASE("an interface proxy binds, verifies and calls through cached entries")
     const InterfaceMethod wrong[] = {
         {{0xdead, 0xbeef}, interface_entry(&counter_area), 0, 0}
     };
-    InterfaceRegistry<4> registry2;
+    InterfaceCatalog<4> registry2;
     REQUIRE(registry2.add({TestShapeTraits::id, counter_id, wrong, 1, 1, 0}) == InterfaceStatus::ok);
     TestShape bad(registry2, &c, counter_id);
     REQUIRE(bad.status() == InterfaceStatus::signature_mismatch);
@@ -316,7 +316,7 @@ SKL_ABIX_INTERFACE_MEMBER_TABLE(MemberShape, MEMBER_SHAPE_ENTRY_LIST);
 }   // namespace
 
 TEST_CASE("member table and implementation sugar build registry records") {
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add(SKL_ABIX_INTERFACE_IMPLEMENTATION(MemberShape, member_box_id, 0)) == InterfaceStatus::ok);
 
     MemberBox box{3, 4};
@@ -332,7 +332,7 @@ TEST_CASE("member functions can be registered directly through the member-entry 
         SKL_ABIX_INTERFACE_MEMBER_ENTRY(MemberShapeTraits, resize, &MemberBox::resize),
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add({MemberShapeTraits::id, member_box_id, methods, 2, MemberShapeTraits::version, 0})
             == InterfaceStatus::ok);
 
@@ -354,7 +354,7 @@ TEST_CASE("shared slot tables drive many proxies with one entry table") {
         SKL_ABIX_INTERFACE_MEMBER_ENTRY(MemberShapeTraits, resize, &MemberBox::resize),
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add({MemberShapeTraits::id, member_box_id, methods, 2, MemberShapeTraits::version, 0})
             == InterfaceStatus::ok);
 
@@ -395,7 +395,7 @@ TEST_CASE("storage-first declaration macro selects the requested proxy layout") 
         SKL_ABIX_INTERFACE_MEMBER_ENTRY(InlineStorageShapeTraits, area, &MemberBox::area),
     };
 
-    InterfaceRegistry<8> registry;
+    InterfaceCatalog<8> registry;
     REQUIRE(
         registry.add({InlineStorageShapeTraits::id, member_box_id, methods, 1, InlineStorageShapeTraits::version, 0})
         == InterfaceStatus::ok);
@@ -451,7 +451,7 @@ TEST_CASE("static member functions can be adapted to an interface entry") {
         SKL_ABIX_INTERFACE_MEMBER_ENTRY(StaticShapeTraits, plain, &StaticProvider::plain),
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add({StaticShapeTraits::id, static_provider_id, methods, 2, StaticShapeTraits::version, 0})
             == InterfaceStatus::ok);
 
@@ -494,7 +494,7 @@ TEST_CASE("version helper macros pack and extract a semantic version") {
     REQUIRE(largest_patch == 99'999);
 }
 
-TEST_CASE("API-04.InterfaceRegistry can own a copied method table") {
+TEST_CASE("API-04.InterfaceCatalog can own a copied method table") {
     using namespace skl::abix::poly;
 
     InterfaceMethod methods[] = {
@@ -505,7 +505,7 @@ TEST_CASE("API-04.InterfaceRegistry can own a copied method table") {
     const TypeId concrete{0x3333, 0x4444};
     InterfaceImplementation impl{id, concrete, methods, 2, 1, 0};
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     REQUIRE(registry.add_owned(impl, methods) == InterfaceStatus::ok);
 
     // Mutating the caller's table must not change what the registry resolves.

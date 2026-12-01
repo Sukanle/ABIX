@@ -16,7 +16,7 @@
 #ifndef SKL_ABIX_STD_OWNED_SPAN_H
 #define SKL_ABIX_STD_OWNED_SPAN_H
 
-#include "SKL/ABIX/Interface/OwnerABI.h"
+#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
 #include "SKL/ABIX/STD/Span.h"
 
 // An owned span is a borrowed view plus the owner that keeps its backing

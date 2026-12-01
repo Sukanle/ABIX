@@ -32,7 +32,7 @@ typedef struct abix_str_utf8 {
 } abix_str_utf8;
 #endif
 
-#include "SKL/ABIX/Interface/OwnerABI.h"
+#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
 
 // An owned string is a borrowed view plus the owner that keeps its backing
 // allocation alive. The consumer can pass `view` to any `abix_str` parameter

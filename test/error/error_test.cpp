@@ -21,30 +21,6 @@ TEST_CASE("error.call_error_strings_are_stable", "[error][dll]") {
     CHECK(std::string(to_string(static_cast<CallError>(255))) == "unknown");
 }
 
-TEST_CASE("error.last_error_is_thread_local", "[error][dll]") {
-    using skl::abix::dll::CallError;
-    using skl::abix::dll::last_error;
-
-    auto &main_error = last_error();
-    const CallError previous = main_error;
-    main_error = CallError::not_found;
-
-    CallError worker_initial = CallError::invalid;
-    CallError worker_after_set = CallError::invalid;
-    std::thread worker([&] {
-        worker_initial = last_error();
-        last_error() = CallError::sig_mismatch;
-        worker_after_set = last_error();
-    });
-    worker.join();
-
-    CHECK(worker_initial == CallError::none);
-    CHECK(worker_after_set == CallError::sig_mismatch);
-    CHECK(last_error() == CallError::not_found);
-
-    main_error = previous;
-}
-
 TEST_CASE("error.status_strings_are_stable", "[error][interface]") {
     using skl::abix::poly::InterfaceStatus;
     using skl::abix::poly::ManifestStatus;

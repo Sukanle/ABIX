@@ -15,7 +15,7 @@
  */
 #include "SKL/ABIX/ABIX.h"   // IWYU pragma: keep
 
-using Cb = skl::abix::runtime::Function<void(int)>;
+using Cb = skl::abix::runtime::Closure<void(int)>;
 
 namespace {
 Cb s_cb;

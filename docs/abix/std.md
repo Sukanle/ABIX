@@ -26,7 +26,7 @@ Contracts are matched by what a type can **prove**, never by a name table such a
 | ----------------- | ------------------------------ | ----------------------------------- |
 | `SequenceView<T>` | contiguous read/write view     | arrays, slices, vector borrowing    |
 | `StringView`      | text bytes + length + encoding | string args, parsing                |
-| `Owner<T>`        | ownership + release protocol   | cross-DLL objects, resource handles |
+| `Owner`           | ownership + release protocol   | cross-DLL objects, resource handles |
 | `Optional<T>`     | value may be absent            | optional args, query results        |
 | `Result<T, E>`    | success or failure             | cross-language errors               |
 | `Range<T>`        | iterable range                 | non-contiguous containers           |
@@ -177,7 +177,7 @@ The code unit is matched by the data pointer's pointee `TypeID`; the encoding is
 
 ## Owner projection
 
-The canonical owner handle is the C-visible `abix_owner_handle`; `abix_std::Owner<T>` and `skl::abix::owner::handle` are source-level spellings of the same type, not separate layouts. The template parameter is a label for generated bindings:
+The canonical owner handle is the C-visible `abix_owner_handle`; `skl::abix::owner::handle` is the C++ source-level spelling of the same type, not a separate layout:
 
 ```c
 typedef void (*abix_owner_destroy_fn)(void *object);
@@ -191,12 +191,12 @@ typedef struct abix_owner_handle {
 } abix_owner_handle;
 ```
 
-On 64-bit targets the handle is 32 bytes with 8-byte alignment (`object=0`, `mode=8`, `flags=12`, `destroy=16`, `module_instance=24`). On 32-bit targets the size and offsets follow the target ABI; `SKL/ABIX/Interface/OwnerABI.h` is authoritative and AMC parses it instead of hard-coding the 64-bit values. The installed package exposes the canonical layout through `ABIX_OWNER_HANDLE_JSON` (`share/ABIX/owner_handle.json`).
+On 64-bit targets the handle is 32 bytes with 8-byte alignment (`object=0`, `mode=8`, `flags=12`, `destroy=16`, `module_instance=24`). On 32-bit targets the size and offsets follow the target ABI; `SKL/ABIX/Interface/OwnerLeaseABI.h` is authoritative and AMC parses it instead of hard-coding the 64-bit values. The installed package exposes the canonical layout through `ABIX_OWNER_HANDLE_JSON` (`share/ABIX/owner_handle.json`).
 
 ```text
-Owner<T> = abix_owner_handle
+owner::handle = abix_owner_handle
 instances = abix_owner_<Type>   // generated names
-runtime = owner::ref (C++) or a language wrapper
+runtime = owner::guard (C++) or a language wrapper
 ```
 
 The handle carries identity, mode, destroy and module instance. The module lease that keeps the destroy entry valid is the separate `abix_lease` C ABI described in [`lease.md`](lease.md).
@@ -221,12 +221,11 @@ abix_owned_span_<ContainerElement>
 
 ### Final API
 
-- source type: `abix_std::Owner<T>`
+- source type: `skl::abix::owner::handle` (C++) / `abix_owner_handle` (C)
 - canonical C type: `abix_owner_handle`
 - generated instance: `abix_owner_<Type>`
 - owned instances: `abix_owned_str_utf8`, `abix_owned_span_i32`, `abix_owned_span_<Type>`
-- runtime: `owner::ref` in C++; generated wrappers in Rust/Zig
-- `T` is a label and adds no field
+- runtime: `owner::guard` in C++; generated wrappers in Rust/Zig
 - destroy must come from the creating module; hold an `abix_lease` until release
 - no bare destroy function pointer ABI
 
@@ -242,7 +241,7 @@ ABIX describes layouts, not language types. AMC lowers native types with an expl
 | `abix_span<T>`        | `&[T]`                       | slice                  | borrowed only; element `TypeID` and length unit must match                                                                                             |
 | `abix_callback`       | function + context           | fn + context           | borrowed: the caller keeps the context alive and unregisters it                                                                                        |
 | `abix_callback_owned` | function + context + release | fn + context + release | producer owns the context; release exactly once after the last call; no unwind; no calls after release                                                 |
-| `Owner<T>`            | wrapper                      | wrapper                | alias of `abix_owner_handle`; destroy from the creating module; hold an `abix_lease` until release                                                     |
+| `abix_owner_handle`   | wrapper                      | wrapper                | canonical owner handle; destroy from the creating module; hold an `abix_lease` until release                                                           |
 | `abix_owned_str`      | view + owner wrapper         | view + owner wrapper   | pass `view` as `abix_str`; release through `owner.destroy(owner.object)` exactly once                                                                  |
 | `abix_owned_span<T>`  | view + owner wrapper         | view + owner wrapper   | pass `view` as `abix_span<T>`; release through `owner.destroy(owner.object)` exactly once                                                              |
 

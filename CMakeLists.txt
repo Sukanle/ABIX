@@ -248,7 +248,6 @@ endif()
 #
 #   abix-runtime-rcu          one epoch domain, reader registry, module ids
 #   abix-runtime-pool         one hash-index slot-buffer recycle bin
-#   abix-runtime-diagnostics  one per-thread last_error slot
 #
 # `libabix-runtime` is the aggregate INTERFACE target consumers link
 # (`ABIX::runtime`); types, templates and algorithms remain header-only.
@@ -281,15 +280,14 @@ function(abix_add_runtime_library name source export_name)
     abix_apply_runtime_contract(${name})
 endfunction()
 
-abix_add_runtime_library(abix-runtime-rcu ${SKL_ABIX_PROJ_DIR}/src/runtime_core.cpp runtime_rcu)
-abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/runtime_pool.cpp runtime_pool)
-abix_add_runtime_library(abix-runtime-diagnostics ${SKL_ABIX_PROJ_DIR}/src/runtime_diagnostics.cpp runtime_diagnostics)
+abix_add_runtime_library(abix-runtime-rcu ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Core.cpp runtime_rcu)
+abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Pool.cpp runtime_pool)
 
 add_library(libabix-runtime INTERFACE)
 target_compile_features(libabix-runtime INTERFACE cxx_std_17)
 target_include_directories(
     libabix-runtime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool abix-runtime-diagnostics)
+target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool)
 set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
 add_library(ABIX::runtime ALIAS libabix-runtime)
 
@@ -453,7 +451,7 @@ if(ABIX_INSTALL)
     set(ABIX_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/ABIX")
 
     install(
-        TARGETS abix-runtime-rcu abix-runtime-pool abix-runtime-diagnostics libabix-runtime abix
+        TARGETS abix-runtime-rcu abix-runtime-pool libabix-runtime abix
         EXPORT ABIXTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

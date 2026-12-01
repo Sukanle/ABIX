@@ -65,10 +65,11 @@ using DynamicAny = DRefl::Any;
 template<typename R, typename... Args>
 inline DynamicAny dll_func_call_any(dll::Function<R(Args...)> &fn, Args... args) {
     if constexpr (std::is_void_v<R>) {
-        fn(args...);
+        (void)fn.call(args...);
         return DynamicAny{};
     } else {
-        return DynamicAny{fn(args...)};
+        auto result = fn.call(args...);
+        return result ? DynamicAny{static_cast<R &&>(*result)} : DynamicAny{};
     }
 }
 

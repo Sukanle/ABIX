@@ -18,9 +18,8 @@
 //
 // This is the only part of the runtime that must be shared by every DSO for
 // correctness: one epoch domain, one reader registry and one monotonic module
-// instance counter. The hash-index buffer pool and the diagnostics error slot
-// have their own shared libraries (see runtime_pool.cpp and
-// runtime_diagnostics.cpp) so each state owner is a separate deployment unit.
+// instance counter. The hash-index buffer pool has its own shared library
+// (see Pool.cpp) so each state owner is a separate deployment unit.
 //
 // The C++ accessors in RCU/Domain.h and Interface/Lease.h stay inline for the
 // hot path; they only cross this ABI to obtain the process-wide object on first

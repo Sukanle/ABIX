@@ -64,18 +64,17 @@ sequenceDiagram
 
 > 运行时可以使用 ABI 模型的**投影**，但不得自行重新定义 ABI 语义。
 
-ABIX 拥有运行时头文件，以及三个小型共享库——每个库只持有一种进程级状态；`libabix-runtime`/`ABIX::runtime` 是消费者链接的聚合目标。AMC 仓库拥有 artifact 库，并在其工具之间共享唯一的 parser：
+ABIX 拥有运行时头文件，以及两个小型共享库——每个库只持有一种进程级状态；`libabix-runtime`/`ABIX::runtime` 是消费者链接的聚合目标。AMC 仓库拥有 artifact 库，并在其工具之间共享唯一的 parser：
 
-| 库                            | 所有者 | 职责                                                    |
-| ----------------------------- | ------ | ------------------------------------------------------- |
-| `libabix-runtime-rcu`         | ABIX   | 唯一的 RCU Domain、读者注册表和模块实例计数器           |
-| `libabix-runtime-pool`        | ABIX   | 唯一的 hash-index slot buffer 回收池                    |
-| `libabix-runtime-diagnostics` | ABIX   | 唯一的进程级 per-thread 诊断错误槽                      |
-| `libabix-runtime`             | ABIX   | 聚合 INTERFACE 目标（`ABIX::runtime`）                  |
-| `libabix-format`              | AMC    | `.abix` v4 读写、hash、canonical 形式、ELF reader       |
-| `libabix-abi`                 | AMC    | `TypeID`/`LayoutHash` 比较、兼容性 diff                 |
-| `libabix-metadata`            | AMC    | Metadata Region 序列化/解析/materialize、context、query |
-| `libabix-tools`               | AMC    | Lua 契约生成、symbol store                              |
+| 库                     | 所有者 | 职责                                                    |
+| ---------------------- | ------ | ------------------------------------------------------- |
+| `libabix-runtime-rcu`  | ABIX   | 唯一的 RCU Domain、读者注册表和模块实例计数器           |
+| `libabix-runtime-pool` | ABIX   | 唯一的 hash-index slot buffer 回收池                    |
+| `libabix-runtime`      | ABIX   | 聚合 INTERFACE 目标（`ABIX::runtime`）                  |
+| `libabix-format`       | AMC    | `.abix` v4 读写、hash、canonical 形式、ELF reader       |
+| `libabix-abi`          | AMC    | `TypeID`/`LayoutHash` 比较、兼容性 diff                 |
+| `libabix-metadata`     | AMC    | Metadata Region 序列化/解析/materialize、context、query |
+| `libabix-tools`        | AMC    | Lua 契约生成、symbol store                              |
 
 ## 身份
 

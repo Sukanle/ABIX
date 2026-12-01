@@ -21,6 +21,7 @@
 
 #include <type_traits>
 
+#include "SKL/ABIX/Error/Diagnostics.h"
 #include "SKL/ABIX/Model/ABI.h"
 #include "SKL/MICS/Util/Array.h"
 
@@ -246,44 +247,6 @@ constexpr InterfaceMethodHash method_signature(
         const model::TypeId list[] = {parameters...};
         return method_signature(name, return_type, list, sizeof...(Params));
     }
-}
-
-enum class InterfaceStatus : uint32_t {
-    ok = 0,
-    invalid_table = 1,
-    duplicate_implementation = 2,
-    capacity_exceeded = 3,
-    // No implementation for (concrete_type, interface_id) at all.
-    interface_not_found = 4,
-    // An implementation exists, but not for the requested version.
-    version_mismatch = 5,
-    // The requested slot is not bound in this implementation.
-    method_not_found = 6,
-    // The method table has a slot above the handle's capacity.
-    method_capacity_exceeded = 7,
-    // The bound method's recorded signature differs from the expected one, so a
-    // call through the assumed function type would be unsafe.
-    signature_mismatch = 8,
-};
-
-static_assert(
-    static_cast<uint32_t>(InterfaceStatus::ok) == 0, "InterfaceStatus values are a diagnostics compatibility surface");
-static_assert(static_cast<uint32_t>(InterfaceStatus::signature_mismatch) == 8,
-    "InterfaceStatus values are a diagnostics compatibility surface");
-
-constexpr const char *to_string(InterfaceStatus status) noexcept {
-    switch (status) {
-        case InterfaceStatus::ok:                       return "ok";
-        case InterfaceStatus::invalid_table:            return "invalid_table";
-        case InterfaceStatus::duplicate_implementation: return "duplicate_implementation";
-        case InterfaceStatus::capacity_exceeded:        return "capacity_exceeded";
-        case InterfaceStatus::interface_not_found:      return "interface_not_found";
-        case InterfaceStatus::version_mismatch:         return "version_mismatch";
-        case InterfaceStatus::method_not_found:         return "method_not_found";
-        case InterfaceStatus::method_capacity_exceeded: return "method_capacity_exceeded";
-        case InterfaceStatus::signature_mismatch:       return "signature_mismatch";
-    }
-    return "unknown";
 }
 
 // Copy a function pointer into the opaque `entry` slot. Kept here so generated

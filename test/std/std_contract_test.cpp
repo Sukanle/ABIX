@@ -5,7 +5,6 @@
 #include "SKL/ABIX/STD/Optional.h"
 #include "SKL/ABIX/STD/OwnedSpan.h"
 #include "SKL/ABIX/STD/OwnedString.h"
-#include "SKL/ABIX/STD/Owner.h"
 #include "SKL/ABIX/STD/Result.h"
 #include "SKL/ABIX/STD/Span.h"
 #include "SKL/ABIX/STD/String.h"
@@ -195,17 +194,15 @@ TEST_CASE("std_contract.callback_layout_audit", "[std][contract]") {
     CHECK(owned.reserved == 0);
 }
 
-TEST_CASE("std_contract.owner_projection_is_owner_handle", "[std][contract]") {
-    using projected = abix_std::Owner<int>;
+TEST_CASE("std_contract.owner_handle_is_canonical", "[std][contract]") {
     using canonical = skl::abix::owner::handle;
 
-    static_assert(std::is_same<projected, canonical>::value, "Owner<T> must not introduce a new ABI type");
     static_assert(std::is_same<canonical, abix_owner_handle>::value, "owner::handle must be the C ABI type");
-    static_assert(sizeof(projected) == sizeof(canonical), "Owner<T> must not change the layout");
-    static_assert(alignof(projected) == alignof(canonical), "Owner<T> must not change the alignment");
+    static_assert(sizeof(canonical) == sizeof(abix_owner_handle), "owner::handle must not change the layout");
+    static_assert(alignof(canonical) == alignof(abix_owner_handle), "owner::handle must not change the alignment");
 
-    CHECK(sizeof(projected) == sizeof(canonical));
-    CHECK(alignof(projected) == alignof(canonical));
+    CHECK(sizeof(canonical) == sizeof(abix_owner_handle));
+    CHECK(alignof(canonical) == alignof(abix_owner_handle));
 }
 
 TEST_CASE("std_contract.owner_handle_layout_audit", "[std][contract]") {

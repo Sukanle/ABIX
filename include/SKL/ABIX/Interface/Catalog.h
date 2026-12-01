@@ -21,6 +21,7 @@
 #include <atomic>
 
 #include "SKL/ABIX/Interface/Contract.h"
+#include "SKL/ABIX/Error/Status.h"
 
 // Host-tunable interface capacities (CAP-01). These are explicit defaults, not
 // hidden maxima: a host with a larger plugin set overrides them in its build.
@@ -53,11 +54,11 @@ namespace skl::abix::poly {
 // `add_owned()` when the registry must outlive the caller's table; it copies
 // the methods into the registry's fixed storage.
 template<size_t Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY, size_t MethodCapacity = Capacity * 4>
-class InterfaceRegistry {
+class InterfaceCatalog {
 public:
     static constexpr size_t capacity() noexcept { return Capacity; }
     static constexpr size_t method_capacity() noexcept { return MethodCapacity; }
-    InterfaceStatus add(const InterfaceImplementation &impl) noexcept {
+    Status add(const InterfaceImplementation &impl) noexcept {
         if (impl.interface_id == InterfaceId{}
             || impl.concrete_type == model::TypeId{}
             || (impl.method_count != 0 && impl.methods == nullptr))
@@ -74,8 +75,7 @@ public:
     // Owning variant of `add()`: copies the provider's method table into the
     // registry. The copied entries stay valid for the registry's lifetime.
     template<size_t MethodCount>
-    InterfaceStatus add_owned(
-        const InterfaceImplementation &impl, const InterfaceMethod (&methods)[MethodCount]) noexcept {
+    Status add_owned(const InterfaceImplementation &impl, const InterfaceMethod (&methods)[MethodCount]) noexcept {
         if (impl.method_count > MethodCount) return InterfaceStatus::invalid_table;
         if (_method_count + impl.method_count > MethodCapacity) return InterfaceStatus::capacity_exceeded;
         if (impl.interface_id == InterfaceId{} || impl.concrete_type == model::TypeId{})

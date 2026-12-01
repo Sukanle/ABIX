@@ -146,7 +146,7 @@ amc verify v1.abix v2.abix --format diagnostics
 ## 6. Generate
 
 ```bash
-# native C++17 projection (descriptors for runtime::Registry)
+# native C++17 projection (descriptors for runtime::TypeRegistry)
 amc generate build/build/math_api.abix -l cpp -o generated.hpp
 
 # Aue (Lua) boundary contract

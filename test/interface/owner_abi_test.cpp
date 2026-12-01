@@ -6,14 +6,15 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "SKL/ABIX/Interface/Interface.h"
+#include "SKL/ABIX/Runtime/ModuleId.h"
 
 namespace {
 
 using skl::abix::poly::abix_manifest_version;
 using skl::abix::poly::module_state;
+using skl::abix::poly::ModuleCatalog;
 using skl::abix::poly::ModuleControl;
 using skl::abix::poly::ModuleManifest;
-using skl::abix::poly::ModuleRegistry;
 using skl::abix::poly::ModuleState;
 using skl::abix::poly::ModuleStatus;
 
@@ -40,8 +41,8 @@ TEST_CASE("owned handles release through the creator's destroy entry") {
     ModuleControl control;
     activate(control, "local-owner");
     {
-        skl::abix::owner::ref owner =
-            skl::abix::owner::ref::adopt(skl::abix::owner::make_owned(new int(7), &destroy_object), control);
+        skl::abix::owner::guard owner =
+            skl::abix::owner::guard::adopt(skl::abix::owner::make_owned(new int(7), &destroy_object), control);
         REQUIRE(owner.valid());
         REQUIRE(owner.owns());
         REQUIRE(owner.ownership() == skl::abix::owner::mode::owned);
@@ -52,7 +53,7 @@ TEST_CASE("owned handles release through the creator's destroy entry") {
     REQUIRE(destroyed == 1);
 
     // A default handle is invalid; releasing it is a no-op.
-    skl::abix::owner::ref empty;
+    skl::abix::owner::guard empty;
     REQUIRE_FALSE(empty.valid());
     empty.release();
     empty.release();
@@ -63,8 +64,8 @@ TEST_CASE("releasing twice destroys once") {
     destroyed = 0;
     ModuleControl control;
     activate(control, "local-owner-double-release");
-    skl::abix::owner::ref owner =
-        skl::abix::owner::ref::adopt(skl::abix::owner::make_owned(new int(1), &destroy_object), control);
+    skl::abix::owner::guard owner =
+        skl::abix::owner::guard::adopt(skl::abix::owner::make_owned(new int(1), &destroy_object), control);
     owner.release();
     owner.release();
     REQUIRE(destroyed == 1);
@@ -76,7 +77,7 @@ TEST_CASE("borrowed handles are never destroyed by the borrower") {
     destroyed = 0;
     int local = 5;
     {
-        skl::abix::owner::ref borrowed = skl::abix::owner::ref::borrow(&local);
+        skl::abix::owner::guard borrowed = skl::abix::owner::guard::borrow(&local);
         REQUIRE(borrowed.valid());
         REQUIRE_FALSE(borrowed.owns());
         REQUIRE(borrowed.ownership() == skl::abix::owner::mode::borrowed);
@@ -89,8 +90,8 @@ TEST_CASE("copied handles own their independent copy") {
     ModuleControl control;
     activate(control, "local-copy");
     {
-        skl::abix::owner::ref copy =
-            skl::abix::owner::ref::adopt(skl::abix::owner::make_copied(new int(9), &destroy_object), control);
+        skl::abix::owner::guard copy =
+            skl::abix::owner::guard::adopt(skl::abix::owner::make_copied(new int(9), &destroy_object), control);
         REQUIRE(copy.owns());
         REQUIRE(copy.ownership() == skl::abix::owner::mode::copied);
     }
@@ -101,9 +102,9 @@ TEST_CASE("ownership transfers by move, destroying exactly once") {
     destroyed = 0;
     ModuleControl control;
     activate(control, "local-move");
-    skl::abix::owner::ref source =
-        skl::abix::owner::ref::adopt(skl::abix::owner::make_owned(new int(3), &destroy_object), control);
-    skl::abix::owner::ref destination = std::move(source);
+    skl::abix::owner::guard source =
+        skl::abix::owner::guard::adopt(skl::abix::owner::make_owned(new int(3), &destroy_object), control);
+    skl::abix::owner::guard destination = std::move(source);
     REQUIRE_FALSE(source.valid());
     REQUIRE(destination.valid());
     destination.release();
@@ -116,7 +117,7 @@ TEST_CASE("an owning handle cannot be adopted without a live lease") {
     ModuleControl control;   // still loading: no lease can be acquired
     const skl::abix::owner::handle raw = skl::abix::owner::make_owned(new int(13), &destroy_object);
 
-    const skl::abix::owner::ref owner = skl::abix::owner::ref::adopt(raw, control);
+    const skl::abix::owner::guard owner = skl::abix::owner::guard::adopt(raw, control);
     REQUIRE_FALSE(owner.valid());
     REQUIRE_FALSE(owner.leased());
     REQUIRE(destroyed == 0);   // adoption failed before taking ownership
@@ -128,16 +129,17 @@ TEST_CASE("an owning handle cannot be adopted without a live lease") {
 }
 
 TEST_CASE("an owning handle cannot outlive its module") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;
     control.name = "unloaded-owner-module";
+    control.id = skl::abix::poly::next_module_instance_id();
     REQUIRE(registry.register_module(control, empty_manifest()) == ModuleStatus::ok);
     REQUIRE(registry.unregister_module(control.id) == ModuleStatus::ok);
     REQUIRE(module_state(control) == ModuleState::unloaded);
 
     destroyed = 0;
     const skl::abix::owner::handle raw = skl::abix::owner::make_owned(new int(17), &destroy_object, control.id);
-    const skl::abix::owner::ref owner = skl::abix::owner::ref::adopt(raw, control);
+    const skl::abix::owner::guard owner = skl::abix::owner::guard::adopt(raw, control);
     REQUIRE_FALSE(owner.valid());
     REQUIRE(destroyed == 0);   // no call into the unloaded module
 
@@ -146,13 +148,14 @@ TEST_CASE("an owning handle cannot outlive its module") {
 }
 
 TEST_CASE("an owned object keeps its module loaded until released") {
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;
     control.name = "owner-module";
+    control.id = skl::abix::poly::next_module_instance_id();
     REQUIRE(registry.register_module(control, empty_manifest()) == ModuleStatus::ok);
 
-    skl::abix::owner::ref owner =
-        skl::abix::owner::ref::adopt(skl::abix::owner::make_owned(new int(11), &destroy_object, control.id), control);
+    skl::abix::owner::guard owner =
+        skl::abix::owner::guard::adopt(skl::abix::owner::make_owned(new int(11), &destroy_object, control.id), control);
     REQUIRE(owner.valid());
     REQUIRE(owner.leased());
     // While the object is alive, its creating module cannot unload.

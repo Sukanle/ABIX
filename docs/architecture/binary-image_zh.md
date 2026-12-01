@@ -129,5 +129,5 @@ Segment、import、relocation 只在出现具体 ABIX 工作流需要时才加�
   BinaryImage::parse ── exports()  ── abix_module_query_v1
         │              └ find_region(".abix.metadata") ── ModuleManifest
         ▼
-  InterfaceRegistry → InterfaceId → 原生绑定（解析一次）
+  InterfaceCatalog → InterfaceId → 原生绑定（解析一次）
   ```

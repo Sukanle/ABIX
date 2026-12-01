@@ -18,8 +18,8 @@
 
 // Process-wide ABIX runtime C ABI.
 //
-// ABIX's RCU domain, hash-index buffer pool, module-instance counter and
-// diagnostic error slot are process state, not translation-unit state. Keeping
+// ABIX's RCU domain, hash-index buffer pool and module-instance counter are
+// process state, not translation-unit state. Keeping
 // them in an inline header (`static` local in an inline function) gives every
 // DSO its own copy as soon as the host builds with `-fvisibility=hidden`, which
 // breaks cross-DSO lease, reclamation and error semantics.
@@ -28,9 +28,8 @@
 //
 //   abix-runtime-rcu          Domain, reader TLS, module ids
 //   abix-runtime-pool         hash-index slot-buffer pool
-//   abix-runtime-diagnostics  per-thread last_error slot
 //
-// Consumers link the aggregate `ABIX::runtime` target, which carries all three.
+// Consumers link the aggregate `ABIX::runtime` target, which carries both.
 // The inline C++ accessors in RCU/Domain.h, Runtime/Search.h, Interface/Lease.h
 // and DLL/Object.h call through this ABI, so every DSO observes the same state.
 
@@ -40,7 +39,11 @@
 extern "C" {
 #endif
 
-#define ABIX_RUNTIME_ABI_VERSION UINT32_C(1)
+// v2: the runtime is split into `abix-runtime-rcu` and `abix-runtime-pool`,
+// `ModuleControl` is fully opaque, and the owner/lease boundary is the merged
+// `abix_owner_lease` record. A v1 consumer must be rebuilt; there is no dual
+// layout.
+#define ABIX_RUNTIME_ABI_VERSION UINT32_C(2)
 
 #if defined(_WIN32) || defined(__CYGWIN__)
 #  if defined(ABIX_RUNTIME_BUILDING)
@@ -82,12 +85,6 @@ ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime);
 ABIX_RUNTIME_API void *abix_runtime_slot_pool(abix_runtime *runtime);
 ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime);
 
-// The calling thread's process-wide diagnostic error slot (one byte, the
-// `dll::CallError` value). It lives in `abix-runtime-diagnostics`, so a value
-// written by one DSO is observable by another on the same thread. Returns null
-// when `runtime` is null.
-ABIX_RUNTIME_API uint8_t *abix_runtime_last_error(abix_runtime *runtime);
-
 // The calling thread's process-wide RCU reader registration. The returned
 // object is owned by the support library and stays valid until the thread exits.
 ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime);
@@ -97,7 +94,7 @@ ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime)
 #endif
 
 #ifdef __cplusplus
-static_assert(ABIX_RUNTIME_ABI_VERSION == 1, "the initial runtime C ABI version is 1");
+static_assert(ABIX_RUNTIME_ABI_VERSION == 2, "the frozen runtime ABI version is 2");
 #endif
 
 #endif   // SKL_ABIX_RUNTIME_RUNTIME_ABI_H

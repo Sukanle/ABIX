@@ -22,10 +22,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <new>
 #include <thread>
 
 #include "SKL/ABIX/Interface/Module.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
 
 namespace skl::abix::poly {
 
@@ -59,6 +59,21 @@ constexpr const char *to_string(ModuleState state) noexcept {
     return "unknown";
 }
 
+namespace detail {
+
+// Runtime-owned synchronization for a module control. The public control keeps
+// only a pointer, so std::mutex / std::condition_variable do not become part of
+// the caller-visible struct and cannot be laid out differently by two CRTs.
+struct ModuleWaitState {
+    std::mutex mutex;
+    std::condition_variable idle;
+    std::atomic<uint32_t> state{static_cast<uint32_t>(ModuleState::loading)};
+    std::atomic<uint32_t> leases{0};
+    uint32_t pin_status = 0;   // 0 = not pinned, 1 = pinned, 2 = pin failed
+};
+
+}   // namespace detail
+
 // Caller-owned lifecycle control for one loaded module instance. The loader
 // (or the test harness) owns it and hands its address to the registry. Keeping
 // it out of the registry lets the loader tie it to the platform module handle so
@@ -78,30 +93,39 @@ struct ModuleControl {
     bool (*pin)(ModuleControl &control) = nullptr;
     void (*unpin)(ModuleControl &control) = nullptr;
 
-    std::atomic<uint32_t> state{static_cast<uint32_t>(ModuleState::loading)};
-    std::atomic<uint32_t> leases{0};
+    ModuleControl() noexcept
+        : _wait(new (std::nothrow) detail::ModuleWaitState{}) {}
+    ~ModuleControl() { delete _wait; }
+    ModuleControl(const ModuleControl &) = delete;
+    ModuleControl &operator=(const ModuleControl &) = delete;
+    ModuleControl(ModuleControl &&) = delete;
+    ModuleControl &operator=(ModuleControl &&) = delete;
 
-    // Serializes the 0<->1 lease transitions. `pin_status` is only touched under
-    // this mutex: 0 = not pinned (or no hooks), 1 = pinned, 2 = pin failed.
-    std::mutex lease_mutex;
-    std::condition_variable idle_cv;
-    uint32_t pin_status = 0;
+    // Internal runtime synchronization; not part of the caller-facing fields.
+    detail::ModuleWaitState *wait_state() const noexcept { return _wait; }
+
+private:
+    detail::ModuleWaitState *_wait = nullptr;
 };
 
-// A fresh instance id for every load. Monotonic; never reused. The counter is
-// process-wide in libabix-runtime, not a header-local static: two hidden DSOs
-// must not both hand out id 1 (RT-01).
-inline ModuleInstanceId next_module_instance_id() noexcept {
-    return ::abix_runtime_next_module_id(::abix_runtime_process());
+// Instance ids are allocated by the loader (Runtime/ModuleId.h). The contract
+// layer carries the id but does not depend on the runtime library.
+inline ModuleState module_state(const ModuleControl &control) noexcept {
+    const auto *wait = control.wait_state();
+    return wait == nullptr ? ModuleState::unloaded
+                           : static_cast<ModuleState>(wait->state.load(std::memory_order_acquire));
 }
 
-inline ModuleState module_state(const ModuleControl &control) noexcept {
-    return static_cast<ModuleState>(control.state.load(std::memory_order_acquire));
+inline uint32_t module_lease_count(const ModuleControl &control) noexcept {
+    const auto *wait = control.wait_state();
+    return wait == nullptr ? 0U : wait->leases.load(std::memory_order_acquire);
 }
 
 inline bool activate_module(ModuleControl &control) noexcept {
+    auto *wait = control.wait_state();
+    if (wait == nullptr) return false;
     uint32_t expected = static_cast<uint32_t>(ModuleState::loading);
-    return control.state.compare_exchange_strong(
+    return wait->state.compare_exchange_strong(
         expected, static_cast<uint32_t>(ModuleState::active), std::memory_order_acq_rel);
 }
 
@@ -111,20 +135,22 @@ inline bool activate_module(ModuleControl &control) noexcept {
 // transition, so they cannot observe a live lease without the pin that protects
 // it. Once `pin_status == failed`, every new lease fails closed.
 inline bool try_acquire_lease(ModuleControl &control) noexcept {
-    if (control.state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) return false;
+    auto *wait = control.wait_state();
+    if (wait == nullptr) return false;
+    if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) return false;
 
-    std::unique_lock<std::mutex> lock(control.lease_mutex);
-    if (control.state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) return false;
-    if (control.pin_status == 2) return false;
+    std::unique_lock<std::mutex> lock(wait->mutex);
+    if (wait->state.load(std::memory_order_acquire) != static_cast<uint32_t>(ModuleState::active)) return false;
+    if (wait->pin_status == 2) return false;
 
-    if (control.leases.load(std::memory_order_relaxed) == 0 && control.pin != nullptr) {
+    if (wait->leases.load(std::memory_order_relaxed) == 0 && control.pin != nullptr) {
         if (!control.pin(control)) {
-            control.pin_status = 2;
+            wait->pin_status = 2;
             return false;
         }
-        control.pin_status = 1;
+        wait->pin_status = 1;
     }
-    control.leases.fetch_add(1, std::memory_order_relaxed);
+    wait->leases.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
@@ -132,33 +158,37 @@ inline bool try_acquire_lease(ModuleControl &control) noexcept {
 // count is left unchanged in that case instead of wrapping to UINT32_MAX. The
 // last release drops the OS-level reference and wakes an `wait_for_idle` waiter.
 inline bool release_lease(ModuleControl &control) noexcept {
+    auto *wait = control.wait_state();
+    if (wait == nullptr) return false;
     uint32_t after = 0;
     {
-        std::lock_guard<std::mutex> lock(control.lease_mutex);
-        const uint32_t current = control.leases.load(std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(wait->mutex);
+        const uint32_t current = wait->leases.load(std::memory_order_relaxed);
         if (current == 0) return false;
         after = current - 1;
-        control.leases.store(after, std::memory_order_relaxed);
-        if (after == 0 && control.pin_status == 1) {
+        wait->leases.store(after, std::memory_order_relaxed);
+        if (after == 0 && wait->pin_status == 1) {
             if (control.unpin != nullptr) control.unpin(control);
-            control.pin_status = 0;
+            wait->pin_status = 0;
         }
     }
-    if (after == 0) control.idle_cv.notify_all();
+    if (after == 0) wait->idle.notify_all();
     return true;
 }
 
 // Stop admitting new leases. Returns true when the module is draining (or was
 // already unloaded); false when it was never activated.
 inline bool begin_unload(ModuleControl &control) noexcept {
-    std::lock_guard<std::mutex> lock(control.lease_mutex);
-    uint32_t state = control.state.load(std::memory_order_acquire);
+    auto *wait = control.wait_state();
+    if (wait == nullptr) return false;
+    std::lock_guard<std::mutex> lock(wait->mutex);
+    uint32_t state = wait->state.load(std::memory_order_acquire);
     for (;;) {
         if (state == static_cast<uint32_t>(ModuleState::draining)
             || state == static_cast<uint32_t>(ModuleState::unloaded))
             return true;
         if (state != static_cast<uint32_t>(ModuleState::active)) return false;
-        if (control.state.compare_exchange_weak(
+        if (wait->state.compare_exchange_weak(
                 state, static_cast<uint32_t>(ModuleState::draining), std::memory_order_acq_rel))
             return true;
     }
@@ -168,9 +198,10 @@ inline bool begin_unload(ModuleControl &control) noexcept {
 // an idle caller does not burn CPU. Bounded so a leaked lease cannot hang a
 // caller forever; the caller decides what to do with a false result.
 inline bool wait_for_idle(ModuleControl &control, std::chrono::milliseconds timeout) noexcept {
-    std::unique_lock<std::mutex> lock(control.lease_mutex);
-    return control.idle_cv.wait_for(
-        lock, timeout, [&control] { return control.leases.load(std::memory_order_relaxed) == 0; });
+    auto *wait = control.wait_state();
+    if (wait == nullptr) return false;
+    std::unique_lock<std::mutex> lock(wait->mutex);
+    return wait->idle.wait_for(lock, timeout, [wait] { return wait->leases.load(std::memory_order_relaxed) == 0; });
 }
 
 // Default wait budget. A caller that needs a different bound passes a duration;
@@ -182,16 +213,20 @@ inline bool wait_for_idle(ModuleControl &control) noexcept {
 // Legacy embedded fallback for hosts without the C++ condition variable: a
 // bounded yield loop. Do not use it as the primary wait path.
 inline bool wait_for_idle(ModuleControl &control, uint32_t max_spins) noexcept {
+    auto *wait = control.wait_state();
+    if (wait == nullptr) return false;
     for (uint32_t spin = 0; spin < max_spins; ++spin) {
-        if (control.leases.load(std::memory_order_acquire) == 0) return true;
+        if (wait->leases.load(std::memory_order_acquire) == 0) return true;
         std::this_thread::yield();
     }
-    return control.leases.load(std::memory_order_acquire) == 0;
+    return wait->leases.load(std::memory_order_acquire) == 0;
 }
 
 inline void mark_unloaded(ModuleControl &control) noexcept {
-    std::lock_guard<std::mutex> lock(control.lease_mutex);
-    control.state.store(static_cast<uint32_t>(ModuleState::unloaded), std::memory_order_release);
+    auto *wait = control.wait_state();
+    if (wait == nullptr) return;
+    std::lock_guard<std::mutex> lock(wait->mutex);
+    wait->state.store(static_cast<uint32_t>(ModuleState::unloaded), std::memory_order_release);
 }
 
 // RAII lease. Movable, non-copyable; releasing an unheld lease is a no-op.

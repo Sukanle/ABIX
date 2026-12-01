@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "SKL/ABIX/Metadata/Registry.h"
+#include "SKL/ABIX/Metadata/TypeRegistry.h"
 #include "SKL/ABIX/Metadata/Descriptor.h"
 
 #ifndef SKL_ABIX_RUNTIME_REGISTRY_CAPACITY
@@ -53,10 +53,10 @@ struct RegistryEntry {
 // storage that outlives any registry. A hand-written descriptor must keep those
 // arrays alive for as long as the registry can return their entries.
 template<size_t Capacity = SKL_ABIX_RUNTIME_REGISTRY_CAPACITY>
-class Registry {
+class TypeRegistry {
 public:
     static constexpr size_t capacity() noexcept { return Capacity; }
-    using CanonicalRegistry = metadata::Registry<Capacity>;
+    using CanonicalTypeRegistry = metadata::TypeRegistry<Capacity>;
 
     RegisterStatus register_module(const metadata::ModuleDescriptor &module) noexcept {
         return register_module(module, module_version(module));
@@ -113,7 +113,7 @@ public:
             if (duplicate_in_module(module, i)) return RegisterStatus::duplicate_type;
             if (!valid_layout(type)) return RegisterStatus::invalid_module;
             if (const auto *existing = find_type(type.type_id, version)) {
-                if (!CanonicalRegistry::same_layout(existing->layout, &module.canonical_layouts[i]))
+                if (!CanonicalTypeRegistry::same_layout(existing->layout, &module.canonical_layouts[i]))
                     return RegisterStatus::layout_conflict;
             } else {
                 ++new_types;
@@ -201,7 +201,7 @@ public:
     const RegistryEntry *at(size_t index) const noexcept { return index < _count ? &_entries[index] : nullptr; }
 
     size_t size() const noexcept { return _count; }
-    const CanonicalRegistry &canonical() const noexcept { return _canonical; }
+    const CanonicalTypeRegistry &canonical() const noexcept { return _canonical; }
 
 private:
     bool known_type(const metadata::ModuleDescriptor &module, model::TypeId id) const noexcept {
@@ -221,7 +221,7 @@ private:
     }
 
     RegistryEntry _entries[Capacity == 0 ? 1 : Capacity]{};
-    CanonicalRegistry _canonical{};
+    CanonicalTypeRegistry _canonical{};
     size_t _count = 0;
 };
 

@@ -27,9 +27,6 @@
 
 namespace skl::abix::dll {
 
-template<typename T>
-class WeakPtr;
-
 namespace detail {
 
 template<typename T>
@@ -37,7 +34,6 @@ struct SharedControlBlock {
     T *ptr;
     void (*destroy)(T *);
     std::atomic<uint32_t> strongs;
-    std::atomic<uint32_t> weaks;
     uint64_t magic;   // alignment
 };
 
@@ -45,7 +41,6 @@ struct SharedControlBlock {
 
 template<typename T>
 class SharedPtr {
-    friend class WeakPtr<T>;
     using ControlBlock = detail::SharedControlBlock<T>;
 
     explicit SharedPtr(ControlBlock *cb) noexcept
@@ -59,7 +54,7 @@ public:
         if (!p) return;
         void *mem = skl::abix::mem::alloc(sizeof(ControlBlock));
         if (!mem) return;
-        _cb = new (mem) ControlBlock{p, d, 1ULL, 0ULL, SKL_ABIX_MAGIC64};
+        _cb = new (mem) ControlBlock{p, d, 1ULL, SKL_ABIX_MAGIC64};
     }
     SharedPtr(const SharedPtr &o) noexcept
         : _cb(o._cb) {
@@ -101,7 +96,6 @@ public:
     T &operator*() const noexcept { return *get(); }
 
     uint32_t use_count() const noexcept { return _cb ? _cb->strongs.load() : 0U; }
-    uint32_t weak_count() const noexcept { return _cb ? _cb->weaks.load() : 0U; }
 
     bool try_unique() noexcept { return use_count() == 1; }
 
@@ -120,7 +114,7 @@ private:
         if (--_cb->strongs == 0) {
             if (_cb->destroy) _cb->destroy(_cb->ptr);
             _cb->ptr = nullptr;
-            if (_cb->weaks.load() == 0) skl::abix::mem::dealloc(_cb);
+            skl::abix::mem::dealloc(_cb);
         }
         _cb = nullptr;
     }

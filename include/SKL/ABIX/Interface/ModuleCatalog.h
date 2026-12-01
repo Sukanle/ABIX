@@ -18,7 +18,9 @@
 
 #include <stddef.h>
 
+#include "SKL/ABIX/Error/Diagnostics.h"
 #include "SKL/ABIX/Interface/Lease.h"
+#include "SKL/ABIX/Error/Status.h"
 #include "SKL/ABIX/Interface/Module.h"
 #include "SKL/ABIX/Interface/Ref.h"
 
@@ -35,38 +37,6 @@ struct ModuleInterface {
     uint32_t method_count = 0;
     ModuleControl *control = nullptr;
 };
-
-enum class ModuleStatus : uint32_t {
-    ok = 0,
-    already_registered = 1,            // the same control is already registered
-    invalid_manifest = 2,              // structural or version error in the manifest
-    invalid_state = 3,                 // the control is not in the loading state
-    capacity_exceeded = 4,             // no free module slot
-    interface_capacity_exceeded = 5,   // no room for the module's interfaces
-    duplicate_interface = 6,           // the manifest declares the same id+version twice
-    not_registered = 7,                // unregistering an unknown instance
-    busy = 8,                          // unload refused: leases are still active
-};
-
-static_assert(
-    static_cast<uint32_t>(ModuleStatus::ok) == 0, "ModuleStatus values are a diagnostics compatibility surface");
-static_assert(
-    static_cast<uint32_t>(ModuleStatus::busy) == 8, "ModuleStatus values are a diagnostics compatibility surface");
-
-constexpr const char *to_string(ModuleStatus status) noexcept {
-    switch (status) {
-        case ModuleStatus::ok:                          return "ok";
-        case ModuleStatus::already_registered:          return "already_registered";
-        case ModuleStatus::invalid_manifest:            return "invalid_manifest";
-        case ModuleStatus::invalid_state:               return "invalid_state";
-        case ModuleStatus::capacity_exceeded:           return "capacity_exceeded";
-        case ModuleStatus::interface_capacity_exceeded: return "interface_capacity_exceeded";
-        case ModuleStatus::duplicate_interface:         return "duplicate_interface";
-        case ModuleStatus::not_registered:              return "not_registered";
-        case ModuleStatus::busy:                        return "busy";
-    }
-    return "unknown";
-}
 
 // Registry of dynamically discovered module interfaces.
 //
@@ -88,14 +58,17 @@ constexpr const char *to_string(ModuleStatus status) noexcept {
 // and released concurrently with `unregister_module`.
 template<size_t ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY,
     size_t InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>
-class ModuleRegistry {
+class ModuleCatalog {
 public:
     static constexpr size_t module_capacity() noexcept { return ModuleCapacity; }
     static constexpr size_t interface_capacity() noexcept { return InterfaceCapacity; }
 
-    ModuleStatus register_module(ModuleControl &control, const ModuleManifest &manifest) noexcept {
-        const ManifestStatus manifest_status = validate_manifest(&manifest);
+    Status register_module(ModuleControl &control, const ModuleManifest &manifest) noexcept {
+        const Status manifest_status = validate_manifest(&manifest);
         if (manifest_status != ManifestStatus::ok) return ModuleStatus::invalid_manifest;
+        // Identity belongs to the loader: the catalog never invents an instance
+        // id, so a control must already carry one (Runtime/ModuleId.h).
+        if (control.id == invalid_module_instance) return ModuleStatus::invalid_id;
         // Re-registering the same control is idempotent.
         for (const auto &slot : _modules)
             if (slot.used && slot.control == &control) return ModuleStatus::already_registered;
@@ -121,7 +94,6 @@ public:
 
         if (!activate_module(control)) return ModuleStatus::invalid_state;
 
-        control.id = next_module_instance_id();
         _modules[slot_index].control = &control;
         _modules[slot_index].begin = static_cast<uint32_t>(_interface_count);
         _modules[slot_index].count = manifest.interface_count;
@@ -143,7 +115,7 @@ public:
 
     // Begin unloading and remove the module once it is idle. `busy` means the
     // module is now draining and the caller must retry after releasing leases.
-    ModuleStatus unregister_module(ModuleInstanceId id) noexcept {
+    Status unregister_module(ModuleInstanceId id) noexcept {
         ModuleSlot *slot = find_slot(id);
         if (slot == nullptr) return ModuleStatus::not_registered;
         (void)begin_unload(*slot->control);
@@ -214,7 +186,7 @@ private:
     }
 
     ModuleSlot *find_slot(ModuleInstanceId id) noexcept {
-        return const_cast<ModuleSlot *>(static_cast<const ModuleRegistry *>(this)->find_slot(id));
+        return const_cast<ModuleSlot *>(static_cast<const ModuleCatalog *>(this)->find_slot(id));
     }
 
     ModuleSlot _modules[ModuleCapacity == 0 ? 1 : ModuleCapacity]{};

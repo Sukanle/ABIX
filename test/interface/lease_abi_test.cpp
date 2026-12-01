@@ -1,6 +1,7 @@
 #include "test_common.hpp"
 
-#include "SKL/ABIX/Interface/LeaseABI.h"
+#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/Runtime/ModuleId.h"
 
 #include <atomic>
 #include <cstdint>
@@ -13,6 +14,7 @@ namespace {
 
 using skl::abix::is_success;
 using skl::abix::to_error_code;
+using skl::abix::poly::module_lease_count;
 using skl::abix::poly::ModuleControl;
 
 // Test-only Host registry. Production ABIX does not provide this: the Host
@@ -142,12 +144,12 @@ TEST_CASE("lease_abi.function_table_and_registry_lifecycle", "[lease][abi]") {
     abix_lease lease = ABIX_LEASE_INVALID;
     REQUIRE(api.acquire(api.host_context, registry, control.id, &lease) == ABIX_SUCCESS);
     CHECK(lease != ABIX_LEASE_INVALID);
-    CHECK(control.leases.load() == 1);
+    CHECK(module_lease_count(control) == 1);
 
     // A live lease blocks registry destruction.
     REQUIRE(api.registry_destroy(api.host_context, registry) == ABIX_ERROR_BUSY);
     api.release(api.host_context, registry, lease);
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
     REQUIRE(api.registry_destroy(api.host_context, registry) == ABIX_SUCCESS);
 }
 
@@ -161,14 +163,14 @@ TEST_CASE("lease_abi.acquire_release_and_duplicate_release", "[lease][abi]") {
     make_active_control(host, control, "lease-token");
     abix_lease first = ABIX_LEASE_INVALID;
     REQUIRE(api.acquire(api.host_context, registry, control.id, &first) == ABIX_SUCCESS);
-    CHECK(control.leases.load() == 1);
+    CHECK(module_lease_count(control) == 1);
 
     api.release(api.host_context, registry, first);
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
 
     // Duplicate release is a no-op.
     api.release(api.host_context, registry, first);
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
 
     // Tokens are not reused within a registry lifetime.
     abix_lease second = ABIX_LEASE_INVALID;
@@ -176,7 +178,7 @@ TEST_CASE("lease_abi.acquire_release_and_duplicate_release", "[lease][abi]") {
     CHECK(second != ABIX_LEASE_INVALID);
     CHECK(second != first);
     api.release(api.host_context, registry, second);
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
 }
 
 TEST_CASE("lease_abi.draining_blocks_new_leases_and_allows_destroy", "[lease][abi]") {
@@ -200,7 +202,7 @@ TEST_CASE("lease_abi.draining_blocks_new_leases_and_allows_destroy", "[lease][ab
 
     // Draining does not block destroying an object / releasing its lease.
     api.release(api.host_context, registry, lease);
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
     CHECK(skl::abix::poly::wait_for_idle(control));
     skl::abix::poly::mark_unloaded(control);
     CHECK(skl::abix::poly::module_state(control) == skl::abix::poly::ModuleState::unloaded);
@@ -228,11 +230,11 @@ TEST_CASE("lease_abi.two_registries_have_independent_tokens", "[lease][abi]") {
     CHECK(token_a == token_b);   // same numeric value, different registry namespaces
 
     api_a.release(api_a.host_context, registry_a, token_a);
-    CHECK(control_a.leases.load() == 0);
-    CHECK(control_b.leases.load() == 1);
+    CHECK(module_lease_count(control_a) == 0);
+    CHECK(module_lease_count(control_b) == 1);
 
     api_b.release(api_b.host_context, registry_b, token_b);
-    CHECK(control_b.leases.load() == 0);
+    CHECK(module_lease_count(control_b) == 0);
 }
 
 TEST_CASE("lease_abi.concurrent_duplicate_release_decrements_once", "[lease][abi]") {
@@ -245,7 +247,7 @@ TEST_CASE("lease_abi.concurrent_duplicate_release_decrements_once", "[lease][abi
     make_active_control(host, control, "lease-race");
     abix_lease lease = ABIX_LEASE_INVALID;
     REQUIRE(api.acquire(api.host_context, registry, control.id, &lease) == ABIX_SUCCESS);
-    REQUIRE(control.leases.load() == 1);
+    REQUIRE(module_lease_count(control) == 1);
 
     std::vector<std::thread> threads;
     for (int i = 0; i < 8; ++i)
@@ -253,9 +255,9 @@ TEST_CASE("lease_abi.concurrent_duplicate_release_decrements_once", "[lease][abi
     for (auto &thread : threads)
         thread.join();
 
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
     api.release(api.host_context, registry, lease);
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
 }
 
 TEST_CASE("lease_abi.token_overflow_fails_closed", "[lease][abi]") {
@@ -271,15 +273,15 @@ TEST_CASE("lease_abi.token_overflow_fails_closed", "[lease][abi]") {
     abix_lease last = ABIX_LEASE_INVALID;
     REQUIRE(api.acquire(api.host_context, registry, control.id, &last) == ABIX_SUCCESS);
     CHECK(last == UINT64_MAX);
-    CHECK(control.leases.load() == 1);
+    CHECK(module_lease_count(control) == 1);
 
     abix_lease rejected = ABIX_LEASE_INVALID;
     CHECK(api.acquire(api.host_context, registry, control.id, &rejected) == ABIX_ERROR_INVALID);
     CHECK(rejected == ABIX_LEASE_INVALID);
-    CHECK(control.leases.load() == 1);
+    CHECK(module_lease_count(control) == 1);
 
     api.release(api.host_context, registry, last);
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
 }
 
 TEST_CASE("lease.pin_failure_fails_acquire_and_fails_closed", "[lease][pin]") {
@@ -297,7 +299,7 @@ TEST_CASE("lease.pin_failure_fails_acquire_and_fails_closed", "[lease][pin]") {
     control.unpin = [](ModuleControl &) { ++unpin_calls; };
 
     CHECK_FALSE(try_acquire_lease(control));
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
     // A failed pin is terminal for this load: later acquisitions fail closed
     // instead of running without the OS-level reference.
     CHECK_FALSE(try_acquire_lease(control));
@@ -321,15 +323,15 @@ TEST_CASE("lease.pin_and_unpin_run_once_across_many_leases", "[lease][pin]") {
 
     REQUIRE(try_acquire_lease(control));
     REQUIRE(try_acquire_lease(control));
-    REQUIRE(control.leases.load() == 2);
+    REQUIRE(module_lease_count(control) == 2);
     CHECK(pin_calls == 1);
 
     REQUIRE(release_lease(control));
-    CHECK(control.leases.load() == 1);
+    CHECK(module_lease_count(control) == 1);
     CHECK(unpin_calls == 0);
 
     REQUIRE(release_lease(control));
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
     CHECK(unpin_calls == 1);
 }
 
@@ -340,9 +342,9 @@ TEST_CASE("lease.release_underflow_is_rejected", "[lease][underflow]") {
     REQUIRE(activate_module(control));
 
     CHECK_FALSE(release_lease(control));
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
     CHECK_FALSE(release_lease(control));
-    CHECK(control.leases.load() == 0);
+    CHECK(module_lease_count(control) == 0);
 }
 
 TEST_CASE("lease.wait_for_idle_uses_a_bounded_condition_wait", "[lease][wait]") {

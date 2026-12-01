@@ -6,7 +6,7 @@
 
 ABIX 和 AMC 的职责不同：
 
-- **ABIX**（`SKL/ABIX/`）是运行时层：算法和类型以头文件提供，且从不 include `AMC/...`。从 v0.4.0 起 `ABIX::runtime` 是三个小型共享库的聚合目标，按状态所有权拆分：`libabix-runtime-rcu`（RCU Domain、读者注册表、模块 ID）、`libabix-runtime-pool`（hash-index 缓冲池）和 `libabix-runtime-diagnostics`（进程级 per-thread 错误槽）。C ABI 位于 `Runtime/RuntimeABI.h`，因为 header-local static 会让每个 hidden DSO 各持一份。消费者需要链接 `ABIX::runtime`；类型和 inline 快路径仍由头文件提供。
+- **ABIX**（`SKL/ABIX/`）是运行时层：算法和类型以头文件提供，且从不 include `AMC/...`。从 v0.4.0 起 `ABIX::runtime` 是两个小型共享库的聚合目标，按状态所有权拆分：`libabix-runtime-rcu`（RCU Domain、读者注册表、模块 ID）和 `libabix-runtime-pool`（hash-index 缓冲池）。C ABI 位于 `Runtime/RuntimeABI.h`，因为 header-local static 会让每个 hidden DSO 各持一份。消费者需要链接 `ABIX::runtime`；类型和 inline 快路径仍由头文件提供。
 - **AMC** 是构建期工具链（Clang/LLVM + `toml++`）：提取 C++ 语义、计算规范 ABI 身份、生成 `.abix` 产物，并生成 thunk、adapter 与 C++ 投影。
 
 因此，纯 C++ 项目可以只依赖 ABIX。AMC 从来不是运行时依赖——即使使用它，最终二进制也不链接AMC；而手写的 C++ 契约在构建期同样不需要它。
@@ -15,15 +15,17 @@ ABIX 和 AMC 的职责不同：
 
 ## 只用 ABIX 能做什么
 
-| 能力                     | 头文件                                                                                   | 需要 AMC？                                                                   |
-| ------------------------ | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Interface 身份与方法签名 | `SKL/ABIX/Interface/Contract.h`                                                          | 否——`interface_id`、`method_signature`、`canonical_type_id` 都是 `constexpr` |
-| 手写 `Traits` 与代理     | `SKL/ABIX/Interface/Proxy.h`                                                             | 否——`UniqueInterfaceProxy<Traits>` 是 header-only                            |
-| 进程内注册 / 解析 / 调用 | `Registry.h`、`Ref.h`、`Proxy.h`                                                         | 否                                                                           |
-| 动态库发现与租约         | `Module.h`、`ModuleRegistry.h`、`Discovery.h`、`Lease.h`                                 | 否——手写 `ModuleManifest` + `SKL_ABIX_DEFINE_MODULE_QUERY`                   |
-| Owner ABI                | `Owner.h`                                                                                | 否                                                                           |
-| 运行时表 / descriptor    | `SKL/ABIX/Runtime/Registry.h`、`SKL/ABIX/Metadata/Descriptor.h`、`SKL_ABIX_DEFINE_TABLE` | 否——结构是公开的，可以手写                                                   |
-| ABIX 自己的类型/布局摘要 | `SKL/ABIX/Model/ABI.h`、`SKL/ABIX/Model/Compat.h`                                        | 否——`canonical_type_id`、`canonical_layout_hash`、`abi_signature_hash`       |
+| 能力                     | 头文件                                                                                       | 需要 AMC？                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Interface 身份与方法签名 | `SKL/ABIX/Interface/Contract.h`                                                              | 否——`interface_id`、`method_signature`、`canonical_type_id` 都是 `constexpr` |
+| 手写 `Traits` 与代理     | `SKL/ABIX/Interface/Proxy.h`                                                                 | 否——`UniqueInterfaceProxy<Traits>` 是 header-only                            |
+| 进程内注册 / 解析 / 调用 | `Catalog.h`、`Ref.h`、`Proxy.h`                                                              | 否                                                                           |
+| 动态库发现与租约         | `Module.h`、`ModuleCatalog.h`、`Discovery.h`、`Lease.h`                                      | 否——手写 `ModuleManifest` + `SKL_ABIX_DEFINE_MODULE_QUERY`                   |
+| Owner ABI                | `Owner.h`                                                                                    | 否                                                                           |
+| 运行时表 / descriptor    | `SKL/ABIX/Runtime/TypeRegistry.h`、`SKL/ABIX/Metadata/Descriptor.h`、`SKL_ABIX_DEFINE_TABLE` | 否——结构是公开的，可以手写                                                   |
+| ABIX 自己的类型/布局摘要 | `SKL/ABIX/Model/ABI.h`、`SKL/ABIX/Model/Compat.h`                                            | 否——`canonical_type_id`、`canonical_layout_hash`、`abi_signature_hash`       |
+
+契约头（`Contract.h` 到 `Owner.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。只有面向 loader 的 `Discovery.h` 与 `Runtime/ModuleId.h` 会驱动平台模块句柄和进程级实例计数。
 
 一个最小的 C++-only 声明：
 
@@ -58,11 +60,11 @@ int square_area(const void *self);
 const InterfaceMethod square_methods[] = {
     {ShapeTraits::signatures[0], interface_entry(&square_area), 0, 0},
 };
-InterfaceRegistry<4> registry;
+InterfaceCatalog<4> registry;
 registry.add({ShapeTraits::id, square_id, square_methods, 1, 1, 0});
 ```
 
-全程没有 AMC 生成的文件。若是动态库，用同样的信息手写 `ModuleManifest` 并配合`SKL_ABIX_DEFINE_MODULE_QUERY`；消费端照常使用 `discover_module` 与 `ModuleRegistry`。
+全程没有 AMC 生成的文件。若是动态库，用同样的信息手写 `ModuleManifest` 并配合`SKL_ABIX_DEFINE_MODULE_QUERY`；消费端照常使用 `discover_module` 与 `ModuleCatalog`。
 
 ## STL 类型：单一 C++ 工具链内部可用，跨边界不可用
 

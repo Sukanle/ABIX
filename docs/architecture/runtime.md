@@ -33,7 +33,7 @@ The runtime may participate in all of these, but after binding, a compatible cal
 
 ## Registry
 
-`runtime::Registry` holds the ABI facts for all loaded modules and validates them at load time:
+`runtime::TypeRegistry` holds the ABI facts for all loaded modules and validates them at load time:
 
 - canonical `TypeDesc` / `TypeLayout` records are the one ABI truth;
 - a shared `TypeID` must carry the same `LayoutHash` within one module version (compatible duplicates are deduplicated; conflicts are rejected), while a newer version may carry a different layout as a separate entry;
@@ -73,7 +73,7 @@ sequenceDiagram
     Loader-->>App: loaded module
 ```
 
-The loader locates the ABIX Metadata Region embedded in the binary, materializes it into a `ModuleDescriptor`, and registers it in the `runtime::Registry`. After this point all type lookups are resolved from the registry, not re-parsed from the section.
+The loader locates the ABIX Metadata Region embedded in the binary, materializes it into a `ModuleDescriptor`, and registers it in the `runtime::TypeRegistry`. After this point all type lookups are resolved from the registry, not re-parsed from the section.
 
 ## Function Invocation Sequence
 
@@ -84,7 +84,7 @@ sequenceDiagram
     participant FunctionTable
     participant NativeFunction
 
-    User->>dll::Function: operator()(args...)
+    User->>dll::Function: call(args...)
     dll::Function->>FunctionTable: read function pointer
     FunctionTable-->>dll::Function: function pointer
     dll::Function->>NativeFunction: direct call(args...)

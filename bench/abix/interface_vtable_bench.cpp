@@ -63,10 +63,10 @@ ABIX_NOINLINE Derived &opaque_derived() noexcept { return g_derived; }
 using skl::abix::model::TypeId;
 using skl::abix::poly::interface_entry;
 using skl::abix::poly::interface_id;
+using skl::abix::poly::InterfaceCatalog;
 using skl::abix::poly::InterfaceId;
 using skl::abix::poly::InterfaceMethod;
 using skl::abix::poly::InterfaceRef;
-using skl::abix::poly::InterfaceRegistry;
 using skl::abix::poly::InterfaceStatus;
 using skl::abix::poly::method_signature;
 using skl::abix::poly::UniqueInterfaceProxy;
@@ -112,7 +112,7 @@ constexpr TypeId unknown_box_id{0xde, 0xad};
 struct Fixture {
     Box object;
     InterfaceMethod methods[1];
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     InterfaceRef<1> ref;
     Shape proxy;
 
@@ -229,7 +229,7 @@ void BM_InterfaceVtable_abix_bind(benchmark::State &state) {
     if (f == nullptr) return;
     for (auto _ : state) {
         Shape proxy;
-        InterfaceStatus status = proxy.bind(f->registry, &f->object, box_id);
+        auto status = proxy.bind(f->registry, &f->object, box_id);
         benchmark::DoNotOptimize(status);
     }
 }
@@ -247,7 +247,7 @@ void BM_InterfaceVtable_abix_bind_miss(benchmark::State &state) {
     }
     for (auto _ : state) {
         Shape proxy;
-        InterfaceStatus status = proxy.bind(f->registry, &f->object, unknown_box_id);
+        auto status = proxy.bind(f->registry, &f->object, unknown_box_id);
         benchmark::DoNotOptimize(status);
     }
 }
@@ -257,7 +257,7 @@ void BM_InterfaceVtable_abix_verify(benchmark::State &state) {
     Fixture *f = fixture_for(state);
     if (f == nullptr) return;
     for (auto _ : state) {
-        InterfaceStatus status = f->proxy.verify(ShapeTraits::slots.area);
+        auto status = f->proxy.verify(ShapeTraits::slots.area);
         benchmark::DoNotOptimize(status);
     }
 }

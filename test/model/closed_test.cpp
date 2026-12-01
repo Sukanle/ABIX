@@ -33,52 +33,52 @@ TEST_CASE("15.closed_source_type_access", "[closed][prompt15]") {
     REQUIRE(sizeof_fn.valid());
 
     constexpr uint64_t EXPECTED_HASH = 0x1234ABCDULL;
-    REQUIRE(type_hash_fn() == EXPECTED_HASH);
-    log_info("type hash validation passed: 0x%016llX == 0x%016llX", (unsigned long long)type_hash_fn(),
+    REQUIRE(*type_hash_fn.call() == EXPECTED_HASH);
+    log_info("type hash validation passed: 0x%016llX == 0x%016llX", (unsigned long long)*type_hash_fn.call(),
         (unsigned long long)EXPECTED_HASH);
 
-    REQUIRE(offset_health() == (int)offsetof(PlayerPublic, health));
-    log_info("runtime offset validation passed: health=%d (compile-time=%zu)", offset_health(),
+    REQUIRE(*offset_health.call() == (int)offsetof(PlayerPublic, health));
+    log_info("runtime offset validation passed: health=%d (compile-time=%zu)", *offset_health.call(),
         offsetof(PlayerPublic, health));
 
-    REQUIRE(alive() == 0);
+    REQUIRE(*alive.call() == 0);
 
     auto pub = [](Player *raw) -> PlayerPublic * { return reinterpret_cast<PlayerPublic *>(raw); };
 
     SECTION("15a.basic_access") {
         INFO("15a: basic create, read/write public fields, auto-destroy");
         {
-            skl::abix::dll::UniquePtr<Player> player(create(42), destroy.raw().fn);
+            skl::abix::dll::UniquePtr<Player> player(*create.call(42), destroy.raw().fn);
             REQUIRE((bool)player);
-            REQUIRE(alive() == 1);
+            REQUIRE(*alive.call() == 1);
             PlayerPublic *pp = pub(player.get());
 
             REQUIRE(pp->health == 100);
             pp->health = 200;
             REQUIRE(pp->health == 200);
 
-            REQUIRE(get_health(player.get()) == 200);
-            set_health(player.get(), 300);
-            REQUIRE(get_health(player.get()) == 300);
+            REQUIRE(*get_health.call(player.get()) == 200);
+            CHECK(set_health.call(player.get(), 300).ok());
+            REQUIRE(*get_health.call(player.get()) == 300);
 
             pp->x = 10.0f;
             pp->y = 20.0f;
-            REQUIRE(get_x(player.get()) == 10.0f);
-            REQUIRE(get_y(player.get()) == 20.0f);
+            REQUIRE(*get_x.call(player.get()) == 10.0f);
+            REQUIRE(*get_y.call(player.get()) == 20.0f);
 
-            set_pos(player.get(), 50.0f, 60.0f);
+            CHECK(set_pos.call(player.get(), 50.0f, 60.0f).ok());
             REQUIRE(pp->x == 50.0f);
             REQUIRE(pp->y == 60.0f);
 
-            REQUIRE(get_id(player.get()) == 42);
+            REQUIRE(*get_id.call(player.get()) == 42);
         }
-        REQUIRE(alive() == 0);
+        REQUIRE(*alive.call() == 0);
         log_info("[PASS] 15.1 closed-source type-safe access succeeded, health=300, position=(50,60), id=42");
     }
 
     SECTION("15b.direct_field_access") {
         INFO("15b: read/write directly through safe facade offsets (bypassing function accessors)");
-        skl::abix::dll::UniquePtr<Player> player(create(99), destroy.raw().fn);
+        skl::abix::dll::UniquePtr<Player> player(*create.call(99), destroy.raw().fn);
         REQUIRE((bool)player);
         auto *pp = pub(player.get());
 
@@ -86,9 +86,9 @@ TEST_CASE("15.closed_source_type_access", "[closed][prompt15]") {
         pp->x = 3.14f;
         pp->y = 2.71f;
 
-        REQUIRE(get_health(player.get()) == 999);
-        REQUIRE(get_x(player.get()) == 3.14f);
-        REQUIRE(get_y(player.get()) == 2.71f);
+        REQUIRE(*get_health.call(player.get()) == 999);
+        REQUIRE(*get_x.call(player.get()) == 3.14f);
+        REQUIRE(*get_y.call(player.get()) == 2.71f);
 
         log_info("[PASS] 15.2 direct field access: health=%d, x=%.2f, y=%.2f", pp->health, pp->x, pp->y);
     }
@@ -118,16 +118,16 @@ TEST_CASE("16.contract_offset_guard", "[closed][prompt16]") {
     REQUIRE(offset_x.valid());
     REQUIRE(offset_y.valid());
 
-    REQUIRE(offset_health() == (int)offsetof(PlayerPublic, health));
-    REQUIRE(offset_x() == (int)offsetof(PlayerPublic, x));
-    REQUIRE(offset_y() == (int)offsetof(PlayerPublic, y));
-    REQUIRE(sizeof_fn() >= (int)sizeof(PlayerPublic));
+    REQUIRE(*offset_health.call() == (int)offsetof(PlayerPublic, health));
+    REQUIRE(*offset_x.call() == (int)offsetof(PlayerPublic, x));
+    REQUIRE(*offset_y.call() == (int)offsetof(PlayerPublic, y));
+    REQUIRE(*sizeof_fn.call() >= (int)sizeof(PlayerPublic));
 
     log_info("[PASS] 16 compile-time + runtime offset validation in effect, contract consistent");
-    log_info("  health offset: compile=%zu, runtime=%d", offsetof(PlayerPublic, health), offset_health());
-    log_info("  x offset:      compile=%zu, runtime=%d", offsetof(PlayerPublic, x), offset_x());
-    log_info("  y offset:      compile=%zu, runtime=%d", offsetof(PlayerPublic, y), offset_y());
-    log_info("  sizeof(Player)=%d, sizeof(PlayerPublic)=%zu", sizeof_fn(), sizeof(PlayerPublic));
+    log_info("  health offset: compile=%zu, runtime=%d", offsetof(PlayerPublic, health), *offset_health.call());
+    log_info("  x offset:      compile=%zu, runtime=%d", offsetof(PlayerPublic, x), *offset_x.call());
+    log_info("  y offset:      compile=%zu, runtime=%d", offsetof(PlayerPublic, y), *offset_y.call());
+    log_info("  sizeof(Player)=%d, sizeof(PlayerPublic)=%zu", *sizeof_fn.call(), sizeof(PlayerPublic));
 }
 
 TEST_CASE("17.closed_cross_crt", "[closed][prompt17][cross]") {
@@ -155,21 +155,21 @@ TEST_CASE("17.closed_cross_crt", "[closed][prompt17][cross]") {
     REQUIRE(create.valid());
     REQUIRE(destroy.valid());
     REQUIRE(alive.valid());
-    REQUIRE(alive() == 0);
+    REQUIRE(*alive.call() == 0);
 
     {
-        skl::abix::dll::UniquePtr<Player> player(create(77), destroy.raw().fn);
+        skl::abix::dll::UniquePtr<Player> player(*create.call(77), destroy.raw().fn);
         REQUIRE((bool)player);
-        REQUIRE(alive() == 1);
-        REQUIRE(get_health(player.get()) == 100);
+        REQUIRE(*alive.call() == 1);
+        REQUIRE(*get_health.call(player.get()) == 100);
 
         auto *pp = reinterpret_cast<PlayerPublic *>(player.get());
         pp->health = 500;
         pp->x = 1.5f;
         pp->y = 2.5f;
-        REQUIRE(get_health(player.get()) == 500);
+        REQUIRE(*get_health.call(player.get()) == 500);
     }
-    REQUIRE(alive() == 0);
+    REQUIRE(*alive.call() == 0);
 
     if (use_msvc) {
         log_info("[PASS] 17 cross-CRT deleter invoked correctly, no heap conflict (MSVC DLL + MinGW Host)");

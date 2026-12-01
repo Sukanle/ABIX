@@ -16,7 +16,7 @@
 #ifndef SKL_ABIX_METADATA_H
 #define SKL_ABIX_METADATA_H
 
-#include "SKL/ABIX/Metadata/Descriptor.h"   // IWYU pragma: keep
-#include "SKL/ABIX/Metadata/Registry.h"     // IWYU pragma: keep
+#include "SKL/ABIX/Metadata/Descriptor.h"     // IWYU pragma: keep
+#include "SKL/ABIX/Metadata/TypeRegistry.h"   // IWYU pragma: keep
 
 #endif
