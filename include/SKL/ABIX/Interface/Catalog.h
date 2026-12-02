@@ -18,10 +18,9 @@
 
 #include <stddef.h>
 
-#include <atomic>
-
 #include "SKL/ABIX/Interface/Contract.h"
 #include "SKL/ABIX/Error/Status.h"
+#include "SKL/ABIX/Util/Atomic.h"
 
 // Host-tunable interface capacities (CAP-01). These are explicit defaults, not
 // hidden maxima: a host with a larger plugin set overrides them in its build.
@@ -58,6 +57,10 @@ namespace skl::abix::poly {
 template<size_t Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>
 class InterfaceCatalog {
 public:
+    InterfaceCatalog() noexcept = default;
+    InterfaceCatalog(const InterfaceCatalog &) = delete;
+    InterfaceCatalog &operator=(const InterfaceCatalog &) = delete;
+
     static constexpr size_t capacity() noexcept { return Capacity; }
     // A borrowing catalog owns no method storage.
     static constexpr size_t method_capacity() noexcept { return 0; }
@@ -75,7 +78,7 @@ public:
     // newest registered one; a non-zero version requires an exact match.
     const InterfaceImplementation *find(
         model::TypeId concrete_type, InterfaceId interface_id, uint32_t version = 0) const noexcept {
-        _lookups.fetch_add(1, std::memory_order_relaxed);
+        util::inc_relaxed(&_lookups);
         if (version == 0) return find_newest(concrete_type, interface_id);
         return find_exact(concrete_type, interface_id, version);
     }
@@ -108,7 +111,7 @@ public:
     // Diagnostic only: how many find() calls this registry has served. Lets a
     // test prove that resolve-then-call performs exactly one lookup. The
     // counter is relaxed: it is not a synchronization or ordering primitive.
-    size_t lookup_count() const noexcept { return _lookups.load(std::memory_order_relaxed); }
+    size_t lookup_count() const noexcept { return util::load_relaxed(&_lookups); }
 
 protected:
     static constexpr bool valid_impl(const InterfaceImplementation &impl) noexcept {
@@ -138,7 +141,7 @@ protected:
 private:
     InterfaceImplementation _entries[Capacity == 0 ? 1 : Capacity]{};
     size_t _count = 0;
-    mutable std::atomic<size_t> _lookups{0};
+    mutable size_t _lookups = 0;
 };
 
 // Owning variant: `add_owned()` copies the provider's method table into inline

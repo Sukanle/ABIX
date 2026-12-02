@@ -90,6 +90,41 @@ inline void destroy(T *p) noexcept {
     dealloc_aligned(p);
 }
 
+// Array forms of create()/destroy(). They are the no-STL replacement for
+// `new T[n]` / `delete[] p`: storage comes from the process-wide allocator and
+// the elements are constructed with placement new. `count == 0` yields nullptr,
+// which destroy_array() accepts.
+template<typename T>
+inline T *create_array(size_t count) noexcept {
+    if (count == 0) return nullptr;
+    T *p = static_cast<T *>(alloc_array(count, sizeof(T), alignof(T)));
+    if (p == nullptr) return nullptr;
+#if defined(__cpp_exceptions)
+    size_t built = 0;
+    try {
+        for (; built < count; ++built)
+            ::new (static_cast<void *>(p + built)) T;
+    } catch (...) {
+        while (built != 0)
+            p[--built].~T();
+        dealloc_aligned(p);
+        throw;
+    }
+#else
+    for (size_t i = 0; i < count; ++i)
+        ::new (static_cast<void *>(p + i)) T;
+#endif
+    return p;
+}
+
+template<typename T>
+inline void destroy_array(T *p, size_t count) noexcept {
+    if (p == nullptr) return;
+    while (count != 0)
+        p[--count].~T();
+    dealloc_aligned(p);
+}
+
 template<typename T, typename... Args>
 inline T *create_temporary(Args &&...args) noexcept {
     void *p = alloc_temporary_aligned(sizeof(T), alignof(T));

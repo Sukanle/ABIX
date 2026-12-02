@@ -10,6 +10,8 @@
 // *was* handed that buffer, and one that does not *was not*.
 #include "test_common.hpp"
 
+#include <atomic>
+
 #include <string>
 #include <thread>
 #include <vector>

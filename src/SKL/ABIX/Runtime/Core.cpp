@@ -27,7 +27,6 @@
 
 #include "SKL/ABIX/Runtime/RuntimeABI.h"
 
-#include <atomic>
 #include <cstddef>
 #include <new>
 
@@ -62,7 +61,10 @@ enum : uint32_t {
     kAllocatorSealedDefault = 3,
 };
 
-std::atomic<uint32_t> g_allocator_state{kAllocatorUnset};
+// Plain storage, not std::atomic: the allocator state is read across DSOs and
+// must keep a caller-defined layout. Constant initialisation also makes the
+// state safe to read from operator new before any static constructor runs.
+uint32_t g_allocator_state = kAllocatorUnset;
 abix_allocator g_allocator{};
 
 void *default_allocate(size_t size, size_t align) noexcept {
@@ -74,7 +76,7 @@ void *default_allocate(size_t size, size_t align) noexcept {
 
 void default_deallocate(void *ptr) noexcept { skl::mics::util::default_alloc_policy().deallocate(ptr, nullptr); }
 
-inline uint32_t allocator_state() noexcept { return g_allocator_state.load(std::memory_order_acquire); }
+inline uint32_t allocator_state() noexcept { return skl::abix::util::load_acquire(&g_allocator_state); }
 
 void *allocate_persistent(size_t size, size_t align) noexcept {
     uint32_t state = allocator_state();
@@ -86,8 +88,8 @@ void *allocate_persistent(size_t size, size_t align) noexcept {
             state = allocator_state();
             continue;
         }
-        if (g_allocator_state.compare_exchange_strong(
-                state, kAllocatorSealedDefault, std::memory_order_acq_rel, std::memory_order_acquire))
+        if (skl::abix::util::compare_exchange_acq_rel(
+                &g_allocator_state, state, static_cast<uint32_t>(kAllocatorSealedDefault)))
             return default_allocate(size, align);
     }
 }
@@ -108,8 +110,8 @@ void *allocate_temporary(size_t size, size_t align) noexcept {
             state = allocator_state();
             continue;
         }
-        if (g_allocator_state.compare_exchange_strong(
-                state, kAllocatorSealedDefault, std::memory_order_acq_rel, std::memory_order_acquire))
+        if (skl::abix::util::compare_exchange_acq_rel(
+                &g_allocator_state, state, static_cast<uint32_t>(kAllocatorSealedDefault)))
             return default_allocate(size, align);
     }
 }
@@ -254,13 +256,13 @@ ABIX_ALLOCATOR_API abix_allocator_result abix_allocator_set(const abix_allocator
         return ABIX_ALLOCATOR_INVALID;
 
     uint32_t expected = kAllocatorUnset;
-    if (!g_allocator_state.compare_exchange_strong(
-            expected, kAllocatorSetting, std::memory_order_acq_rel, std::memory_order_acquire)) {
+    if (!skl::abix::util::compare_exchange_acq_rel(
+            &g_allocator_state, expected, static_cast<uint32_t>(kAllocatorSetting))) {
         if (expected == kAllocatorReady || expected == kAllocatorSetting) return ABIX_ALLOCATOR_ALREADY_SET;
         return ABIX_ALLOCATOR_TOO_LATE;
     }
     g_allocator = *allocator;
-    g_allocator_state.store(kAllocatorReady, std::memory_order_release);
+    skl::abix::util::store_release(&g_allocator_state, kAllocatorReady);
     return ABIX_ALLOCATOR_OK;
 }
 

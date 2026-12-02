@@ -142,6 +142,16 @@ inline T dec_relaxed(T *p) noexcept {
 }
 
 template<typename T>
+inline T dec_acq_rel(T *p) noexcept {
+    return detail::add_fetch(p, static_cast<T>(-1));
+}
+
+template<typename T>
+inline T dec_seq_cst(T *p) noexcept {
+    return detail::add_fetch(p, static_cast<T>(-1));
+}
+
+template<typename T>
 inline T inc_acq_rel(T *p) noexcept {
     return detail::add_fetch(p, T{1});
 }

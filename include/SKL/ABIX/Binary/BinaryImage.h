@@ -30,11 +30,79 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <string>
-#include <string_view>
-#include <vector>
+#include <string.h>
+
+#include <utility>
+
+#include "SKL/MICS/Util/StringView.h"
+#include "SKL/MICS/Util/Vector.h"
 
 namespace skl::abix::binary {
+
+// Owned byte text used for section/export names and diagnostic messages. It
+// replaces std::string so this optional header has no hosted-STL dependency;
+// storage comes from MICS's alloc_policy (malloc/free by default) and the
+// class is move-only, matching mics::util::vector.
+class Text {
+public:
+    Text() noexcept = default;
+    Text(Text &&) noexcept = default;
+    Text &operator=(Text &&) noexcept = default;
+    Text(const Text &) = delete;
+    Text &operator=(const Text &) = delete;
+
+    bool assign(const char *data, size_t size) noexcept {
+        mics::util::vector_builder<char> builder;
+        if (size != 0 && !builder.append(data, size)) return false;
+        _chars = std::move(builder).build();
+        return true;
+    }
+
+    bool assign(mics::util::string_view text) noexcept { return assign(text.data(), text.size()); }
+
+    bool assign(const char *text) noexcept { return assign(text, text == nullptr ? size_t{0} : strlen(text)); }
+
+    Text &operator=(const char *text) noexcept {
+        assign(text);
+        return *this;
+    }
+
+    const char *data() const noexcept { return _chars.data(); }
+    size_t size() const noexcept { return _chars.size(); }
+    bool empty() const noexcept { return _chars.empty(); }
+    mics::util::string_view view() const noexcept { return mics::util::string_view(data(), size()); }
+
+    bool equals(mics::util::string_view other) const noexcept {
+        return size() == other.size() && (size() == 0 || memcmp(data(), other.data(), size()) == 0);
+    }
+
+    bool contains(mics::util::string_view needle) const noexcept {
+        if (needle.empty()) return true;
+        if (needle.size() > size()) return false;
+        for (size_t i = 0; i + needle.size() <= size(); ++i) {
+            if (memcmp(data() + i, needle.data(), needle.size()) == 0) return true;
+        }
+        return false;
+    }
+
+    void clear() noexcept { _chars = mics::util::vector<char>{mics::util::vector_empty}; }
+
+    static Text from_owned(mics::util::vector<char> &&chars) noexcept {
+        Text text;
+        text._chars = std::move(chars);
+        return text;
+    }
+
+private:
+    mics::util::vector<char> _chars{mics::util::vector_empty};
+};
+
+inline bool operator==(const Text &text, mics::util::string_view other) noexcept { return text.equals(other); }
+inline bool operator==(mics::util::string_view other, const Text &text) noexcept { return text.equals(other); }
+inline bool operator==(const Text &lhs, const Text &rhs) noexcept { return lhs.equals(rhs.view()); }
+inline bool operator!=(const Text &text, mics::util::string_view other) noexcept { return !text.equals(other); }
+inline bool operator!=(mics::util::string_view other, const Text &text) noexcept { return !text.equals(other); }
+inline bool operator!=(const Text &lhs, const Text &rhs) noexcept { return !lhs.equals(rhs.view()); }
 
 // Container format. Format is not the platform: PE != Windows, ELF != Linux,
 // Mach-O != macOS (see `OperatingSystem`).
@@ -73,8 +141,8 @@ enum class Endianness : uint8_t {
 // The native spelling is kept in `name` / `segment`; ABIX-level callers ask for
 // canonical names (e.g. ".abix.metadata") through `native_section_name`.
 struct Section {
-    std::string name;      // native name (".text", "__text", ".abix")
-    std::string segment;   // Mach-O segment name ("__DATA"); empty otherwise
+    Text name;      // native name (".text", "__text", ".abix")
+    Text segment;   // Mach-O segment name ("__DATA"); empty otherwise
     uint64_t file_offset = 0;
     uint64_t file_size = 0;
     uint64_t address = 0;   // virtual address
@@ -86,7 +154,7 @@ struct Section {
 
 // An exported symbol: a named address a consumer may bind to.
 struct Export {
-    std::string name;
+    Text name;
     uint64_t address = 0;   // virtual address
     uint32_t ordinal = 0;
 };
@@ -106,8 +174,8 @@ struct Target {
 // adapters never touch the image's internals.
 struct ParseResult {
     Target target;
-    std::vector<Section> sections;
-    std::vector<Export> exports;
+    mics::util::vector<Section> sections{mics::util::vector_empty};
+    mics::util::vector<Export> exports{mics::util::vector_empty};
 };
 
 // Immutable view over a parsed image. It does not own the bytes: the caller
@@ -132,21 +200,21 @@ public:
     uint64_t image_base() const noexcept { return result_.target.image_base; }
     const Target &target() const noexcept { return result_.target; }
 
-    const std::vector<Section> &sections() const noexcept { return result_.sections; }
-    const std::vector<Export> &exports() const noexcept { return result_.exports; }
+    const mics::util::vector<Section> &sections() const noexcept { return result_.sections; }
+    const mics::util::vector<Export> &exports() const noexcept { return result_.exports; }
 
     // `name` is the native section name; use `native_section_name` to translate
     // a canonical ABIX name first.
-    const Section *find_section(std::string_view name) const noexcept;
-    const Export *find_export(std::string_view name) const noexcept;
+    const Section *find_section(mics::util::string_view name) const noexcept;
+    const Export *find_export(mics::util::string_view name) const noexcept;
 
     // ABIX region lookup by its canonical name (".abix.metadata", ".abix.names");
     // returns the section that carries the region, or nullptr.
-    const Section *find_region(std::string_view canonical) const noexcept;
+    const Section *find_region(mics::util::string_view canonical) const noexcept;
 
     // Copies the named region's bytes. Returns false with a descriptive error
     // for a missing section or one with no file content.
-    bool read_region(std::string_view canonical, std::vector<uint8_t> &content, std::string &error) const;
+    bool read_region(mics::util::string_view canonical, mics::util::vector<uint8_t> &content, Text &error) const;
 
 private:
     const uint8_t *data_ = nullptr;
@@ -157,7 +225,7 @@ private:
 // Translates a canonical ABIX section name into the native spelling of
 // `format`. ELF keeps the canonical name; Mach-O uses "__abix_metadata" in the
 // "__DATA" segment; PE uses ".abix" / ".abix.n" (PE section names are 8 bytes).
-std::string native_section_name(Format format, std::string_view canonical);
+Text native_section_name(Format format, mics::util::string_view canonical);
 
 // --- shared little-endian byte helpers (also used by the adapters) ---------
 
@@ -183,62 +251,78 @@ inline uint64_t read_u64(const uint8_t *data, size_t offset) noexcept {
     return value;
 }
 
+inline Text make_error(const char *prefix, mics::util::string_view middle, const char *suffix) {
+    mics::util::vector_builder<char> builder;
+    builder.append(prefix, strlen(prefix));
+    builder.append(middle.data(), middle.size());
+    builder.append(suffix, strlen(suffix));
+    return Text::from_owned(std::move(builder).build());
+}
+
 }   // namespace detail
 
 // --- inline implementations ------------------------------------------------
 
-inline std::string native_section_name(Format format, std::string_view canonical) {
-    std::string name(canonical);
-    if (format == Format::macho) {
+inline Text native_section_name(Format format, mics::util::string_view canonical) {
+    mics::util::vector_builder<char> builder;
+    if (format == Format::macho && !canonical.empty() && canonical.data()[0] == '.') {
         // ".abix.metadata" -> "__abix_metadata" (Mach-O names cap at 16 bytes,
         // so the dot-separated ELF spelling cannot be used verbatim).
-        if (name.empty() || name.front() != '.') return name;
-        name.front() = '_';
-        name.insert(name.begin(), '_');
-        for (char &c : name)
-            if (c == '.') c = '_';
-        return name;
+        builder.push_back('_');
+        builder.push_back('_');
+        for (size_t i = 1; i < canonical.size(); ++i) {
+            const char c = canonical.data()[i];
+            builder.push_back(c == '.' ? '_' : c);
+        }
+        return Text::from_owned(std::move(builder).build());
     }
     if (format == Format::pe) {
         // PE section names are 8 bytes; map the canonical region names to short,
         // explicitly chosen (non-`$`) section names. See docs/architecture/pe-inspection.md.
-        if (name == ".abix.metadata") return ".abix";
-        if (name == ".abix.names") return ".abix.n";
+        if (canonical == ".abix.metadata")
+            builder.append(".abix", 5);
+        else if (canonical == ".abix.names")
+            builder.append(".abix.n", 7);
+        else
+            builder.append(canonical.data(), canonical.size());
+        return Text::from_owned(std::move(builder).build());
     }
-    return name;   // ELF keeps the canonical spelling
+    builder.append(canonical.data(), canonical.size());   // ELF keeps the canonical spelling
+    return Text::from_owned(std::move(builder).build());
 }
 
-inline const Section *BinaryImage::find_section(std::string_view name) const noexcept {
+inline const Section *BinaryImage::find_section(mics::util::string_view name) const noexcept {
     for (const auto &section : result_.sections)
-        if (section.name == name) return &section;
+        if (section.name.equals(name)) return &section;
     return nullptr;
 }
 
-inline const Export *BinaryImage::find_export(std::string_view name) const noexcept {
+inline const Export *BinaryImage::find_export(mics::util::string_view name) const noexcept {
     for (const auto &record : result_.exports)
-        if (record.name == name) return &record;
+        if (record.name.equals(name)) return &record;
     return nullptr;
 }
 
-inline const Section *BinaryImage::find_region(std::string_view canonical) const noexcept {
-    return find_section(native_section_name(result_.target.format, canonical));
+inline const Section *BinaryImage::find_region(mics::util::string_view canonical) const noexcept {
+    const Text native = native_section_name(result_.target.format, canonical);
+    return find_section(native.view());
 }
 
 inline bool BinaryImage::read_region(
-    std::string_view canonical, std::vector<uint8_t> &content, std::string &error) const {
+    mics::util::string_view canonical, mics::util::vector<uint8_t> &content, Text &error) const {
     error.clear();
-    content.clear();
+    content = mics::util::vector<uint8_t>{mics::util::vector_empty};
     const Section *section = find_region(canonical);
     if (section == nullptr) {
-        error = "section '" + std::string(canonical) + "' not found";
+        error = detail::make_error("section '", canonical, "' not found");
         return false;
     }
     if (section->file_size == 0 && section->size > 0) {
-        error = "section '" + std::string(canonical) + "' has no file content";
+        error = detail::make_error("section '", canonical, "' has no file content");
         return false;
     }
     if (!detail::in_bounds(section->file_offset, section->file_size, size_)) {
-        error = "section '" + std::string(canonical) + "' is out of bounds";
+        error = detail::make_error("section '", canonical, "' is out of bounds");
         return false;
     }
 
@@ -266,7 +350,16 @@ inline bool BinaryImage::read_region(
         }
     }
 
-    content.assign(data_ + offset, data_ + offset + length);
+    if (length > SIZE_MAX) {
+        error = detail::make_error("section '", canonical, "' is too large");
+        return false;
+    }
+    mics::util::vector_builder<uint8_t> builder;
+    if (!builder.append(data_ + offset, static_cast<size_t>(length))) {
+        error = detail::make_error("section '", canonical, "' allocation failed");
+        return false;
+    }
+    content = std::move(builder).build();
     return true;
 }
 
@@ -289,7 +382,7 @@ inline Format detect_format(const uint8_t *data, size_t size) noexcept {
 
 // Parses any supported container into the shared model. `image` is only
 // modified on success.
-inline bool parse_binary_image(const uint8_t *data, size_t size, BinaryImage &image, std::string &error) {
+inline bool parse_binary_image(const uint8_t *data, size_t size, BinaryImage &image, Text &error) {
     ParseResult result;
     switch (detect_format(data, size)) {
         case Format::elf:

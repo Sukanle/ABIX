@@ -35,6 +35,7 @@ endfunction()
 set(ABIX_TEST_SOURCES
     # core primitives
     core/atomic_test.cpp
+    core/mem_test.cpp
     # ABI model, metadata and binary format
     model/binary_image_test.cpp
     model/bootstrap_test.cpp
@@ -184,6 +185,17 @@ add_test(NAME abix-allocator-split COMMAND abix_allocator_test split)
 add_test(NAME abix-allocator-late COMMAND abix_allocator_test late)
 add_test(NAME abix-allocator-invalid COMMAND abix_allocator_test invalid)
 add_test(NAME abix-allocator-mics COMMAND abix_allocator_test mics)
+
+# Opt-in process-wide operator new/delete bridge. Built only when the bridge
+# target exists; the probe installs its allocator before its first allocation.
+if(TARGET abix-new-bridge)
+    add_executable(abix_new_bridge_test new_bridge/new_bridge_test.cpp)
+    target_include_directories(abix_new_bridge_test PRIVATE ${SKL_ABIX_INC_DIR})
+    target_link_libraries(abix_new_bridge_test PRIVATE abix-new-bridge)
+    set_target_properties(abix_new_bridge_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    abix_apply_runtime_contract(abix_new_bridge_test)
+    add_test(NAME abix-new-bridge COMMAND abix_new_bridge_test)
+endif()
 
 # ---------------------------------------------------------------------------
 # ABIX-STD v0.4.0 cross-language conformance

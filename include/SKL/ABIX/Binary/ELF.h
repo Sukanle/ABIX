@@ -30,7 +30,7 @@ inline bool is_elf(const uint8_t *data, size_t size) noexcept {
 
 namespace detail {
 
-inline bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, std::string &error) {
+inline bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, Text &error) {
     error.clear();
     if (!is_elf(data, size)) {
         error = "not an ELF file";
@@ -88,13 +88,13 @@ inline bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, std
     }
 
     const auto name_of = [&](uint32_t name_offset) {
-        std::string name;
-        if (name_offset >= names_size) return name;
+        mics::util::vector_builder<char> builder;
+        if (name_offset >= names_size) return Text::from_owned(std::move(builder).build());
         size_t cursor = static_cast<size_t>(names_offset) + name_offset;
         const size_t end = static_cast<size_t>(names_offset) + static_cast<size_t>(names_size);
         while (cursor < end && data[cursor] != 0)
-            name.push_back(static_cast<char>(data[cursor++]));
-        return name;
+            builder.push_back(static_cast<char>(data[cursor++]));
+        return Text::from_owned(std::move(builder).build());
     };
 
     result.target.format = Format::elf;
@@ -113,7 +113,11 @@ inline bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, std
 
     constexpr uint32_t kSectionNoBits = 8;   // SHT_NOBITS (.bss): no file content
 
-    result.sections.reserve(shnum);
+    mics::util::vector_builder<Section> sections;
+    if (!sections.reserve(shnum)) {
+        error = "out of memory while parsing ELF sections";
+        return false;
+    }
     for (uint16_t i = 0; i < shnum; ++i) {
         const size_t header = header_at(i);
         Section section;
@@ -125,8 +129,12 @@ inline bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, std
         section.file_size = section.type == kSectionNoBits ? 0 : section.size;
         section.alignment = read_u64(data, header + 48);
         section.name = name_of(read_u32(data, header + 0));
-        result.sections.push_back(std::move(section));
+        if (!sections.push_back(std::move(section))) {
+            error = "out of memory while parsing ELF sections";
+            return false;
+        }
     }
+    result.sections = std::move(sections).build();
 
     // Exported symbols come from .dynsym (GLOBAL/WEAK, defined), resolved through
     // the string table referenced by .dynsym's sh_link.
@@ -137,6 +145,7 @@ inline bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, std
             break;
         }
     }
+    mics::util::vector_builder<Export> exports;
     if (dynsym_index < result.sections.size()) {
         const size_t dynsym_header = header_at(static_cast<uint16_t>(dynsym_index));
         const uint32_t link = read_u32(data, dynsym_header + 40);   // sh_link
@@ -157,16 +166,25 @@ inline bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, std
                     const uint8_t binding = static_cast<uint8_t>(st_info >> 4);
                     if (st_shndx == 0 || st_name == 0) continue;   // undefined / anonymous
                     if (binding != 1 && binding != 2) continue;    // GLOBAL / WEAK
-                    std::string name;
+                    mics::util::vector_builder<char> name_builder;
                     size_t cursor = static_cast<size_t>(str_offset) + st_name;
                     const size_t end = static_cast<size_t>(str_offset) + static_cast<size_t>(str_size);
                     while (cursor < end && data[cursor] != 0)
-                        name.push_back(static_cast<char>(data[cursor++]));
-                    if (!name.empty()) result.exports.push_back({std::move(name), st_value, 0});
+                        name_builder.push_back(static_cast<char>(data[cursor++]));
+                    if (name_builder.empty()) continue;
+                    Export record;
+                    record.name = Text::from_owned(std::move(name_builder).build());
+                    record.address = st_value;
+                    record.ordinal = 0;
+                    if (!exports.push_back(std::move(record))) {
+                        error = "out of memory while parsing ELF exports";
+                        return false;
+                    }
                 }
             }
         }
     }
+    result.exports = std::move(exports).build();
     return true;
 }
 

@@ -17,9 +17,9 @@
 #ifndef SKL_ABIX_DLL_SHARED_PTR_H
 #define SKL_ABIX_DLL_SHARED_PTR_H
 
-#include <atomic>
 #include <new>   // IWYU pragma: keep
 
+#include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Config.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/DLL/Export.h"
@@ -33,7 +33,9 @@ template<typename T>
 struct SharedControlBlock {
     T *ptr;
     void (*destroy)(T *);
-    std::atomic<uint32_t> strongs;
+    // Plain storage, not std::atomic: the control block crosses DLL/CRT
+    // boundaries and must not depend on a compiler-defined atomic layout.
+    uint32_t strongs;
     uint64_t magic;   // alignment
 };
 
@@ -45,7 +47,7 @@ class SharedPtr {
 
     explicit SharedPtr(ControlBlock *cb) noexcept
         : _cb(cb) {
-        if (_cb) ++_cb->strongs;
+        if (_cb) inc_strongs();
     }
 
 public:
@@ -54,11 +56,11 @@ public:
         if (!p) return;
         void *mem = skl::abix::mem::alloc_aligned(sizeof(ControlBlock), alignof(ControlBlock));
         if (!mem) return;
-        _cb = new (mem) ControlBlock{p, d, 1ULL, SKL_ABIX_MAGIC64};
+        _cb = new (mem) ControlBlock{p, d, 1U, SKL_ABIX_MAGIC64};
     }
     SharedPtr(const SharedPtr &o) noexcept
         : _cb(o._cb) {
-        if (_cb) ++_cb->strongs;
+        if (_cb) inc_strongs();
     }
     SharedPtr(SharedPtr &&o) noexcept
         : _cb(o._cb) {
@@ -68,7 +70,7 @@ public:
         if (this != &o) {
             reset();
             _cb = o._cb;
-            if (_cb) ++_cb->strongs;
+            if (_cb) inc_strongs();
         }
         return *this;
     }
@@ -83,7 +85,7 @@ public:
     ~SharedPtr() noexcept { reset(); }
 
     UniqueHandle<T> release() noexcept {
-        if (!_cb || _cb->strongs.load() != 1) return UniqueHandle<T>{nullptr, nullptr};
+        if (!_cb || util::load_acquire(&_cb->strongs) != 1) return UniqueHandle<T>{nullptr, nullptr};
         UniqueHandle<T> handle{_cb->ptr, _cb->destroy};
         _cb->ptr = nullptr;
         _cb->destroy = nullptr;
@@ -95,7 +97,7 @@ public:
     T *operator->() const noexcept { return get(); }
     T &operator*() const noexcept { return *get(); }
 
-    uint32_t use_count() const noexcept { return _cb ? _cb->strongs.load() : 0U; }
+    uint32_t use_count() const noexcept { return _cb ? util::load_relaxed(&_cb->strongs) : 0U; }
 
     bool try_unique() noexcept { return use_count() == 1; }
 
@@ -109,9 +111,13 @@ public:
     ControlBlock *cb() const noexcept { return _cb; }
 
 private:
+    void inc_strongs() noexcept { util::inc_relaxed(&_cb->strongs); }
+
     void reset() noexcept {
         if (!_cb) return;
-        if (--_cb->strongs == 0) {
+        // The final decrement publishes the writes made while this handle was
+        // alive; acq_rel is the refcount-correct order (increments are relaxed).
+        if (util::dec_acq_rel(&_cb->strongs) == 0) {
             if (_cb->destroy) _cb->destroy(_cb->ptr);
             _cb->ptr = nullptr;
             skl::abix::mem::dealloc_aligned(_cb);

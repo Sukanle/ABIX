@@ -27,6 +27,7 @@ using skl::abix::binary::native_section_name;
 using skl::abix::binary::OperatingSystem;
 using skl::abix::binary::parse_binary_image;
 using skl::abix::binary::Section;
+using skl::abix::binary::Text;
 
 namespace {
 
@@ -244,7 +245,7 @@ private:
 TEST_CASE("39.binary image reads a PE region", "[binary]") {
     auto bytes = make_pe();
     BinaryImage image;
-    std::string error;
+    Text error;
     REQUIRE(parse_binary_image(bytes.data(), bytes.size(), image, error));
 
     CHECK(image.format() == Format::pe);
@@ -261,14 +262,14 @@ TEST_CASE("39.binary image reads a PE region", "[binary]") {
     CHECK(region->file_offset == 0x200);
     CHECK(region->file_size == 8);
 
-    std::vector<uint8_t> content;
+    skl::mics::util::vector<uint8_t> content{skl::mics::util::vector_empty};
     REQUIRE(image.read_region(".abix.metadata", content, error));
     REQUIRE(content.size() == 8);
-    CHECK(std::string(content.begin(), content.end()) == "ABIXDATA");
+    CHECK(std::string(reinterpret_cast<const char *>(content.data()), content.size()) == "ABIXDATA");
 
     // A missing region is reported, not silently empty.
     CHECK_FALSE(image.read_region(".abix.names", content, error));
-    CHECK(error.find("not found") != std::string::npos);
+    CHECK(error.contains("not found"));
 }
 
 TEST_CASE("40.native section names map per format", "[binary]") {
@@ -283,7 +284,7 @@ TEST_CASE("40.native section names map per format", "[binary]") {
 TEST_CASE("41.binary image reads a PE export table", "[binary]") {
     auto bytes = make_pe_with_export();
     BinaryImage image;
-    std::string error;
+    Text error;
     REQUIRE(parse_binary_image(bytes.data(), bytes.size(), image, error));
 
     REQUIRE(image.exports().size() == 1);
@@ -297,7 +298,7 @@ TEST_CASE("41.binary image reads a PE export table", "[binary]") {
 TEST_CASE("42.binary image reads a PE32 region", "[binary]") {
     auto bytes = make_pe32();
     BinaryImage image;
-    std::string error;
+    Text error;
     REQUIRE(parse_binary_image(bytes.data(), bytes.size(), image, error));
 
     CHECK(image.format() == Format::pe);
@@ -314,9 +315,9 @@ TEST_CASE("42.binary image reads a PE32 region", "[binary]") {
     CHECK(region->file_offset == 0x200);
     CHECK(region->file_size == 8);
 
-    std::vector<uint8_t> content;
+    skl::mics::util::vector<uint8_t> content{skl::mics::util::vector_empty};
     REQUIRE(image.read_region(".abix.metadata", content, error));
-    CHECK(std::string(content.begin(), content.end()) == "ABIXDATA");
+    CHECK(std::string(reinterpret_cast<const char *>(content.data()), content.size()) == "ABIXDATA");
 }
 
 TEST_CASE("43.binary image rejects a truncated PE header", "[binary]") {
@@ -327,7 +328,7 @@ TEST_CASE("43.binary image rejects a truncated PE header", "[binary]") {
     // ...but the COFF file header does not fit, so parsing must fail cleanly
     // instead of reading past the end of the buffer.
     BinaryImage image;
-    std::string error;
+    Text error;
     CHECK_FALSE(parse_binary_image(bytes.data(), bytes.size(), image, error));
     CHECK(error == "truncated PE header");
 }
@@ -358,7 +359,7 @@ TEST_CASE("44.binary image never reads past a truncated PE header", "[binary]") 
         CHECK(skl::abix::binary::is_pe(bytes.data(), kSize));
 
         BinaryImage image;
-        std::string error;
+        Text error;
         CHECK_FALSE(parse_binary_image(bytes.data(), kSize, image, error));
         CHECK(error == "truncated PE header");
     }

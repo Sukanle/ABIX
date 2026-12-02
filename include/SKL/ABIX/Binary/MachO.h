@@ -31,17 +31,17 @@ inline bool is_macho(const uint8_t *data, size_t size) noexcept {
 
 namespace detail {
 
-inline std::string read_fixed_name(const uint8_t *data, size_t offset, size_t capacity) {
-    std::string name;
+inline Text read_fixed_name(const uint8_t *data, size_t offset, size_t capacity) {
+    mics::util::vector_builder<char> builder;
     for (size_t i = 0; i < capacity; ++i) {
         const char c = static_cast<char>(data[offset + i]);
         if (c == '\0') break;
-        name.push_back(c);
+        builder.push_back(c);
     }
-    return name;
+    return Text::from_owned(std::move(builder).build());
 }
 
-inline bool parse_macho(const uint8_t *data, size_t size, ParseResult &result, std::string &error) {
+inline bool parse_macho(const uint8_t *data, size_t size, ParseResult &result, Text &error) {
     error.clear();
     if (!is_macho(data, size)) {
         error = "not a Mach-O file";
@@ -96,6 +96,7 @@ inline bool parse_macho(const uint8_t *data, size_t size, ParseResult &result, s
     const size_t commands_end = header_size + commands_size;
     size_t cursor = header_size;
     bool saw_text_base = false;
+    mics::util::vector_builder<Section> sections;
     for (uint32_t command = 0; command < command_count; ++command) {
         if (cursor + 8 > commands_end) {
             error = "truncated Mach-O load command";
@@ -119,8 +120,6 @@ inline bool parse_macho(const uint8_t *data, size_t size, ParseResult &result, s
         const bool segment64 = is64 && cmd == kLcSegment64;
         const bool segment32 = !is64 && cmd == kLcSegment;
         if (segment64 || segment32) {
-            const size_t segment_name_offset = 8;   // segname[16] right after cmd,cmdsize
-            const std::string segment_name = read_fixed_name(data, cursor + segment_name_offset, 16);
             const size_t nsects_offset = segment64 ? 64 : 48;
             const size_t section_start = segment64 ? 72 : 56;
             const size_t section_size = segment64 ? 80 : 68;
@@ -157,16 +156,21 @@ inline bool parse_macho(const uint8_t *data, size_t size, ParseResult &result, s
                 }
                 // A zero file offset denotes a zero-fill section (no file content).
                 section.file_size = (section.file_offset == 0 && section.size > 0) ? 0 : section.size;
-                result.sections.push_back(std::move(section));
+                if (!sections.push_back(std::move(section))) {
+                    error = "out of memory while parsing Mach-O sections";
+                    return false;
+                }
             }
         }
         cursor += cmdsize;
     }
+    result.sections = std::move(sections).build();
 
     // Exported symbols: external, defined-in-a-section entries of LC_SYMTAB.
     constexpr uint8_t kNExt = 0x01;
     constexpr uint8_t kNType = 0x0e;
     constexpr uint8_t kNSect = 0x0e;
+    mics::util::vector_builder<Export> exports;
     if (has_symtab
         && in_bounds(symtab_symoff, static_cast<uint64_t>(symtab_nsyms) * (is64 ? 16 : 12), size)
         && in_bounds(symtab_stroff, symtab_strsize, size)) {
@@ -178,14 +182,23 @@ inline bool parse_macho(const uint8_t *data, size_t size, ParseResult &result, s
             const uint64_t n_value = is64 ? read_u64(data, entry + 8) : read_u32(data, entry + 8);
             if ((n_type & kNExt) == 0 || (n_type & kNType) != kNSect) continue;
             if (n_strx == 0) continue;
-            std::string name;
+            mics::util::vector_builder<char> name_builder;
             size_t cursor2 = static_cast<size_t>(symtab_stroff) + n_strx;
             const size_t end = static_cast<size_t>(symtab_stroff) + static_cast<size_t>(symtab_strsize);
             while (cursor2 < end && data[cursor2] != 0)
-                name.push_back(static_cast<char>(data[cursor2++]));
-            if (!name.empty()) result.exports.push_back({std::move(name), n_value, 0});
+                name_builder.push_back(static_cast<char>(data[cursor2++]));
+            if (name_builder.empty()) continue;
+            Export record;
+            record.name = Text::from_owned(std::move(name_builder).build());
+            record.address = n_value;
+            record.ordinal = 0;
+            if (!exports.push_back(std::move(record))) {
+                error = "out of memory while parsing Mach-O exports";
+                return false;
+            }
         }
     }
+    result.exports = std::move(exports).build();
     return true;
 }
 

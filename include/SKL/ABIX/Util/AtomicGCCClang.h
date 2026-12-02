@@ -78,6 +78,16 @@ inline T dec_relaxed(T *p) noexcept {
 }
 
 template<typename T>
+inline T dec_acq_rel(T *p) noexcept {
+    return __atomic_sub_fetch(p, T{1}, __ATOMIC_ACQ_REL);
+}
+
+template<typename T>
+inline T dec_seq_cst(T *p) noexcept {
+    return __atomic_sub_fetch(p, T{1}, __ATOMIC_SEQ_CST);
+}
+
+template<typename T>
 inline T inc_acq_rel(T *p) noexcept {
     return __atomic_add_fetch(p, T{1}, __ATOMIC_ACQ_REL);
 }

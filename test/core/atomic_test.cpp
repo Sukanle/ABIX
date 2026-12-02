@@ -6,7 +6,9 @@
 
 using skl::abix::util::cas_relaxed;
 using skl::abix::util::compare_exchange;
+using skl::abix::util::dec_acq_rel;
 using skl::abix::util::dec_relaxed;
+using skl::abix::util::dec_seq_cst;
 using skl::abix::util::exchange_acq_rel;
 using skl::abix::util::inc_acq_rel;
 using skl::abix::util::inc_relaxed;
@@ -58,6 +60,8 @@ TEST_CASE("37.atomic read-modify-write returns the new value", "[atomic]") {
     REQUIRE(inc_relaxed(&counter) == 1u);
     REQUIRE(inc_acq_rel(&counter) == 2u);
     REQUIRE(dec_relaxed(&counter) == 1u);
+    REQUIRE(dec_acq_rel(&counter) == 0u);
+    REQUIRE(dec_seq_cst(&counter) == UINT32_MAX);
 
     uint32_t slot = 7;
     REQUIRE(exchange_acq_rel(&slot, uint32_t{9}) == 7u);

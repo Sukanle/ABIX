@@ -145,6 +145,16 @@ inline T dec_relaxed(T *p) noexcept {
 }
 
 template<typename T, std::enable_if_t<is_atomic_integer_v<T>, int> = 0>
+inline T dec_acq_rel(T *p) noexcept {
+    return atomic_detail::dec_acq_rel(p);
+}
+
+template<typename T, std::enable_if_t<is_atomic_integer_v<T>, int> = 0>
+inline T dec_seq_cst(T *p) noexcept {
+    return atomic_detail::dec_seq_cst(p);
+}
+
+template<typename T, std::enable_if_t<is_atomic_integer_v<T>, int> = 0>
 inline T inc_acq_rel(T *p) noexcept {
     return atomic_detail::inc_acq_rel(p);
 }
