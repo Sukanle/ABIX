@@ -102,7 +102,8 @@ cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S . \
   - 跨编译器与跨 CRT 变体；
   - MICS 集成；
   - 非侵入式 **Interface** 层；
-  - `atomic`，以及 `BinaryImage` 能力层（ELF/Mach-O/PE 的 region 与导出解析）。
+  - `atomic`、`mem::create_array` / `destroy_array`，以及 `BinaryImage` 能力层（ELF/Mach-O/PE 的 region 与导出解析）；
+  - 可选的 `abix-new-bridge`：用独立进程级 `operator new` / `delete` 探针验证。
 - **目的** —— 证明运行时保持原生执行（无通用分派器）、生命周期规则成立（租约/owner 句柄使模块保持映射），且布局/哈希/分派不会静默回归。
 - **预期现象** —— 每个套件输出 `All tests passed (N assertions in M test cases)`。
   - 重点套件：

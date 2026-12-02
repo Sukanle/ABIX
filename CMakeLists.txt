@@ -35,6 +35,100 @@ endif()
 
 project(AbiCrossDllTests VERSION ${ABIX_VERSION_MAJOR}.${ABIX_VERSION_MINOR}.${ABIX_VERSION_PATCH} LANGUAGES C CXX)
 
+# ---------------------------------------------------------------------------
+# SKL low-level runtime profile
+#
+# SKL_RUNTIME_PROFILE is the single shared switch for the low-level SKL
+# ecosystem (ABIX, EPCD, and future foundation libraries). A component may set
+# it, but once set it is authoritative for every low-level component in the
+# build: there is no per-library STL/non-STL mix.
+#
+#   stl : STL synchronization and other std facilities are allowed
+#   c   : no std::mutex/condition_variable/containers; use pthread/SRWLOCK
+#
+# ABIX_RUNTIME_PROFILE=default|c remains accepted as a compatibility input and
+# is mapped onto the shared profile. Application layers use their own profile
+# variables and map them to SKL_RUNTIME_PROFILE when consuming SKL.
+# ---------------------------------------------------------------------------
+set(SKL_RUNTIME_PROFILE "" CACHE STRING "SKL low-level runtime profile shared by ABIX/EPCD: stl or c")
+set_property(CACHE SKL_RUNTIME_PROFILE PROPERTY STRINGS stl c)
+
+if(SKL_RUNTIME_PROFILE STREQUAL "")
+    if(DEFINED ABIX_RUNTIME_PROFILE AND NOT "${ABIX_RUNTIME_PROFILE}" STREQUAL "")
+        if(ABIX_RUNTIME_PROFILE STREQUAL "c")
+            set(SKL_RUNTIME_PROFILE "c" CACHE STRING "" FORCE)
+        else()
+            set(SKL_RUNTIME_PROFILE "stl" CACHE STRING "" FORCE)
+        endif()
+    else()
+        set(SKL_RUNTIME_PROFILE "stl" CACHE STRING "" FORCE)
+    endif()
+endif()
+
+if(SKL_RUNTIME_PROFILE STREQUAL "default")
+    set(SKL_RUNTIME_PROFILE "stl" CACHE STRING "" FORCE)
+endif()
+if(NOT SKL_RUNTIME_PROFILE STREQUAL "stl" AND NOT SKL_RUNTIME_PROFILE STREQUAL "c")
+    message(FATAL_ERROR "SKL_RUNTIME_PROFILE must be 'stl' or 'c', got '${SKL_RUNTIME_PROFILE}'")
+endif()
+
+# ABIX_RUNTIME_PROFILE is derived, not independent. Force it so an older
+# component that still reads ABIX_RUNTIME_PROFILE sees the shared decision.
+if(SKL_RUNTIME_PROFILE STREQUAL "c")
+    set(ABIX_RUNTIME_PROFILE "c" CACHE STRING "" FORCE)
+else()
+    set(ABIX_RUNTIME_PROFILE "default" CACHE STRING "" FORCE)
+endif()
+
+# RTTI and exception policy are low-level ecosystem decisions, just like the
+# synchronization profile. ON means the facility is disabled. The existing
+# ABIX_RUNTIME_NO_* options remain compatibility inputs and are mapped onto
+# these shared values.
+set(SKL_RUNTIME_NO_EXCEPTIONS "" CACHE STRING "SKL low-level runtime: ON disables C++ exceptions")
+set(SKL_RUNTIME_NO_RTTI "" CACHE STRING "SKL low-level runtime: ON disables RTTI")
+set_property(CACHE SKL_RUNTIME_NO_EXCEPTIONS PROPERTY STRINGS ON OFF)
+set_property(CACHE SKL_RUNTIME_NO_RTTI PROPERTY STRINGS ON OFF)
+
+if(SKL_RUNTIME_NO_EXCEPTIONS STREQUAL "")
+    if(DEFINED ABIX_RUNTIME_NO_EXCEPTIONS AND NOT "${ABIX_RUNTIME_NO_EXCEPTIONS}" STREQUAL "")
+        if(ABIX_RUNTIME_NO_EXCEPTIONS)
+            set(SKL_RUNTIME_NO_EXCEPTIONS "ON" CACHE STRING "" FORCE)
+        else()
+            set(SKL_RUNTIME_NO_EXCEPTIONS "OFF" CACHE STRING "" FORCE)
+        endif()
+    else()
+        set(SKL_RUNTIME_NO_EXCEPTIONS "ON" CACHE STRING "" FORCE)
+    endif()
+endif()
+if(SKL_RUNTIME_NO_RTTI STREQUAL "")
+    if(DEFINED ABIX_RUNTIME_NO_RTTI AND NOT "${ABIX_RUNTIME_NO_RTTI}" STREQUAL "")
+        if(ABIX_RUNTIME_NO_RTTI)
+            set(SKL_RUNTIME_NO_RTTI "ON" CACHE STRING "" FORCE)
+        else()
+            set(SKL_RUNTIME_NO_RTTI "OFF" CACHE STRING "" FORCE)
+        endif()
+    else()
+        set(SKL_RUNTIME_NO_RTTI "ON" CACHE STRING "" FORCE)
+    endif()
+endif()
+if(NOT SKL_RUNTIME_NO_EXCEPTIONS STREQUAL "ON" AND NOT SKL_RUNTIME_NO_EXCEPTIONS STREQUAL "OFF")
+    message(FATAL_ERROR "SKL_RUNTIME_NO_EXCEPTIONS must be 'ON' or 'OFF'")
+endif()
+if(NOT SKL_RUNTIME_NO_RTTI STREQUAL "ON" AND NOT SKL_RUNTIME_NO_RTTI STREQUAL "OFF")
+    message(FATAL_ERROR "SKL_RUNTIME_NO_RTTI must be 'ON' or 'OFF'")
+endif()
+
+if(SKL_RUNTIME_NO_EXCEPTIONS STREQUAL "ON")
+    set(ABIX_RUNTIME_NO_EXCEPTIONS ON CACHE BOOL "" FORCE)
+else()
+    set(ABIX_RUNTIME_NO_EXCEPTIONS OFF CACHE BOOL "" FORCE)
+endif()
+if(SKL_RUNTIME_NO_RTTI STREQUAL "ON")
+    set(ABIX_RUNTIME_NO_RTTI ON CACHE BOOL "" FORCE)
+else()
+    set(ABIX_RUNTIME_NO_RTTI OFF CACHE BOOL "" FORCE)
+endif()
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(ABIX_IS_TOP_LEVEL ON)
 else()
@@ -119,6 +213,9 @@ option(ABIX_BUILD_CROSS_COMPILER_FIXTURE
 option(ABIX_PORTABLE_DOMAIN
        "Route rcu::LockGuard through the abix_domain_api C table instead of the inline Domain enter/exit" OFF)
 option(ABIX_INSTALL "Generate ABIX install rules" ${ABIX_IS_TOP_LEVEL})
+option(
+    ABIX_BUILD_NEW_BRIDGE
+    "Build the opt-in process-wide operator new/delete bridge (static/single-CRT freestanding applications only)" OFF)
 option(ABIX_RUNTIME_NO_EXCEPTIONS "Build ABIX runtime targets without C++ exceptions" ON)
 option(ABIX_RUNTIME_NO_RTTI "Build ABIX runtime targets without RTTI" ON)
 set(ABIX_RUNTIME_PROFILE "default" CACHE STRING "Runtime synchronization profile: default (std) or c (pthread/SRWLOCK)")
@@ -330,6 +427,9 @@ function(abix_add_runtime_library name source export_name)
         target_link_libraries(${name} PUBLIC Threads::Threads)
     endif()
     target_compile_definitions(${name} PRIVATE ABIX_RUNTIME_BUILDING=1)
+    if(SKL_RUNTIME_PROFILE STREQUAL "c")
+        target_compile_definitions(${name} PUBLIC SKL_ABIX_PROFILE_C=1)
+    endif()
     set_target_properties(
         ${name}
         PROPERTIES
@@ -394,12 +494,43 @@ if(ABIX_RUNTIME_PROFILE STREQUAL "c")
     endif()
 endif()
 
+# Opt-in operator new/delete bridge. This is a STATIC library on purpose: a
+# shared-library interposer would be process-wide on ELF and CRT-local on
+# Windows, so allocation and deallocation could cross module heaps. Only a
+# static/single-CRT application that owns the process may link it.
+if(ABIX_BUILD_NEW_BRIDGE)
+    add_library(abix-new-bridge STATIC ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/NewBridge.cpp)
+    target_compile_features(abix-new-bridge PUBLIC cxx_std_17)
+    target_include_directories(
+        abix-new-bridge PUBLIC $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(abix-new-bridge PUBLIC abix-runtime-rcu MICS::MICS)
+    set_target_properties(abix-new-bridge PROPERTIES EXPORT_NAME new_bridge)
+    add_library(ABIX::new_bridge ALIAS abix-new-bridge)
+    abix_apply_runtime_contract(abix-new-bridge)
+
+    # The C-profile test subdirectory is skipped, so cover the bridge with the
+    # same standalone probe linked as a freestanding executable here.
+    if(BUILD_TESTING AND ABIX_RUNTIME_PROFILE STREQUAL "c")
+        add_executable(abix_new_bridge_smoke ${SKL_ABIX_PROJ_DIR}/test/new_bridge/new_bridge_test.cpp)
+        target_link_libraries(abix_new_bridge_smoke PRIVATE abix-new-bridge)
+        target_compile_definitions(abix_new_bridge_smoke PRIVATE ABIX_NEW_BRIDGE_FREESTANDING=1)
+        target_compile_options(
+            abix_new_bridge_smoke PRIVATE -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics)
+        if(NOT MSVC)
+            target_link_options(abix_new_bridge_smoke PRIVATE -nostdlib++)
+        endif()
+        set_target_properties(abix_new_bridge_smoke PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+        add_test(NAME abix-new-bridge-smoke COMMAND abix_new_bridge_smoke)
+    endif()
+endif()
+
 add_library(libabix-runtime INTERFACE)
 target_compile_features(libabix-runtime INTERFACE cxx_std_17)
 target_include_directories(
     libabix-runtime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool)
-if(ABIX_RUNTIME_PROFILE STREQUAL "c")
+if(SKL_RUNTIME_PROFILE STREQUAL "c")
+    target_compile_definitions(libabix-runtime INTERFACE SKL_ABIX_PROFILE_C=1)
     target_link_libraries(libabix-runtime INTERFACE Threads::Threads)
 endif()
 set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
@@ -639,6 +770,15 @@ if(ABIX_INSTALL)
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+    if(TARGET abix-new-bridge)
+        install(
+            TARGETS abix-new-bridge
+            EXPORT ABIXTargets
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
 
     # Keep the installed include tree in the same SKL/... layout as the source
     # tree, so both generated and handwritten headers resolve with one include root.

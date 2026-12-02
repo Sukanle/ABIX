@@ -251,6 +251,7 @@ DRefl::TypeStorage storage =
 | `mem::alloc_array(count, elem, align)`                               | 带溢出检查的持久化数组分配    |
 | `mem::alloc_array_temporary(count, elem, align)`                     | 带溢出检查的临时数组分配      |
 | `mem::create<T>(args...)` / `mem::destroy<T>(p)`                     | 在持久化路径上 placement 构造 |
+| `mem::create_array<T>(n)` / `mem::destroy_array<T>(p, n)`            | `new T[n]` / `delete[]` 替代  |
 | `mem::create_temporary<T>(args...)` / `mem::destroy_temporary<T>(p)` | 在临时路径上 placement 构造   |
 | `mem::zalloc(n)`                                                     | 清零的持久化分配              |
 | `mem::dealloc(p)` / `mem::dealloc_aligned(p)`                        | 持久化释放                    |
@@ -281,6 +282,8 @@ cmake -S . -B build/freestanding -G Ninja \
 | `std::this_thread::yield()` | `sched_yield()` / `SwitchToThread()`                                 |
 
 `SKL/ABIX/Util/Sync.h` 是唯一选择实现的地方。`ModuleControl` 仍只保存运行时等待状态的指针，因此 profile 不改变调用方可见的结构布局。构建还会用 `-ffreestanding -fno-exceptions -fno-rtti -nostdlib++` 编译 `test/freestanding/profile_compile.cpp`（仅 OBJECT，不链接）；如果被移除的 STL 依赖重新进入运行时头，它会直接编译失败。
+
+公共运行时头使用 `SKL/ABIX/Util/Atomic.h`（GCC/Clang `__atomic`、MSVC interlocked intrinsics）而不是 `std::atomic`；可选的 `BinaryImage` 头使用 MICS `vector` / `string_view` 与自持有的 `Text` 类型，而不是 `std::vector` / `std::string`。如果应用需要普通 `new`/`delete` 走 ABIX allocator，可以显式链接独立、仅静态的 `abix-new-bridge` 目标；强制部署要求见 [`new-bridge_zh.md`](new-bridge_zh.md)。
 
 可运行 smoke 覆盖 lease acquire/release、idle 等待、ModuleTable reservation 和 manifest 校验：
 

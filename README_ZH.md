@@ -438,6 +438,7 @@ ABIX runtime 以**显式控制流层**构建：
 - 因此 ABIX runtime 目标不携带 C++ 异常 landing pad 或 RTTI 元数据：控制流显式，runtime 路径上没有异常/RTTI 机制。测试可执行文件仍会链接 Catch2，Catch2 自身可能带有 RTTI/异常元数据；这属于测试框架开销，不是 ABIX runtime 代码。
 - **AMC 不同。** AMC 是 LLVM/Clang/fmt/toml++ 工具链，默认保留 C++ 异常和 RTTI；它的 `try/catch` 错误处理与 LLVM 集成不属于无异常 runtime 契约。
 - `ABIX::runtime` 是“两个状态所有者小型支持库 + 头文件”的聚合目标，不会向消费者强制传播编译选项。无异常/无 RTTI 契约由 ABIX 自身的构建目标保证；宿主应用可以自行选择策略。
+- 公共运行时头使用 `SKL/ABIX/Util/Atomic.h` 而不是 `std::atomic`；可选的 `BinaryImage` 头使用 MICS 容器和自持有的 `Text` 类型，而不是 `std::string` / `std::vector`。普通 `new` / `delete` 只有显式链接仅静态的 `abix-new-bridge` 目标才会改走 ABIX allocator；强制部署要求见 [`docs/abix/new-bridge_zh.md`](docs/abix/new-bridge_zh.md)。
 
 这就是 ABIX 的**无额外开销 / 显式控制流契约**：runtime 失败是普通返回值，而不是隐藏的栈展开路径。
 

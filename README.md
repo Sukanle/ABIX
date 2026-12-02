@@ -438,6 +438,7 @@ ABIX runtime is built as an **explicit-control-flow layer**:
 - ABIX runtime targets therefore carry no C++ exception landing pads or RTTI metadata: control flow is explicit, with no exception/RTTI machinery on the runtime path. Test executables still link Catch2, which may carry its own RTTI/exception metadata; that is test-framework overhead, not ABIX runtime code.
 - **AMC is different.** AMC is the LLVM/Clang/fmt/toml++ toolchain and keeps C++ exceptions and RTTI enabled by default; its `try/catch` error handling and LLVM integration are not part of the no-exception runtime contract.
 - `ABIX::runtime` is an umbrella over two small state-owner support libraries plus the headers, and does not force compile flags on consumers. The no-exception/no-RTTI contract is enforced for ABIX's own build targets; a host application may choose its own policy.
+- Public runtime headers use `SKL/ABIX/Util/Atomic.h` instead of `std::atomic`, and the optional `BinaryImage` headers use MICS containers plus an owned `Text` type instead of `std::string` / `std::vector`. Ordinary `new` / `delete` is only redirected by the opt-in, static-only `abix-new-bridge` target; see [`docs/abix/new-bridge.md`](docs/abix/new-bridge.md) for its mandatory deployment requirements.
 
 This is ABIX's **no-extra-overhead / explicit-control-flow contract**: runtime failures are ordinary return values, not hidden unwinding paths.
 

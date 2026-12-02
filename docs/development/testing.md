@@ -100,7 +100,8 @@ The suite sources are grouped by module (`test/model`, `test/dll`, `test/interfa
   - cross-compiler and cross-CRT variants;
   - MICS integration;
   - the non-intrusive **Interface** layer;
-  - `atomic`, and the `BinaryImage` capability layer (ELF/Mach-O/PE region + export parsing).
+  - `atomic`, `mem::create_array` / `destroy_array`, and the `BinaryImage` capability layer (ELF/Mach-O/PE region + export parsing);
+  - the opt-in `abix-new-bridge` target through a standalone process-wide `operator new` / `delete` probe.
 - **Purpose** — prove the runtime keeps execution native (no dispatcher), that the lifetime rules hold (a lease/owner handle keeps its module mapped), and that layout/hash/dispatch never silently regress.
 - **Expected result** — every suite reports `All tests passed (N assertions in M test cases)`.
   - Notable suites:

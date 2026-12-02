@@ -251,6 +251,7 @@ C++ helpers in `SKL/ABIX/Util/Mem.h` (`skl::abix::mem`):
 | `mem::alloc_array(count, elem, align)`                               | Overflow-checked persistent array allocation  |
 | `mem::alloc_array_temporary(count, elem, align)`                     | Overflow-checked temporary array allocation   |
 | `mem::create<T>(args...)` / `mem::destroy<T>(p)`                     | Placement construction on the persistent path |
+| `mem::create_array<T>(n)` / `mem::destroy_array<T>(p, n)`            | `new T[n]` / `delete[]` replacement           |
 | `mem::create_temporary<T>(args...)` / `mem::destroy_temporary<T>(p)` | Placement construction on the temporary path  |
 | `mem::zalloc(n)`                                                     | Zero-initialised persistent allocation        |
 | `mem::dealloc(p)` / `mem::dealloc_aligned(p)`                        | Persistent release                            |
@@ -290,6 +291,8 @@ ctest --test-dir build/freestanding -R abix-freestanding-smoke --output-on-failu
 ```
 
 The executable itself is linked with `-nostdlib++`; the runtime DSO still needs C++ TLS destructor support because the RCU reader slot is `thread_local`. The C profile removes STL from the public headers, not the TLS ABI requirement.
+
+Public runtime headers use `SKL/ABIX/Util/Atomic.h` (compiler `__atomic` / MSVC interlocked intrinsics) rather than `std::atomic`, and the optional `BinaryImage` headers use MICS `vector` / `string_view` plus an owned `Text` type rather than `std::vector` / `std::string`. For applications that need ordinary `new`/`delete` to use the ABIX allocator, the separate static-only `abix-new-bridge` target is opt-in; its mandatory deployment requirements are in [`new-bridge.md`](new-bridge.md).
 
 Size report (Release, x86-64, current host):
 
