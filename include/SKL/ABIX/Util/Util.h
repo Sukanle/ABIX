@@ -21,5 +21,6 @@
 #include "SKL/ABIX/Util/Hash.h"     // IWYU pragma: keep
 #include "SKL/ABIX/Util/Log.h"      // IWYU pragma: keep
 #include "SKL/ABIX/Util/Mem.h"      // IWYU pragma: keep
+#include "SKL/ABIX/Util/Sync.h"     // IWYU pragma: keep
 
 #endif

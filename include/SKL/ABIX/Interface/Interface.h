@@ -23,16 +23,16 @@
 #ifndef SKL_ABIX_INTERFACE_H
 #define SKL_ABIX_INTERFACE_H
 
-#include "SKL/ABIX/Interface/Contract.h"         // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Discovery.h"        // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Declaration.h"      // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Lease.h"            // IWYU pragma: keep
-#include "SKL/ABIX/Interface/LeaseABI.h"         // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Module.h"           // IWYU pragma: keep
-#include "SKL/ABIX/Interface/ModuleRegistry.h"   // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Owner.h"            // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Proxy.h"            // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Ref.h"              // IWYU pragma: keep
-#include "SKL/ABIX/Interface/Registry.h"         // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Contract.h"        // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Discovery.h"       // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Declaration.h"     // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Lease.h"           // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Module.h"          // IWYU pragma: keep
+#include "SKL/ABIX/Interface/ModuleTable.h"     // IWYU pragma: keep
+#include "SKL/ABIX/Interface/ModuleCatalog.h"   // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Owner.h"           // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Proxy.h"           // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Ref.h"             // IWYU pragma: keep
+#include "SKL/ABIX/Interface/Catalog.h"         // IWYU pragma: keep
 
 #endif   // SKL_ABIX_INTERFACE_H

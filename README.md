@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.2.0-orange.svg" alt="Status: 0.2.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.4.0-orange.svg" alt="Status: 0.4.0 (unstable)">
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ graph TD
     F --> H[Native binding<br>Native execution<br>ABI adaptation]
 ```
 
-ABIX is currently implemented with **C++ as its first host language**; the Rust provider and Zig backend ship with 0.2.0, and the ABI model itself is designed to stay language-independent.
+ABIX is currently implemented with **C++ as its first host language**; the Rust provider and Zig backend are delivered by the AMC toolchain, and the ABI model itself is designed to stay language-independent.
 
 ---
 
@@ -320,7 +320,7 @@ The core architectural rule:
 
 > **There should be one source of ABI truth.** The runtime may use a projection of the ABI model, but must not independently redefine ABI semantics.
 
-The ABIX runtime is header-only (`libabix-runtime`). The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
+The ABIX runtime is a composition of small shared libraries under the `libabix-runtime` umbrella (`ABIX::runtime`): `libabix-runtime-rcu` owns the RCU domain, reader registry and module-instance counter; `libabix-runtime-pool` owns the hash-index buffer recycle pool. Algorithms, types, templates and contracts remain header-based. Each DLL boundary is a state owner, which is what makes two `-fvisibility=hidden` DSOs share one domain without turning the whole library into a DLL. The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
 
 ---
 
@@ -379,7 +379,7 @@ For details see [docs/ecosystem/ecosystem.md](docs/ecosystem/ecosystem.md). For 
 
 ```text
 ABIX
-├── include/SKL/ABIX/      header-only ABI model and runtime
+├── include/SKL/ABIX/      ABI model and runtime headers
 │   ├── Model/             Model.h ABI.h Bootstrap.h Map.h Compat.h
 │   ├── Metadata/          Metadata.h Registry.h Descriptor.h
 │   ├── Runtime/           Runtime.h Registry.h Type.h TypeSig.h Search.h Function.h
@@ -390,8 +390,8 @@ ABIX
 │   ├── Binary/            BinaryImage.h ELF.h MachO.h PE.h
 │   ├── STD/               String.h Span.h Optional.h Result.h Callback.h
 │   └── Util/              Util.h Config.h Log.h Atomic.h Hash.h Array.h Mem.h
-├── test/                  Catch2 runtime and unit tests
-├── bench/                 Google Benchmark suites
+├── test/                  Catch2 suites grouped by module (core/model/dll/interface/rcu/error/logging/std)
+├── bench/                 Google Benchmark suites grouped by module (core/abix/ebr) + chrono probes
 ├── dlls/                  cross-DLL test plugins and fixtures
 ├── tools/                 MCP demo, token-cost and test runners
 ├── scripts/               developer scripts (git hooks, Markdown reflow)
@@ -437,7 +437,8 @@ ABIX runtime is built as an **explicit-control-flow layer**:
 - ABIX headers do not use `throw` / `catch`, `dynamic_cast` or `typeid`. Failures are returned through `CallError` / status values, and logging is an optional diagnostic sink.
 - ABIX runtime targets therefore carry no C++ exception landing pads or RTTI metadata: control flow is explicit, with no exception/RTTI machinery on the runtime path. Test executables still link Catch2, which may carry its own RTTI/exception metadata; that is test-framework overhead, not ABIX runtime code.
 - **AMC is different.** AMC is the LLVM/Clang/fmt/toml++ toolchain and keeps C++ exceptions and RTTI enabled by default; its `try/catch` error handling and LLVM integration are not part of the no-exception runtime contract.
-- `ABIX::runtime` is header-only and does not force compile flags on consumers. The no-exception/no-RTTI contract is enforced for ABIX's own build targets; a host application may choose its own policy.
+- `ABIX::runtime` is an umbrella over two small state-owner support libraries plus the headers, and does not force compile flags on consumers. The no-exception/no-RTTI contract is enforced for ABIX's own build targets; a host application may choose its own policy.
+- Public runtime headers use `SKL/ABIX/Util/Atomic.h` instead of `std::atomic`, and the optional `BinaryImage` headers use MICS containers plus an owned `Text` type instead of `std::string` / `std::vector`. Ordinary `new` / `delete` is only redirected by the opt-in, static-only `abix-new-bridge` target; see [`docs/abix/new-bridge.md`](docs/abix/new-bridge.md) for its mandatory deployment requirements.
 
 This is ABIX's **no-extra-overhead / explicit-control-flow contract**: runtime failures are ordinary return values, not hidden unwinding paths.
 
@@ -454,13 +455,15 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.3 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.4.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
 ```
 
 The package installs `SKL/ABIX`, MICS/HLMD and the CMake package. It does not require AMC, LLVM/Clang, fmt or static libraries. `ABIX::ABIX` is a convenience aggregate for the runtime.
+
+> **v0.4.0 layout boundary:** `abix_optional`, `abix_result` and `abix_str` use the explicit v0.4.0 layouts. A request below `0.4.0` is rejected; regenerating old `.abix` artifacts and generated bindings is required. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ABIX installs its bundled MICS package by default. Set `-DABIX_INSTALL_BUNDLED_MICS=OFF` when MICS is provided separately. The package config resolves only `MICS`. `ABIX_INSTALL` defaults to ON for a top-level build and OFF when ABIX is added as a subproject.
 
@@ -538,18 +541,18 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 
 ## Current Status
 
-**ABIX 0.2.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the header-only runtime are usable in real engineering:
+**ABIX 0.4.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
 
-- **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` v4 reader/writer.
+- **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` reader/writer (packed format version `400000`, CLE v2).
 - **ABI workflow**: inspection, query, context, diff, compatibility classification, verification, adapter generation and `.abic.toml` configuration.
 - **Metadata**: three modes, an embedded pointer-free Metadata Region, `.abix.meta`, a symbol server, and ELF / Mach-O / PE inspection.
 - **Runtime**: type/function registry, native DLL binding, RCU hot reload, and the BinaryImage capability layer.
 - **Interface**: non-intrusive contracts, proxies, static/dynamic discovery, leases and the Owner ABI.
 - **AI tooling**: `amc context --format llm`, `amc-mcp`, structured `abix.error/1` errors, and an optional LLDB plugin.
-- **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection (0.2.0).
+- **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.2.0 — Cross-language` is released: the `amc-rust` provider and the C++ → ABIX → Rust closed loop are delivered, `amc-zig` is backend-only, and the Rust/Zig interop suite builds one native library and runs both consumers. Maintenance and broader cross-language bindings move to 0.3.0.
+`ABIX 0.4.0` carries the process-wide runtime work: the RCU domain, module identity, hash-index pool and allocator table live in `libabix-runtime` so hidden-visibility DSOs share one process-wide state; guarded calls let one reader section cover a batch of `dll::Function` calls; and the reader bracket uses one locked store instead of two.
 
 Current focus:
 
@@ -573,6 +576,7 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.2.3 — Runtime-only package** (installable `ABIX::runtime` without AMC/LLVM/fmt; host-owned diagnostics)
 - **ABIX 0.2.4 — No-exception runtime** (ABIX runtime without exceptions or RTTI; AMC keeps both)
 - **ABIX 0.3.0 — Ecosystem** (AMC split into an independent project, Interface devirtualization, LSP, package management; advanced MCP/agent tools under discussion)
+- **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (current; RCU layout validation and caller-scoped call batches)
 
 ```mermaid
 graph LR

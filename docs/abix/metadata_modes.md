@@ -159,11 +159,8 @@ All other descriptors similarly remove the `name` field:
 In Release mode, all runtime queries use only hashes:
 
 ```cpp
-// Supported in both Debug and Release
+// Supported in both Debug and Release; name lookup is not a runtime API.
 const auto *entry = registry.find_by_id(type_id);
-
-// Debug only; returns nullptr in Release
-const auto *entry = registry.find_by_name("MyClass");
 ```
 
 The `type_id` is identical across both build modes because it is the **hash of canonical type identity** — independent of name, layout, and compiler version.

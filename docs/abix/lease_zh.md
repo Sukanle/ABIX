@@ -4,7 +4,7 @@
   中文 · <a href="lease.md">English</a>
 </p>
 
-> **状态：ABIX v0.3.x 契约冻结；ABIX 头文件与 mock Host 测试已实现；AMC 参考 Host 与 C++/Rust/Zig interop 已在 Linux、macOS、Windows 验证（测试矩阵 1–10）。** 本文定义 ABIX 侧的跨语言模块 lease C ABI 契约。ABIX 在 `include/SKL/ABIX/Interface/LeaseABI.h` 提供 C 类型和状态映射，在 `test/lease_abi_test.cpp` 提供 mock Host 契约测试。Host（例如 AMC）提供 function table 实现和 registry。ABIX 不导出全局 lease 符号，也不依赖 AMC。
+> **状态：ABIX v0.3.x 契约冻结；ABIX 头文件与 mock Host 测试已实现；AMC 参考 Host 与 C++/Rust/Zig interop 已在 Linux、macOS、Windows 验证（测试矩阵 1–10）。** 本文定义 ABIX 侧的跨语言模块 lease C ABI 契约。ABIX 在 `include/SKL/ABIX/Interface/OwnerLeaseABI.h` 提供 C 类型和状态映射，在 `test/interface/lease_abi_test.cpp` 提供 mock Host 契约测试。Host（例如 AMC）提供 function table 实现和 registry。ABIX 不导出全局 lease 符号，也不依赖 AMC。
 
 ## 目的
 
@@ -103,6 +103,8 @@ typedef struct abix_lease_api {
 
 C ABI 状态值稳定。新增状态需要新的 `abi_version`，或记录为旧 reader 必须按失败处理的增量值。
 
+安装包还通过 `ABIX_LEASE_API_JSON`（`share/ABIX/lease_api.json`）暴露 v1 function table 布局。它记录 `abi_version`、`struct_size`、字段 offset 和稳定状态值，使 AMC 等消费者可以生成或校验自己的 lease 声明，而不必重复维护布局。
+
 ## Registry 生命周期
 
 ```text
@@ -192,8 +194,8 @@ Acquire Lease
 
 - acquire 必须早于对象交付；不能出现 create/acquire 窗口。
 - 创建失败时立即释放 lease。
-- `owner::handle` 仍是模块/所有权身份，用于诊断和关联。
-- `owner::ref`（C++）内部持有同语义 lease。
+- `owner::handle` 仍是模块/所有权身份，用于诊断和关联；其规范 C 拼写是 `abix_owner_handle`。
+- `owner::guard`（C++）内部持有同语义 lease。
 - Rust/Zig wrapper 持有 `object + destroy + lease`，在 `Drop` / `deinit()` 中先 destroy 后 release。
 - `destroy` 必须有 no-unwind 契约。
 
@@ -225,9 +227,9 @@ ABIX 不得依赖 AMC 实现细节。AMC 不得向 Rust/Zig 暴露 `ModuleContro
 
 | 层                             | 状态                                                                             |
 | ------------------------------ | -------------------------------------------------------------------------------- |
-| ABIX C ABI 头文件              | `include/SKL/ABIX/Interface/LeaseABI.h`                                          |
+| ABIX C ABI 头文件              | `include/SKL/ABIX/Interface/OwnerLeaseABI.h`                                     |
 | ABIX 状态映射                  | `abix::to_error_code(abix_status)`                                               |
-| ABIX 契约测试                  | `test/lease_abi_test.cpp`，使用 mock Host registry                               |
+| ABIX 契约测试                  | `test/interface/lease_abi_test.cpp`，使用 mock Host registry                     |
 | Host registry / function table | AMC 参考实现位于 `tests/interop/lease/`；interop 已在 Linux、macOS、Windows 验证 |
 | Rust/Zig owned-object wrapper  | 已实现；interop 已在 Linux、macOS、Windows 验证                                  |
 | Plugin `destroy` 集成          | 参考 fixture 已实现；沿用现有 owner ABI                                          |

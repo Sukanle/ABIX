@@ -109,6 +109,13 @@ inline T load_relaxed(const T *p) noexcept {
     return load_acquire(p);
 }
 
+// The `_Interlocked*` operations are already full barriers, so the acquire form
+// satisfies seq_cst as well.
+template<typename T>
+inline T load_seq_cst(const T *p) noexcept {
+    return load_acquire(p);
+}
+
 template<typename T, typename V>
 inline void store_release(T *p, V v) noexcept {
     (void)detail::exchange_value(p, static_cast<T>(v));
@@ -116,6 +123,11 @@ inline void store_release(T *p, V v) noexcept {
 
 template<typename T, typename V>
 inline void store_relaxed(T *p, V v) noexcept {
+    store_release(p, v);
+}
+
+template<typename T, typename V>
+inline void store_seq_cst(T *p, V v) noexcept {
     store_release(p, v);
 }
 
@@ -130,7 +142,22 @@ inline T dec_relaxed(T *p) noexcept {
 }
 
 template<typename T>
+inline T dec_acq_rel(T *p) noexcept {
+    return detail::add_fetch(p, static_cast<T>(-1));
+}
+
+template<typename T>
+inline T dec_seq_cst(T *p) noexcept {
+    return detail::add_fetch(p, static_cast<T>(-1));
+}
+
+template<typename T>
 inline T inc_acq_rel(T *p) noexcept {
+    return detail::add_fetch(p, T{1});
+}
+
+template<typename T>
+inline T inc_seq_cst(T *p) noexcept {
     return detail::add_fetch(p, T{1});
 }
 
@@ -145,6 +172,13 @@ inline bool compare_exchange(T *p, T &expected, T desired) noexcept {
     if (previous == expected) return true;
     expected = previous;
     return false;
+}
+
+// The MSVC interlocked primitives are full barriers; the acq_rel spelling maps
+// to the same operation as compare_exchange above.
+template<typename T>
+inline bool compare_exchange_acq_rel(T *p, T &expected, T desired) noexcept {
+    return compare_exchange(p, expected, desired);
 }
 
 // On the MSVC targets the `_Interlocked*` widths map to native instructions, so

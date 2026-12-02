@@ -17,7 +17,8 @@
 #define SKL_ABIX_INTERFACE_REF_H
 
 #include "SKL/ABIX/Interface/Contract.h"
-#include "SKL/ABIX/Interface/Registry.h"
+#include "SKL/ABIX/Error/Status.h"
+#include "SKL/ABIX/Interface/Catalog.h"
 
 namespace skl::abix::poly {
 
@@ -30,17 +31,18 @@ namespace skl::abix::poly {
 // The provider's object must outlive the handle and must be the object the
 // adapters were generated for (the handle creator owns the correct pointer and
 // any `this` adjustment).
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 class InterfaceRef {
 public:
+    static constexpr size_t method_capacity() noexcept { return MaxMethods; }
     InterfaceRef() noexcept = default;
 
     // Resolve (concrete_type, interface_id, version) once. `object` is the
     // provider's object handle; the adapters receive it as their first
     // argument. `version == 0` selects the newest registered version.
     template<size_t RegistryCapacity>
-    InterfaceStatus resolve(const InterfaceRegistry<RegistryCapacity> &registry, void *object,
-        model::TypeId concrete_type, InterfaceId interface_id, uint32_t version = 0) noexcept {
+    Status resolve(const InterfaceCatalog<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
+        InterfaceId interface_id, uint32_t version = 0) noexcept {
         reset();
         if (object == nullptr) return InterfaceStatus::invalid_table;
         const auto *impl = registry.find(concrete_type, interface_id, version);
@@ -55,7 +57,7 @@ public:
     // Resolve directly from a provider-owned adapter table. This is the path a
     // dynamically discovered module uses: the table comes from its manifest,
     // and the caller holds a module lease for its lifetime.
-    InterfaceStatus resolve_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
+    Status resolve_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
         uint32_t method_count, void *object) noexcept {
         reset();
         if (object == nullptr || (method_count != 0 && methods == nullptr)) return InterfaceStatus::invalid_table;
@@ -73,6 +75,24 @@ public:
         _interface_id = interface_id;
         _version = version;
         _method_count = highest;
+        return InterfaceStatus::ok;
+    }
+
+    // Resolve and then verify every non-zero expected signature against the
+    // provider's recorded method signature. `resolve_methods` alone is the raw
+    // discovery path; `bind_interface<Traits>` uses this overload so a binding
+    // is only usable when the contract actually matches.
+    template<size_t ExpectedCount>
+    Status resolve_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
+        uint32_t method_count, void *object,
+        const mics::util::array<InterfaceMethodHash, ExpectedCount> &expected) noexcept {
+        static_assert(ExpectedCount <= MaxMethods, "contract declares more signatures than the slot capacity");
+        const Status status = resolve_methods(interface_id, version, methods, method_count, object);
+        if (status != InterfaceStatus::ok) return status;
+        for (size_t slot = 0; slot < ExpectedCount; ++slot) {
+            if (expected[slot] == InterfaceMethodHash{}) continue;
+            if (!(_signatures[slot] == expected[slot])) return InterfaceStatus::signature_mismatch;
+        }
         return InterfaceStatus::ok;
     }
 
@@ -108,7 +128,7 @@ public:
     // Returns `method_not_found` for an unbound slot and `signature_mismatch`
     // when the bound method's signature differs, so a call through the assumed
     // function type is refused rather than performed unsafely.
-    InterfaceStatus verify(uint32_t slot, InterfaceMethodHash expected) const noexcept {
+    Status verify(uint32_t slot, InterfaceMethodHash expected) const noexcept {
         if (slot >= _method_count || _entries[slot] == 0) return InterfaceStatus::method_not_found;
         if (!(expected == InterfaceMethodHash{}) && !(_signatures[slot] == expected))
             return InterfaceStatus::signature_mismatch;
@@ -118,8 +138,8 @@ public:
     // Fetch a slot's entry point only after verifying its signature. `out` is
     // set to nullptr on failure.
     template<typename Fn>
-    InterfaceStatus method(Fn &out, uint32_t slot, InterfaceMethodHash expected) const noexcept {
-        const InterfaceStatus status = verify(slot, expected);
+    Status method(Fn &out, uint32_t slot, InterfaceMethodHash expected) const noexcept {
+        const Status status = verify(slot, expected);
         out = status == InterfaceStatus::ok ? method<Fn>(slot) : nullptr;
         return status;
     }
@@ -146,8 +166,8 @@ private:
 
 // Query convenience: resolve an interface handle for one object. Returns the
 // handle by value; check `valid()` or the status.
-template<size_t MaxMethods = 32, size_t RegistryCapacity>
-inline InterfaceRef<MaxMethods> query_interface(const InterfaceRegistry<RegistryCapacity> &registry, void *object,
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS, size_t RegistryCapacity>
+inline InterfaceRef<MaxMethods> query_interface(const InterfaceCatalog<RegistryCapacity> &registry, void *object,
     model::TypeId concrete_type, InterfaceId interface_id, uint32_t version = 0) noexcept {
     InterfaceRef<MaxMethods> ref;
     (void)ref.resolve(registry, object, concrete_type, interface_id, version);
@@ -160,8 +180,8 @@ namespace detail {
 // (shared proxy). The caller resets its entries first; a failure leaves them
 // zeroed.
 template<size_t MaxMethods, size_t ExpectedCount>
-InterfaceStatus fill_slot_entries(uintptr_t *entries, uint32_t &highest, const InterfaceMethod *methods,
-    uint32_t method_count, const mics::util::array<InterfaceMethodHash, ExpectedCount> &expected) noexcept {
+Status fill_slot_entries(uintptr_t *entries, uint32_t &highest, const InterfaceMethod *methods, uint32_t method_count,
+    const mics::util::array<InterfaceMethodHash, ExpectedCount> &expected) noexcept {
     static_assert(ExpectedCount <= MaxMethods, "contract declares more signatures than the slot capacity");
     highest = 0;
     for (uint32_t i = 0; i < method_count; ++i) {
@@ -196,14 +216,14 @@ InterfaceStatus fill_slot_entries(uintptr_t *entries, uint32_t &highest, const I
 // object handle, the highest bound slot and the adapter entries; provider
 // signatures are checked during resolve and then discarded. This is the
 // per-proxy path, not a general-purpose InterfaceRef.
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 class InterfaceSlotCache {
 public:
     InterfaceSlotCache() noexcept = default;
 
     template<size_t RegistryCapacity, size_t ExpectedCount>
-    InterfaceStatus resolve(const InterfaceRegistry<RegistryCapacity> &registry, void *object,
-        model::TypeId concrete_type, InterfaceId interface_id, uint32_t version,
+    Status resolve(const InterfaceCatalog<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
+        InterfaceId interface_id, uint32_t version,
         const mics::util::array<InterfaceMethodHash, ExpectedCount> &expected) noexcept {
         reset();
         if (object == nullptr) return InterfaceStatus::invalid_table;
@@ -217,7 +237,7 @@ public:
     }
 
     template<size_t ExpectedCount>
-    InterfaceStatus resolve_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
+    Status resolve_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
         uint32_t method_count, void *object,
         const mics::util::array<InterfaceMethodHash, ExpectedCount> &expected) noexcept {
         (void)interface_id;
@@ -226,8 +246,7 @@ public:
         if (object == nullptr || (method_count != 0 && methods == nullptr)) return InterfaceStatus::invalid_table;
 
         uint32_t highest = 0;
-        const InterfaceStatus status =
-            detail::fill_slot_entries<MaxMethods>(_entries, highest, methods, method_count, expected);
+        const Status status = detail::fill_slot_entries<MaxMethods>(_entries, highest, methods, method_count, expected);
         if (status != InterfaceStatus::ok) {
             reset();
             return status;
@@ -270,19 +289,18 @@ private:
 // objects of the same concrete implementation. Build it once (from a registry
 // or a provider method table), keep it alive, and pass it to each proxy. The
 // table owns no object handle; the proxy supplies that per instance.
-template<size_t MaxMethods = 32>
+template<size_t MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>
 class InterfaceSlotTable {
 public:
     InterfaceSlotTable() noexcept = default;
 
     template<size_t ExpectedCount>
-    InterfaceStatus build(const InterfaceMethod *methods, uint32_t method_count,
+    Status build(const InterfaceMethod *methods, uint32_t method_count,
         const mics::util::array<InterfaceMethodHash, ExpectedCount> &expected) noexcept {
         reset();
         if (method_count != 0 && methods == nullptr) return InterfaceStatus::invalid_table;
         uint32_t highest = 0;
-        const InterfaceStatus status =
-            detail::fill_slot_entries<MaxMethods>(_entries, highest, methods, method_count, expected);
+        const Status status = detail::fill_slot_entries<MaxMethods>(_entries, highest, methods, method_count, expected);
         if (status != InterfaceStatus::ok) return status;
         _method_count = highest;
         _ready = true;

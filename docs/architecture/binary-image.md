@@ -69,22 +69,23 @@ public:
     uint64_t image_base() const noexcept;
     const Target &target() const noexcept;
 
-    const std::vector<Section> &sections() const noexcept;
-    const std::vector<Export> &exports() const noexcept;
+    const mics::util::vector<Section> &sections() const noexcept;
+    const mics::util::vector<Export> &exports() const noexcept;
 
-    const Section *find_section(std::string_view name) const noexcept;
-    const Export  *find_export(std::string_view name) const noexcept;
+    const Section *find_section(mics::util::string_view name) const noexcept;
+    const Export  *find_export(mics::util::string_view name) const noexcept;
 
-    const Section *find_region(std::string_view canonical) const noexcept;
-    bool read_region(std::string_view canonical, std::vector<uint8_t> &out, std::string &error) const;
+    const Section *find_region(mics::util::string_view canonical) const noexcept;
+    bool read_region(mics::util::string_view canonical, mics::util::vector<uint8_t> &out, Text &error) const;
 };
 
-bool parse_binary_image(const uint8_t *data, size_t size, BinaryImage &image, std::string &error);
+bool parse_binary_image(const uint8_t *data, size_t size, BinaryImage &image, Text &error);
 ```
 
 - **`Section`** — normalised linker section: `name`, `segment`, `file_offset`, `file_size`, `address`, `size`, `alignment`, `type`, `flags`.
 - **`Export`** — `name`, `address`, `ordinal`.
 - **`Target`** — the `format` / `os` / `architecture` / `endian` / `pointer_size` / `image_base` bundle.
+- **`Text`** — the owned name/error string (MICS-backed, move-only); section names, export names and parser errors do not use `std::string`.
 - **`find_region` / `read_region`** — the ABIX region accessor: a canonical name (`.abix.metadata`, `.abix.names`) is translated to the container's native spelling via `native_section_name`, and `read_region` returns the Metadata Region (for PE it also unwraps the private header; see the AMC repository's [pe-inspection.md](https://github.com/Sukanle/AMC/blob/main/docs/architecture/pe-inspection.md)).
 
 `BinaryImage` does not own the bytes: the caller keeps the buffer alive while the image is in use (the same contract as the previous `find_binary_section`).
@@ -129,5 +130,5 @@ Segments, imports and relocations are added only when a concrete ABIX workflow n
   BinaryImage::parse ── exports()  ── abix_module_query_v1
         │              └ find_region(".abix.metadata") ── ModuleManifest
         ▼
-  InterfaceRegistry → InterfaceId → native binding (resolve once)
+  InterfaceCatalog → InterfaceId → native binding (resolve once)
   ```

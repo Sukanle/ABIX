@@ -10,7 +10,7 @@ import tempfile
 
 
 def run(command, **kwargs):
-    result = subprocess.run(command, capture_output=True, text=True, **kwargs)
+    result = subprocess.run(command, check=False, capture_output=True, text=True, **kwargs)
     if result.returncode != 0:
         print("command failed:", " ".join(command), file=sys.stderr)
         if result.stdout:
@@ -21,10 +21,50 @@ def run(command, **kwargs):
     return result
 
 
+def write_version_probe(consumer, requested_version):
+    """Write a minimal consumer that only exercises the package version check."""
+    os.makedirs(consumer, exist_ok=True)
+    with open(os.path.join(consumer, "CMakeLists.txt"), "w", encoding="utf-8") as handle:
+        handle.write(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "project(abix_version_probe LANGUAGES CXX)\n"
+            f"find_package(ABIX {requested_version} CONFIG REQUIRED)\n"
+        )
+
+
+def expect_version_rejected(cmake, prefix, version, work, cxx):
+    consumer = os.path.join(work, f"version-{version.replace('.', '-')}")
+    write_version_probe(consumer, version)
+    configure = [
+        cmake,
+        "-S",
+        consumer,
+        "-B",
+        os.path.join(consumer, "build"),
+        f"-DCMAKE_PREFIX_PATH={prefix}",
+        "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
+        "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF",
+    ]
+    if cxx:
+        configure.append(f"-DCMAKE_CXX_COMPILER={cxx}")
+    result = subprocess.run(configure, check=False, capture_output=True, text=True)
+    if result.returncode == 0:
+        print(f"  [FAIL] ABIX {version} request unexpectedly succeeded", file=sys.stderr)
+        return False
+    output = (result.stdout or "") + (result.stderr or "")
+    if "ABIX" not in output and "version" not in output.lower():
+        print(f"  [FAIL] ABIX {version} request failed for an unrelated reason", file=sys.stderr)
+        print(output, file=sys.stderr)
+        return False
+    print(f"  [PASS] ABIX {version} request rejected by the package version file")
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source_root", help="ABIX source root")
     parser.add_argument("--cxx", help="C++ compiler for the runtime consumer")
+    parser.add_argument("--cc", help="C compiler for the ABIX::c consumer")
     parser.add_argument("--keep-artifacts", action="store_true")
     args = parser.parse_args()
 
@@ -44,8 +84,10 @@ def main() -> int:
         # AMC, LLVM, Catch2, benchmark or static library is needed.
         configure = [
             cmake,
-            "-S", os.path.abspath(args.source_root),
-            "-B", build,
+            "-S",
+            os.path.abspath(args.source_root),
+            "-B",
+            build,
             "-DABIX_BUILD_RUNTIME_ONLY=ON",
             "-DBUILD_TESTING=OFF",
             "-DBUILD_BENCHMARKS=OFF",
@@ -54,31 +96,59 @@ def main() -> int:
         if args.cxx:
             configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
         run(configure)
+        # The runtime is no longer header-only: libabix-runtime is a small shared
+        # support library that owns the process-wide RCU/domain state, so it must
+        # be built before the install step can copy it.
+        run([cmake, "--build", build, "--config", "Release"])
         run([cmake, "--install", build, "--prefix", prefix])
 
         with open(os.path.join(consumer, "CMakeLists.txt"), "w", encoding="utf-8") as handle:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
-                "project(abix_runtime_consumer LANGUAGES CXX)\n"
-                "find_package(ABIX 0.3 CONFIG REQUIRED)\n"
+                "project(abix_runtime_consumer LANGUAGES C CXX)\n"
+                "find_package(ABIX 0.4.0 CONFIG REQUIRED)\n"
+                'if(NOT EXISTS "${ABIX_OWNER_HANDLE_JSON}")\n'
+                '  message(FATAL_ERROR "missing ABIX owner handle metadata: ${ABIX_OWNER_HANDLE_JSON}")\n'
+                "endif()\n"
                 "add_executable(consumer main.cpp)\n"
                 "target_link_libraries(consumer PRIVATE ABIX::runtime)\n"
+                "add_executable(c_consumer c_consumer.c)\n"
+                "target_link_libraries(c_consumer PRIVATE ABIX::c)\n"
             )
         with open(os.path.join(consumer, "main.cpp"), "w", encoding="utf-8") as handle:
             handle.write(
                 "#include <SKL/ABIX/ABIX.h>\n"
                 "#include <stdio.h>\n"
                 "int main() {\n"
-                "    const auto id = skl::abix::model::canonical_type_id(\"prim:i32\");\n"
-                "    printf(\"runtime package ok %llu\\n\", static_cast<unsigned long long>(id.lo));\n"
+                '    const auto id = skl::abix::model::canonical_type_id("prim:i32");\n'
+                "    // Touch both state-owner libraries so the installed umbrella is\n"
+                "    // verified to link rcu and pool, not just headers.\n"
+                "    const auto module = skl::abix::poly::next_module_instance_id();\n"
+                "    (void)skl::abix::runtime::SlotPool::instance();\n"
+                '    printf("runtime package ok %llu %llu\\n", static_cast<unsigned long long>(id.lo),\n'
+                "        static_cast<unsigned long long>(module));\n"
+                "    return 0;\n"
+                "}\n"
+            )
+
+        with open(os.path.join(consumer, "c_consumer.c"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/CAPI.h>\n"
+                "#include <stdio.h>\n"
+                "int main(void) {\n"
+                "    if (abix_runtime_abi_version() != ABIX_RUNTIME_ABI_VERSION) return 1;\n"
+                "    if (abix_runtime_process() == NULL) return 2;\n"
+                '    printf("c api package ok\\n");\n'
                 "    return 0;\n"
                 "}\n"
             )
 
         configure = [
             cmake,
-            "-S", consumer,
-            "-B", os.path.join(consumer, "build"),
+            "-S",
+            consumer,
+            "-B",
+            os.path.join(consumer, "build"),
             f"-DCMAKE_PREFIX_PATH={prefix}",
             "-DCMAKE_DISABLE_FIND_PACKAGE_fmt=TRUE",
             "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
@@ -86,13 +156,27 @@ def main() -> int:
         ]
         if args.cxx:
             configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
+        if args.cc:
+            configure.append(f"-DCMAKE_C_COMPILER={args.cc}")
         run(configure)
         run([cmake, "--build", os.path.join(consumer, "build")])
         result = run([os.path.join(consumer, "build", "consumer")])
         if "runtime package ok" not in result.stdout:
             print("  [FAIL] runtime package consumer did not run")
             return 1
-        print("  [PASS] runtime-only ABIX package configured, built and ran without fmt")
+        result = run([os.path.join(consumer, "build", "c_consumer")])
+        if "c api package ok" not in result.stdout:
+            print("  [FAIL] ABIX::c consumer did not run")
+            return 1
+        print("  [PASS] runtime-only ABIX package configured, built and ran without fmt (C++ and C)")
+
+        # v0.4.0 is the breaking runtime/ABI boundary. The package version file
+        # must reject the previous 0.3.x line and future 0.5.x requests, while
+        # accepting the current 0.4.0 line.
+        if not expect_version_rejected(cmake, prefix, "0.3.4", work, args.cxx):
+            return 1
+        if not expect_version_rejected(cmake, prefix, "0.5.0", work, args.cxx):
+            return 1
 
         # The same runtime target must be consumable from a parent project via
         # add_subdirectory, without installing or building AMC or its tests/DLLs.
@@ -102,7 +186,7 @@ def main() -> int:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_subproject_consumer LANGUAGES CXX)\n"
-                "set(ABIX_BUILD_RUNTIME_ONLY ON CACHE BOOL \"\" FORCE)\n"
+                'set(ABIX_BUILD_RUNTIME_ONLY ON CACHE BOOL "" FORCE)\n'
                 f"add_subdirectory({os.path.abspath(args.source_root)} abix)\n"
                 "add_executable(consumer main.cpp)\n"
                 "target_link_libraries(consumer PRIVATE ABIX::runtime)\n"
@@ -110,12 +194,14 @@ def main() -> int:
         with open(os.path.join(subproject, "main.cpp"), "w", encoding="utf-8") as handle:
             handle.write(
                 "#include <SKL/ABIX/Model/ABI.h>\n"
-                "int main() { return skl::abix::model::i32 == skl::abix::model::canonical_type_id(\"prim:i32\") ? 0 : 1; }\n"
+                'int main() { return skl::abix::model::i32 == skl::abix::model::canonical_type_id("prim:i32") ? 0 : 1; }\n'
             )
         configure = [
             cmake,
-            "-S", subproject,
-            "-B", os.path.join(subproject, "build"),
+            "-S",
+            subproject,
+            "-B",
+            os.path.join(subproject, "build"),
             "-DCMAKE_BUILD_TYPE=Release",
         ]
         if args.cxx:

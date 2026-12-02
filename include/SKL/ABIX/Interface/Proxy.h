@@ -44,7 +44,7 @@
  *   public:
  *       using Base::Base;
  *       int32_t area() const noexcept { return this->template call<int(*)(const void*)>(ShapeTraits::slots.area); }
- *       InterfaceStatus area(int32_t& out) const noexcept {
+ *       Status area(int32_t& out) const noexcept {
  *           return this->template call_checked<int(*)(const void*)>(out, ShapeTraits::slots.area);
  *       }
  *   };
@@ -83,13 +83,13 @@ public:
     // Bind through an in-process registry. The status is retained; use
     // `status()` or `valid()` to observe it (bind never throws or aborts).
     template<size_t RegistryCapacity>
-    UniqueInterfaceProxy(const InterfaceRegistry<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
+    UniqueInterfaceProxy(const InterfaceCatalog<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
         uint32_t version = Traits::version) noexcept {
         (void)bind(registry, object, concrete_type, version);
     }
 
     template<size_t RegistryCapacity>
-    InterfaceStatus bind(const InterfaceRegistry<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
+    Status bind(const InterfaceCatalog<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
         uint32_t version = Traits::version) noexcept {
         _status = _ref.resolve(registry, object, concrete_type, Traits::id, version, Traits::signatures);
         return _status;
@@ -98,7 +98,7 @@ public:
     // Bind directly to a provider-owned adapter table (a discovered module's
     // manifest). The caller must keep the module loaded (hold its lease) for as
     // long as the proxy is used.
-    InterfaceStatus bind_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
+    Status bind_methods(InterfaceId interface_id, uint32_t version, const InterfaceMethod *methods,
         uint32_t method_count, void *object) noexcept {
         if (interface_id != Traits::id) {
             _ref.clear();
@@ -112,7 +112,7 @@ public:
         return _status;
     }
 
-    InterfaceStatus status() const noexcept { return _status; }
+    Status status() const noexcept { return _status; }
     bool valid() const noexcept { return _status == InterfaceStatus::ok && _ref.valid(); }
 
     void *object() const noexcept { return _ref.object(); }
@@ -122,7 +122,7 @@ public:
 
     // Verify that `slot` is bound. The contract signature was checked when the
     // proxy was bound; provider signatures are not retained per proxy.
-    InterfaceStatus verify(uint32_t slot) const noexcept {
+    Status verify(uint32_t slot) const noexcept {
         if (slot >= slot_capacity || !_ref.bound(slot)) return InterfaceStatus::method_not_found;
         return InterfaceStatus::ok;
     }
@@ -146,7 +146,7 @@ protected:
     // `method_not_found` instead of performing an unsafe call, so a legitimate
     // result can never be confused with a failure.
     template<typename Fn, typename R, typename... Args>
-    InterfaceStatus call_checked(R &out, uint32_t slot, Args &&...args) const noexcept {
+    Status call_checked(R &out, uint32_t slot, Args &&...args) const noexcept {
         const Fn fn = _ref.template method<Fn>(slot);
         if (fn == nullptr) return InterfaceStatus::method_not_found;
         out = fn(_ref.object(), std::forward<Args>(args)...);
@@ -155,14 +155,14 @@ protected:
 
 private:
     InterfaceSlotCache<slot_capacity> _ref;
-    InterfaceStatus _status = InterfaceStatus::interface_not_found;
+    Status _status = InterfaceStatus::interface_not_found;
 };
 
 // Build a shared adapter table from the registry. The caller owns the table and
 // must keep it alive for every SharedInterfaceProxy that references it.
 template<typename Traits, size_t RegistryCapacity>
-InterfaceStatus make_shared_slot_table(InterfaceSlotTable<Traits::signatures.size()> &table,
-    const InterfaceRegistry<RegistryCapacity> &registry, model::TypeId concrete_type,
+Status make_shared_slot_table(InterfaceSlotTable<Traits::signatures.size()> &table,
+    const InterfaceCatalog<RegistryCapacity> &registry, model::TypeId concrete_type,
     uint32_t version = Traits::version) noexcept {
     const auto *impl = registry.find(concrete_type, Traits::id, version);
     if (impl == nullptr) {
@@ -175,8 +175,8 @@ InterfaceStatus make_shared_slot_table(InterfaceSlotTable<Traits::signatures.siz
 }
 
 template<typename Traits>
-InterfaceStatus make_shared_slot_table(InterfaceSlotTable<Traits::signatures.size()> &table,
-    const InterfaceMethod *methods, uint32_t method_count) noexcept {
+Status make_shared_slot_table(InterfaceSlotTable<Traits::signatures.size()> &table, const InterfaceMethod *methods,
+    uint32_t method_count) noexcept {
     return table.build(methods, method_count, Traits::signatures);
 }
 
@@ -198,12 +198,12 @@ public:
     SharedInterfaceProxy(const Table &table, void *object) noexcept { (void)bind(table, object); }
 
     template<size_t RegistryCapacity>
-    SharedInterfaceProxy(const InterfaceRegistry<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
+    SharedInterfaceProxy(const InterfaceCatalog<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
         Table &table, uint32_t version = Traits::version) noexcept {
         (void)bind(registry, object, concrete_type, table, version);
     }
 
-    InterfaceStatus bind(const Table &table, void *object) noexcept {
+    Status bind(const Table &table, void *object) noexcept {
         _table = &table;
         _object = object;
         _status = (object != nullptr && table.valid()) ? InterfaceStatus::ok : InterfaceStatus::invalid_table;
@@ -211,7 +211,7 @@ public:
     }
 
     template<size_t RegistryCapacity>
-    InterfaceStatus bind(const InterfaceRegistry<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
+    Status bind(const InterfaceCatalog<RegistryCapacity> &registry, void *object, model::TypeId concrete_type,
         Table &table, uint32_t version = Traits::version) noexcept {
         _table = nullptr;
         _object = nullptr;
@@ -220,8 +220,7 @@ public:
         return bind(table, object);
     }
 
-    InterfaceStatus bind_methods(
-        Table &table, const InterfaceMethod *methods, uint32_t method_count, void *object) noexcept {
+    Status bind_methods(Table &table, const InterfaceMethod *methods, uint32_t method_count, void *object) noexcept {
         _table = nullptr;
         _object = nullptr;
         _status = make_shared_slot_table<Traits>(table, methods, method_count);
@@ -229,7 +228,7 @@ public:
         return bind(table, object);
     }
 
-    InterfaceStatus status() const noexcept { return _status; }
+    Status status() const noexcept { return _status; }
     bool valid() const noexcept {
         return _status == InterfaceStatus::ok && _object != nullptr && _table != nullptr && _table->valid();
     }
@@ -239,7 +238,7 @@ public:
     uint32_t version() const noexcept { return valid() ? Traits::version : 0; }
     uint32_t method_count() const noexcept { return _table != nullptr ? _table->method_count() : 0; }
 
-    InterfaceStatus verify(uint32_t slot) const noexcept {
+    Status verify(uint32_t slot) const noexcept {
         return _table != nullptr && _table->bound(slot) ? InterfaceStatus::ok : InterfaceStatus::method_not_found;
     }
 
@@ -256,7 +255,7 @@ protected:
     }
 
     template<typename Fn, typename R, typename... Args>
-    InterfaceStatus call_checked(R &out, uint32_t slot, Args &&...args) const noexcept {
+    Status call_checked(R &out, uint32_t slot, Args &&...args) const noexcept {
         const Fn fn = method<Fn>(slot);
         if (fn == nullptr) return InterfaceStatus::method_not_found;
         out = fn(_object, std::forward<Args>(args)...);
@@ -266,7 +265,7 @@ protected:
 private:
     void *_object = nullptr;
     const Table *_table = nullptr;
-    InterfaceStatus _status = InterfaceStatus::interface_not_found;
+    Status _status = InterfaceStatus::interface_not_found;
 };
 
 }   // namespace skl::abix::poly

@@ -46,6 +46,11 @@ inline T load_relaxed(const T *p) noexcept {
     return __atomic_load_n(p, __ATOMIC_RELAXED);
 }
 
+template<typename T>
+inline T load_seq_cst(const T *p) noexcept {
+    return __atomic_load_n(p, __ATOMIC_SEQ_CST);
+}
+
 template<typename T, typename V>
 inline void store_release(T *p, V v) noexcept {
     __atomic_store_n(p, static_cast<T>(v), __ATOMIC_RELEASE);
@@ -54,6 +59,11 @@ inline void store_release(T *p, V v) noexcept {
 template<typename T, typename V>
 inline void store_relaxed(T *p, V v) noexcept {
     __atomic_store_n(p, static_cast<T>(v), __ATOMIC_RELAXED);
+}
+
+template<typename T, typename V>
+inline void store_seq_cst(T *p, V v) noexcept {
+    __atomic_store_n(p, static_cast<T>(v), __ATOMIC_SEQ_CST);
 }
 
 // Return the value *after* the update (`__atomic_add_fetch`/`sub_fetch`).
@@ -68,8 +78,23 @@ inline T dec_relaxed(T *p) noexcept {
 }
 
 template<typename T>
+inline T dec_acq_rel(T *p) noexcept {
+    return __atomic_sub_fetch(p, T{1}, __ATOMIC_ACQ_REL);
+}
+
+template<typename T>
+inline T dec_seq_cst(T *p) noexcept {
+    return __atomic_sub_fetch(p, T{1}, __ATOMIC_SEQ_CST);
+}
+
+template<typename T>
 inline T inc_acq_rel(T *p) noexcept {
     return __atomic_add_fetch(p, T{1}, __ATOMIC_ACQ_REL);
+}
+
+template<typename T>
+inline T inc_seq_cst(T *p) noexcept {
+    return __atomic_add_fetch(p, T{1}, __ATOMIC_SEQ_CST);
 }
 
 template<typename T, typename V>
@@ -83,6 +108,11 @@ inline T exchange_acq_rel(T *p, V v) noexcept {
 template<typename T>
 inline bool compare_exchange(T *p, T &expected, T desired) noexcept {
     return __atomic_compare_exchange_n(p, &expected, desired, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+
+template<typename T>
+inline bool compare_exchange_acq_rel(T *p, T &expected, T desired) noexcept {
+    return __atomic_compare_exchange_n(p, &expected, desired, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
 template<typename T>

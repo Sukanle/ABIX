@@ -166,18 +166,18 @@ flowchart TD
 
 两条约束界定了这条边界。
 
-1. **`runtime::Registry` 是 `AbiModule` 的投影，不是另一套类型系统。** 投影可以丢信息，但不能创造 ABI 事实。AMC 知道类型名字、TypeID、布局、字段、source origin 与 diagnostics； Runtime 只需要 TypeID、LayoutHash 与 runtime 指针。这种缩减是合法的 lower。Runtime 不得自行定义新的 TypeID 或 LayoutHash。
+1. **`runtime::TypeRegistry` 是 `AbiModule` 的投影，不是另一套类型系统。** 投影可以丢信息，但不能创造 ABI 事实。AMC 知道类型名字、TypeID、布局、字段、source origin 与 diagnostics； Runtime 只需要 TypeID、LayoutHash 与 runtime 指针。这种缩减是合法的 lower。Runtime 不得自行定义新的 TypeID 或 LayoutHash。
 
 2. **`AbiModule` → `.abix` / Runtime 投影是单向的。** 不允许 AMC 认为 `Foo` 的 ABI 是 A、 Runtime 认为是 B、LLDB 认为是 C、Package Manager 认为是 D。
 
-一致性：`ModuleDescriptor` 同时携带 runtime 投影与 AMC 生成的 canonical 数组。`runtime::Registry::register_module()` 直接 import canonical 的 `TypeDesc`/`TypeLayout` 数据，不再重建；`valid()` 校验 runtime 投影与 canonical 数据在 `type_id`、`size`、`align`、`layout_hash` 上严格一致。
+一致性：`ModuleDescriptor` 同时携带 runtime 投影与 AMC 生成的 canonical 数组。`runtime::TypeRegistry::register_module()` 直接 import canonical 的 `TypeDesc`/`TypeLayout` 数据，不再重建；`valid()` 校验 runtime 投影与 canonical 数据在 `type_id`、`size`、`align`、`layout_hash` 上严格一致。
 
 ```mermaid
 flowchart TD
     ast["Clang AST"] --> amc["AMC"] --> module["AbiModule"]
     module --> types["amc_types[]<br/>(runtime 投影)"]
     module --> canon["amc_canonical_types[]<br/>amc_canonical_layouts[]<br/>(唯一 ABI 真相)"]
-    canon --> registry["runtime::Registry<br/>(直接 import canonical 数据)"]
+    canon --> registry["runtime::TypeRegistry<br/>(直接 import canonical 数据)"]
 ```
 
 ### 边界风险清单
@@ -273,13 +273,13 @@ flowchart TD
 核心库实现注册层、解析层、调用层、资源层与卸载安全层。
 
 1. **注册宏与调用约定。** `Cdecl`、`Stdcall` 作为 `cc::tag` 在编译期混入签名哈希，错误调用约定在解析期报 `sig_mismatch`，而不是运行时崩溃。
-2. **类型化句柄。** `dll::Function<Sig, CC>` 把 `(库, 名字, 版本)` 封装起来；`operator()` 自动进出读侧临界区，错误统一收敛到线程本地 `last_error()`。
-3. **签名与类型哈希。** `type_sig` 统一类型签名，为 `*_dll_ptr`、`runtime::Function` 特化复合哈希，让"对象归属哪个模块、如何被持有"也成为 ABI 的一部分。
+2. **类型化句柄。** `dll::Function<Sig, CC>` 把 `(库, 名字, 版本)` 封装起来；`operator()` 自动进出读侧临界区；需要错误信息时用 `try_call()` 显式返回。
+3. **签名与类型哈希。** `type_sig` 统一类型签名，为 `*_dll_ptr`、`runtime::Closure` 特化复合哈希，让"对象归属哪个模块、如何被持有"也成为 ABI 的一部分。
 4. **版本共存与演进。** 同名多版本函数通过 `SKL_ABIX_VERSION` 并存，老、新客户端各取所需；`handle_id()` 在热重载前后稳定。
 5. **卸载安全（RCU/EBR）。** 把 Linux 内核 RCU 的思想移植到用户态，做成读者侧无锁的读写锁：读者进临界区不拿锁、彼此不阻塞，写者卸载前等所有在读线程退出（epoch + grace）再回收。它叠在"谁创建、谁释放"的 ownership/RAII 模型之上，是单线程生命周期管理在多线程下的适配。于是 `unload()` 就是标记、等读侧清空、回收。这个等待是**无界的**：读者若不离开临界区，写者就一直被阻塞；调用者的逃生口是 `force_unload()`，而它要求调用者已自行排除读者。原子操作全部使用编译器内建 `__atomic_*`，刻意避开 `<std::atomic>`，因为其布局随 STL 而异，会破坏跨模块 ABI。
 6. **查找加速。** 小表线性扫描；大表（≥64）使用开放寻址哈希索引，负载约 50%，加载时一次构建，运行时无初始化竞争。支持热点函数（80/20 场景）。
-7. **资源生命周期。** 借鉴 Rust 的 ownership/lifetime：`unique`/`ref`/`shared`/`weak`/ `dll::ViewPtr` 智能指针族内部是标准布局、可平凡拷贝的句柄加删除器，配合 DLL 端删除器与 `mem::alloc`/`mem::dealloc`。对象由 DLL 创建、也由 DLL 释放，所有权不逃逸出模块。生命周期先在单线程理顺，再交给 RCU 层处理多线程。
-8. **跨边界闭包。** `runtime::Function` 是固定 8 字节、可拷可移、带魔数校验的值，把宿主回调安全传入 DLL。
+7. **资源生命周期。** 借鉴 Rust 的 ownership/lifetime：`unique`/`ref`/`shared` 智能指针族内部是标准布局、可平凡拷贝的句柄加删除器，配合 DLL 端删除器与 `mem::alloc`/`mem::dealloc`。对象由 DLL 创建、也由 DLL 释放，所有权不逃逸出模块。生命周期先在单线程理顺，再交给 RCU 层处理多线程。
+8. **跨边界闭包。** `runtime::Closure` 是固定 8 字节、可拷可移、带魔数校验的值，把宿主回调安全传入 DLL。
 
 ### 阶段三 · MICS 双轨反射库
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Run the ABIX CTest suite.
 
-`ctest` covers every registered test: the unity `test_all` cases, the standalone
-suites (lease, STD contract, owner, interface, metadata, ...) and the CMake
-package test. AMC suites live in the AMC repository.
+`ctest` covers every registered test: the aggregate `test_all` binary (sources
+grouped by module under `test/`), the compile-time variants (`rcu_stats_test`,
+`logging_single_thread_test`, optional Quill) and the CMake package test. AMC
+suites live in the AMC repository.
 
 Usage:
     python tools/run_test.py
@@ -51,7 +52,7 @@ def run_ctest(build_dir: Path) -> int:
 
 
 def run_catch2_tests(build_dir: Path) -> int:
-    """Run only the unity `test_all` executable (quick smoke)."""
+    """Run only the aggregate `test_all` executable (quick smoke)."""
     print("\n" + "=" * 60, flush=True)
     print("Catch2 test_all (quick smoke)", flush=True)
     print("=" * 60, flush=True)
@@ -76,7 +77,7 @@ def main() -> int:
     parser.add_argument(
         "--catch2",
         action="store_true",
-        help="Run only the test_all unity executable (quick smoke, not the full CTest suite)",
+        help="Run only the test_all aggregate executable (quick smoke, not the full CTest suite)",
     )
     args = parser.parse_args()
 

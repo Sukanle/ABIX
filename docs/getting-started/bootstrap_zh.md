@@ -401,10 +401,10 @@ Bootstrap 内核是 TCB（可信计算基）。类似 BIOS/firmware 或 compiler
 - 从 C++ header 到 `.abix` 再到静态 Runtime descriptor 的生成链路；
 - Type、field、function、layout、`Hash128` 与 Symbol metadata；
 - namespace、alias、bitfield、继承、访问级别、模板特化与调用约定的提取；
-- `runtime::Registry` 注册、`TypeId` 查询与 canonical registry bridge；
+- `runtime::TypeRegistry` 注册、`TypeId` 查询与 canonical registry bridge；
 - Compat / Map IR 与 `MapPrivate` constexpr 操作计划；
 - 独立 provider 进程与 JSON-lines IPC；
-- `self.abic.toml` 可从干净目录生成 `amc_core.abix`，生成的 C++ descriptor 注册进 `runtime::Registry`；`type_of<amc::AbiModule>()`、`type_of<amc::MapOperation>()` 与 `type_of<amc::CompatibilityRecord>()` 均可查询。
+- `self.abic.toml` 可从干净目录生成 `amc_core.abix`，生成的 C++ descriptor 注册进 `runtime::TypeRegistry`；`type_of<amc::AbiModule>()`、`type_of<amc::MapOperation>()` 与 `type_of<amc::CompatibilityRecord>()` 均可查询。
 
 ### 自举边界
 
@@ -414,7 +414,7 @@ AMC 的验证表明，已编译的 AMC stage 能解析自身 core IR，并生成
 
 1. `SKL/ABIX/self.abic.toml` 覆盖 Type、Registry、Map、Bootstrap 与 RCU/EBR 核心类型。
 2. AMC 从干净构建目录生成 `build/abix_self.abix`，并生成消费者使用的 `abix_self_metadata.hpp`。
-3. 生成的 `ModuleDescriptor` 通过 `runtime::Registry::register_module()` 接入；`metadata::Registry::bootstrap_self()` 中仅保留两条 Bootstrap Kernel wire record 作为 TCB。
+3. 生成的 `ModuleDescriptor` 通过 `runtime::TypeRegistry::register_module()` 接入；`metadata::TypeRegistry::bootstrap_self()` 中仅保留两条 Bootstrap Kernel wire record 作为 TCB。
 4. 闭环消费者验证 `type_of<TypeInfo>()`、`type_of<RegistryEntry>()`、按 TypeId/名称 lookup、canonical registry bridge，以及生成 descriptor 的 size/align 与本机类型一致。
 5. `ThreadState`、`RetiredNode`、`RetiredBatch`、`Epoch` 与 `rcu::Domain` 已纳入 artifact；运行时类型 metadata 来自生成的 module，而非手写 metadata；Bootstrap Kernel 的两条自描述 wire record 是唯一刻意保留的 TCB。
 
@@ -430,7 +430,7 @@ ABIX Runtime 自举里程碑均已完成。
 | M1 —— `.abix` v0        | Header、Type/Field/Function Table（首版 inline 顺序序列化）；`write_abix` / `read_abix` round-trip；`amc inspect` / `amc validate`；Section Directory 与 String Table 去重、offset/index 引用、length、flags 与 optional section；ABI Identity、Target、Hash Table、Symbol Table section | 已完成 |
 | M2 —— Bootstrap Kernel  | `BootImage`、`BootRecord` 与 loader；无 allocator、无 Registry、无 RCU、无 ABIX API；以显式 endianness 与 padding 定义 wire format                                                                                                                                                       | 已完成 |
 | M3 —— Runtime Registry  | Type registration、lookup、validation；打通 `Bootstrap → Registry → Type lookup` 闭环；Registry 自描述（`RegistryEntry` / `metadata::Bootstrap`）                                                                                                                                        | 已完成 |
-| M4 —— Type Self-hosting | 为 ABIX 核心类型建立正式 `.abic` self-description 配置；AMC 生成核心类型、`RegistryEntry`、`TypeDescriptor` 的 `.abix` metadata；静态 descriptor 注册进 `runtime::Registry`；验证 `runtime::Registry::type_of<TypeDesc>()` 能返回自身 metadata                                           | 已完成 |
+| M4 —— Type Self-hosting | 为 ABIX 核心类型建立正式 `.abic` self-description 配置；AMC 生成核心类型、`RegistryEntry`、`TypeDescriptor` 的 `.abix` metadata；静态 descriptor 注册进 `runtime::TypeRegistry`；验证 `runtime::TypeRegistry::type_of<TypeDesc>()` 能返回自身 metadata                                   | 已完成 |
 | M5 —— Compat            | HashDescriptor、Hash Domain、算法版本与 RuntimeKey 分层模型；`TypeHash`、`LayoutHash`、`SignatureHash` 与兼容性检查                                                                                                                                                                      | 已完成 |
 | M6 —— Runtime Map       | `MapInfo` 与 dynamic Map 的运行时转换                                                                                                                                                                                                                                                    | 已完成 |
 | M7 —— RCU / EBR         | AMC 提取 `ThreadState`、`Epoch`、`RetiredNode` 的布局与成员关系；将 RCU/EBR 类型注册进 Runtime Registry；完成 `ABIX Registry → ABIX RCU → ABIX Registry` 初始化闭环；验证 lookup 与 retire 不依赖未注册 metadata                                                                         | 已完成 |

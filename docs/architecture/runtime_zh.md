@@ -33,7 +33,7 @@ graph LR
 
 ## 注册表
 
-`runtime::Registry` 持有所有已加载模块的 ABI 事实，并在加载期校验：
+`runtime::TypeRegistry` 持有所有已加载模块的 ABI 事实，并在加载期校验：
 
 - canonical `TypeDesc` / `TypeLayout` 是唯一 ABI 事实；
 - 同一 module version 内共享 TypeID 必须携带相同 `LayoutHash`（兼容重复去重，冲突拒绝）；更新的 version 可以携带不同 layout，作为独立 entry 共存；
@@ -73,7 +73,7 @@ sequenceDiagram
     Loader-->>App: loaded module
 ```
 
-加载器定位内嵌在二进制中的 ABIX Metadata Region，将其 materialize 为 `ModuleDescriptor` 并注册到 `runtime::Registry`。此后所有类型查找都从注册表解析，不再重新解析 section。
+加载器定位内嵌在二进制中的 ABIX Metadata Region，将其 materialize 为 `ModuleDescriptor` 并注册到 `runtime::TypeRegistry`。此后所有类型查找都从注册表解析，不再重新解析 section。
 
 ## 函数调用时序
 
@@ -84,7 +84,7 @@ sequenceDiagram
     participant FunctionTable as 函数表
     participant NativeFunction as 原生函数
 
-    User->>dll::Function: operator()(args...)
+    User->>dll::Function: call(args...)
     dll::Function->>FunctionTable: read function pointer
     FunctionTable-->>dll::Function: function pointer
     dll::Function->>NativeFunction: direct call(args...)

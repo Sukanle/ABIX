@@ -63,7 +63,7 @@ ABIX 0.3.0 — Ecosystem                 AMC 拆分 + 其他项目建立在 ABIX
 
 本版本只修复现有行为、补测试和文档，不改变公共 ABI 或错误协议。
 
-- 修复 `last_error()` 的线程局部实现，明确 per-thread / per-DSO 语义。
+- 删除 TLS `last_error()` 通道，调用方使用显式 `CallError`/`Status` 返回。
 - 为现有错误状态枚举补充显式数值和稳定 `to_string()`，不重编号。
 - 增加线程隔离、错误字符串、跨语言错误传播和 `[[error]]` 负面测试。
 - 明确 Zig 尚未投影错误集/错误联合。
@@ -86,14 +86,14 @@ ABIX 0.3.0 — Ecosystem                 AMC 拆分 + 其他项目建立在 ABIX
 
 ### ABIX 0.2.3 — Runtime-only package
 
-让 header-only runtime 及其 CMake 包不再依赖 AMC 工具链：
+让进程级运行时支持库及其 CMake 包不再依赖 AMC 工具链：
 
 - `ABIX::runtime` 和 ABIX 包元数据可在没有 AMC、LLVM/Clang、fmt 的环境中安装。
 - `ABIX_BUILD_RUNTIME_ONLY=ON` 跳过 AMC、测试、benchmark 和 DLL。
 - `ABIXConfig.cmake` 只在请求 format/ABI/metadata/tools component 或完整聚合目标时解析 fmt。
 - 作为子项目时，测试、benchmark、AMC、DLL variants 和 bundled MICS 安装默认关闭，且不再强制覆盖 `MICS_INSTALL`。
 - 新增不依赖 fmt 的 `ABIX::runtime` 安装消费测试。
-- 日志增加显式 `LogState`、ABIX 原子 sink/阈值注册、运行时过滤、带长度的 `LogRecord` 回调，以及回调 / 跨 DLL 所有权规则文档；`ABIX_LOG_THREAD_SAFE` 可选择默认线程安全配置或固定 sink/单线程策略。
+- 日志增加显式 `LogState`、ABIX 原子 sink/阈值注册、运行时过滤、带长度的 `LogRecord` 回调，以及回调 / 跨 DLL 所有权规则文档；便利 `LogState` 线程安全；`SingleThreadedLogState` 是显式的固定 sink 策略。
 
 `.abix` 格式、`TypeID` 和公共 ABI 不变。
 
@@ -183,7 +183,10 @@ ABIX 的发展方向之一是 AI-native ABI toolchain：显式 ABI 模型为 AI 
 - metadata image 的运行时 materialization。
 - ABI 适配 / shimming。
 - 带差分语义验证的动态语言边界层。
-- **有界的读者注册表** —— 把"只增不减"的读者链表换成固定容量 + 槽复用的每线程槽位数组（liburcu `rcu_register_thread`/`unregister` 的形态）。现状:曾经调用过 `enter()` 的线程会留下一个 `epoch == 0` 的节点,而 `readers_passed()` 在**每一次**宽限期轮询中都遍历全部节点:实测约 **3.4 ns/节点**(10 线程 ≈ 12 ns、1,000 ≈ 2 µs、10,000 ≈ **34 µs/次轮询**),另有每线程一次**永不归还** 的分配。线程反复创建/销毁的宿主会无界地同时付这两笔。槽位永不释放,因此"摘链 vs 并发无锁遍历" 的 UAF 风险从构造上消失;代价是需要一个文档化的**最大线程数**与注册路径上的槽分配器。*不*采用那个显而易见的替代方案:**两个**遍历者都是无锁的(`readers_passed()` 与 `try_collect()`), 所以"摘链 + 延迟释放"并不更简单——要么把写锁贯穿一次遍历(会堵住推进权自旋),要么为扫描引入第二个发布 epoch。触发条件:出现反复重建线程的宿主(每请求一线程的服务器、重建 worker 池)。在那之前,`stats().registered_threads` 让这一增长可观测;本项不在任何版本线上。
+
+## 已交付
+
+- **有界的读者注册表** —— 以固定读者槽位表（`SKL_ABIX_RCU_MAX_READERS`，默认 4096）交付。槽位在首次 `enter()` 时认领、线程退出时释放，因此 `readers_passed()` 只扫描已认领的高水位范围，线程 churn 既不增长内存也不延长轮询。容量是每个镜像的构建期选择；运行时布局校验会拒绝与 `libabix-runtime` 不一致的 DSO，而不是索引错误的表。`stats().registered_threads` 报告当前认领的槽位数。
 
 ## 发布历史
 

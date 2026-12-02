@@ -70,12 +70,14 @@ Core ABI model, format, and API documentation.
 | ------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
 | [abix.md](abix/abix.md)                     | [abix_zh.md](abix/abix_zh.md)                     | the canonical `.abix` artifact format                         |
 | [api.md](abix/api.md)                       | [api_zh.md](abix/api_zh.md)                       | full C++ API reference                                        |
+| [new-bridge.md](abix/new-bridge.md)         | [new-bridge_zh.md](abix/new-bridge_zh.md)         | opt-in process-wide `operator new`/`delete` bridge            |
 | [interface.md](abix/interface.md)           | [interface_zh.md](abix/interface_zh.md)           | the Interface layer: contracts, proxies, discovery, Owner ABI |
 | [lease.md](abix/lease.md)                   | [lease_zh.md](abix/lease_zh.md)                   | the cross-language lease C ABI and Host-owned registry        |
 | [std.md](abix/std.md)                       | [std_zh.md](abix/std_zh.md)                       | ABIX-STD cross-language ABI primitives                        |
 | [safety.md](abix/safety.md)                 | [safety_zh.md](abix/safety_zh.md)                 | S1/S2 safety metadata decision and checked/enforced boundary  |
 | [metadata_modes.md](abix/metadata_modes.md) | [metadata_modes_zh.md](abix/metadata_modes_zh.md) | three metadata modes: Debug / Release / RelWithDebInfo        |
-| [v0.4-migration.md](abix/v0.4-migration.md) | [v0.4-migration_zh.md](abix/v0.4-migration_zh.md) | v0.3.x to v0.4.0 layout changes and the AMC/ABIX lockstep     |
+
+The v0.4.0 STD layout break is summarized in [`std.md`](abix/std.md).
 
 ## Languages
 

@@ -20,6 +20,8 @@ C++ 虚调用并不只是从对象取出一个函数指针：它可能涉及多�
 
 这些是**契约而非布局事实**：它们不会改变 `TypeID` / `LayoutHash` / `ABIHash`。接口也可以写入 Metadata Region（扩展 kind 7–11），供消费端在运行时发现。
 
+**签名信任模型（SIG-02）。** `InterfaceMethodEntry.signature` 是 provider 提供的 checksum，`bind()` 只把它与消费端期望的哈希比较。它能发现无意漂移——过期的生成代码、错误的 adapter 表、版本混用——但**不是 ABI proof**：恶意 provider、谎报 method table 的 provider 或哈希碰撞不在其防护范围内。更强保证需要签名 artifact/manifest 与进程内公钥校验，属于独立设计。
+
 ## 与 C++ 虚函数对比
 
 同一件事——三个形状各自算面积，再对一组形状做多态调用——两种写法。左栏是 C++ 原生虚函数，右栏是 ABIX Interface；两段程序都输出 `area=9`、`area=12`、`area=10`，都能直接编译运行。
@@ -126,7 +128,7 @@ constexpr TypeId square_id{0x11, 0x00};
 constexpr TypeId rectangle_id{0x12, 0x00};
 constexpr TypeId triangle_id{0x13, 0x00};
 
-InterfaceStatus register_shape(InterfaceRegistry<4> &registry, TypeId type, const InterfaceMethod *methods) {
+Status register_shape(InterfaceCatalog<4> &registry, TypeId type, const InterfaceMethod *methods) {
     return registry.add({ShapeTraits::id, type, methods, 1, ShapeTraits::version, 0});
 }
 
@@ -134,7 +136,7 @@ int main() {
     const InterfaceMethod square_methods[] = {{area_sig, interface_entry(&square_area), 0, 0}};
     const InterfaceMethod rectangle_methods[] = {{area_sig, interface_entry(&rectangle_area), 0, 0}};
     const InterfaceMethod triangle_methods[] = {{area_sig, interface_entry(&triangle_area), 0, 0}};
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     if (register_shape(registry, square_id, square_methods) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, rectangle_id, rectangle_methods) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, triangle_id, triangle_methods) != InterfaceStatus::ok) return 1;
@@ -227,7 +229,7 @@ int main() {
             ShapeTraits, area, &Box::area),
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     registry.add({ShapeTraits::id, box_id, methods,
         1, ShapeTraits::version, 0});
 
@@ -279,7 +281,7 @@ int main() {
 | 维度            | ABIX Interface                                                                          | ngcpp/proxy                                                             |
 | --------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | 抽象单位        | `InterfaceId` + 版本 + 有序方法签名 + 类型化 slot                                       | 由 convention / dispatch / overload 组合出的 facade                     |
-| provider 适配   | 显式 `InterfaceRegistry` 注册 + provider 持有的 adapter 表                              | 编译期隐式满足：传入的指针类型必须能通过 facade 检查                    |
+| provider 适配   | 显式 `InterfaceCatalog` 注册 + provider 持有的 adapter 表                               | 编译期隐式满足：传入的指针类型必须能通过 facade 检查                    |
 | 绑定方式        | 运行时 `bind` / `bind_methods` 解析一次，之后使用缓存的 slot                            | 没有 registry 或 resolve 步骤，直接从指针构造 proxy                     |
 | 分派方式        | 按 slot 缓存的 adapter，做原生间接调用                                                  | facade 生成的 dispatch/accessor，通过类型擦除指针调用                   |
 | 版本            | 显式契约版本；支持精确/最新版本选择及 `version_mismatch`                                | facade 类型由源码定义；没有运行时版本协商                               |
@@ -326,7 +328,7 @@ int main() {
 | ABIX `UniqueInterfaceProxy` |            `24 + 8N` | 无                             |         64 |         72 |
 | ABIX `SharedInterfaceProxy` |               **24** | `InterfaceSlotTable`：`8N + 8` |    24 + 48 |    24 + 56 |
 | ABIX `InterfaceRef`         |           `32 + 24N` | 无                             |        152 |        176 |
-| ABIX `InterfaceRegistry<8>` |                    — | 464                            |     绑定期 |     绑定期 |
+| ABIX `InterfaceCatalog<8>`  |                    — | 464                            |     绑定期 |     绑定期 |
 
 `pro::proxy_view` 为 16–24 字节。ABIX 的 registry 和共享表属于设置/实现存储，不是每对象存储。对象很多时，`SharedInterfaceProxy` 是内存密度优先的选择：每对象一个 24 字节句柄，每实现一张 slot 表。对象很少时，`UniqueInterfaceProxy` 自包含、不需要共享表生命周期；当同类型的不同对象需要不同 adapter 表时，也必须使用 Unique。
 
@@ -373,7 +375,7 @@ int main() {
     const InterfaceMethod methods[] = {
         {{0xa1, 0x0}, interface_entry(&vec2_axis), /*slot*/ 0, /*flags*/ 0},
     };
-    InterfaceRegistry<8> registry;
+    InterfaceCatalog<8> registry;
     if (registry.add({ivec, vec2_id, methods, 1, /*version*/ 1, 0}) != InterfaceStatus::ok) return 1;
 
     // ③ 解析一次，之后每次调用都是普通原生间接调用。
@@ -390,7 +392,7 @@ int main() {
 
 ## 绑定期解析，调用期原生调用
 
-运行时设施刻意是*绑定期*的。`InterfaceRegistry` 保存「该具体类型实现了该接口」的记录；`InterfaceRef` 只解析一次并按 slot 缓存适配器入口，之后每次调用都是普通原生间接调用。runtime 不会变成通用 dispatch loop。
+运行时设施刻意是*绑定期*的。`InterfaceCatalog` 保存「该具体类型实现了该接口」的记录；`InterfaceRef` 只解析一次并按 slot 缓存适配器入口，之后每次调用都是普通原生间接调用。runtime 不会变成通用 dispatch loop。
 
 ```cpp
 #include "SKL/ABIX/Interface/Interface.h"
@@ -405,7 +407,7 @@ int vec2_axis(const void *self, int axis) { /* ... */ }
 const InterfaceMethod methods[] = {
     {{0xa1, 0x0}, interface_entry(&vec2_axis), /*slot*/ 0, /*flags*/ 0},
 };
-InterfaceRegistry<8> registry;
+InterfaceCatalog<8> registry;
 registry.add({ivec, vec2_id, methods, 1, /*version*/ 1, 0});
 
 // 查询一次，之后原生调用。
@@ -439,11 +441,12 @@ SKL_ABIX_DEFINE_MODULE_QUERY(&manifest)
 ```cpp
 ModuleControl control;
 control.name = "renderer";
-ModuleRegistry registry;
+control.id = next_module_instance_id();   // 由 loader 分配身份
+ModuleCatalog registry;
 registry.register_module(control, manifest);
 
 const auto *binding = registry.find_first(ivec, 1);
-auto bound = bind_interface(*binding, &object);   // 取模块租约
+auto bound = bind_interface_raw(*binding, &object);   // 取模块租约
 const auto axis = bound.ref.method<AxisFn>(0);
 int x = axis(bound.ref.object(), 0);
 
@@ -469,12 +472,14 @@ Interface ABI 说明「怎么调用对象」，Owner ABI 说明「谁拥有、�
 skl::abix::owner::handle h = make_owned(new Renderer, &destroy_renderer, control.id);
 
 // 消费端 adopt，并在对象存活期间持有模块租约。
-skl::abix::owner::ref object = skl::abix::owner::ref::adopt(h, &control);
+skl::abix::owner::guard object = skl::abix::owner::guard::adopt(h, control);
 // ... 通过 Interface binding 使用 object.object() ...
 // 释放时恰好调用一次 destroy_renderer，然后归还租约。
 ```
 
 Owner handle 会在释放前保持其创建模块处于加载状态，因此长期存活的对象不会比负责销毁它的模块更长寿。移动 handle 即转移所有权；重复释放为无操作。
+
+`owner::guard::adopt(handle, control)` 是唯一的 owning 构造入口，且 `ModuleControl` 必须以引用传入。模块已进入 draining（无法取得 lease）时返回无效 ref，且绝不会调用 destroy；API 刻意不提供“没有 lease 也能 adopt owned/copied handle”的重载。非 owning 场景使用 `adopt_borrowed()`/`borrow()`。生成的 `OwnerOf*` 包装必须遵守同一规则：没有 lease 就 drop 裸 handle 不是受支持的形态。
 
 ## 示例
 
@@ -538,7 +543,7 @@ Provider 侧：三个普通实现类，每个方法一个适配器（首参是�
 using demo::ShapeTraits;
 using skl::abix::model::TypeId;
 using skl::abix::poly::InterfaceMethod;
-using skl::abix::poly::InterfaceRegistry;
+using skl::abix::poly::InterfaceCatalog;
 using skl::abix::poly::InterfaceStatus;
 using skl::abix::poly::interface_entry;
 
@@ -604,14 +609,14 @@ const InterfaceMethod triangle_methods[] = {
         ShapeTraits::slots.perimeter, 0},
 };
 
-InterfaceStatus register_shape(
-    InterfaceRegistry<8> &registry, TypeId type, const InterfaceMethod *methods, uint32_t count) {
+Status register_shape(
+    InterfaceCatalog<8> &registry, TypeId type, const InterfaceMethod *methods, uint32_t count) {
     return registry.add({ShapeTraits::id, type, methods, count, ShapeTraits::version, 0});
 }
 
 int main() {
     // 注册：每个「实现类 → Shape 接口」一条记录。
-    InterfaceRegistry<8> registry;
+    InterfaceCatalog<8> registry;
     if (register_shape(registry, square_id, square_methods, 2) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, rectangle_id, rectangle_methods, 2) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, triangle_id, triangle_methods, 2) != InterfaceStatus::ok) return 1;
@@ -723,7 +728,7 @@ int main() {
     skl::abix::dll::Object lib;
     if (!lib.load("./libcanvas.so")) return 1;
 
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;   // 由加载方拥有的生命周期令牌
     control.name = "canvas";
     if (!discover_module(lib, control, registry).ok()) return 1;   // 校验清单 + 注册
@@ -737,7 +742,7 @@ int main() {
     void *object = const_cast<void *>(instance());
 
     {
-        auto bound = bind_interface(*binding, object);   // 取模块租约
+        auto bound = bind_interface_raw(*binding, object);   // 取模块租约
         if (!bound.valid()) return 1;
         const auto width = bound.ref.method<canvas::WidthFn>(0);
         printf("width=%d\n", width(bound.ref.object(), 0));   // width=1920
@@ -753,7 +758,7 @@ int main() {
 
 ### 示例 3 —— 一个接口的多个实现与版本共存
 
-不经过动态库时，直接把多个 provider 的 `ModuleManifest` 注册进 `ModuleRegistry`：
+不经过动态库时，直接把多个 provider 的 `ModuleManifest` 注册进 `ModuleCatalog`：
 
 ```cpp
 #include "SKL/ABIX/Interface/Interface.h"
@@ -762,7 +767,7 @@ using namespace skl::abix::poly;
 
 // manifest_v1 / manifest_v2 是各自 provider 的清单，都实现 kInterface；
 // 每个 manifest 内部持有自己的方法表（构造细节从略）。
-ModuleRegistry<> registry;
+ModuleCatalog<> registry;
 ModuleControl a;
 ModuleControl b;
 a.name = "a";
@@ -810,10 +815,10 @@ if (!skl::abix::owner::valid(raw)) return 1;
 
 {
     // 收养 + 租约：对象存活期间，负责销毁它的模块无法卸载。
-    const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, &control);
+    const skl::abix::owner::guard object = skl::abix::owner::guard::adopt(raw, control);
     if (registry.unregister_module(control.id) == ModuleStatus::busy) { /* 符合预期 */ }
 
-    auto bound = bind_interface(*binding, object.object());
+    auto bound = bind_interface_raw(*binding, object.object());
     const auto add = bound.ref.method<AddFn>(0);
     printf("add(2)=%d\n", add(bound.ref.object(), 2));   // add(2)=42
 }   // object 析构：调用创建方 destroy，然后归还租约
@@ -825,18 +830,20 @@ registry.unregister_module(control.id);   // 现在可以卸载
 
 以下符号由 `SKL/ABIX/ABIX.h` 引入；除 Owner ABI（`skl::abix::owner`）外，其余都在命名空间 `skl::abix::poly`。要单独引入整层，`#include "SKL/ABIX/Interface/Interface.h"`。
 
-| 头文件                                | 内容                                                                                                      |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `SKL/ABIX/Interface/Contract.h`       | 接口身份、`InterfaceMethod` / `InterfaceImplementation`、`InterfaceStatus`、`interface_entry`             |
-| `SKL/ABIX/Interface/Registry.h`       | `InterfaceRegistry` —— 绑定期实现的注册与解析                                                             |
-| `SKL/ABIX/Interface/Ref.h`            | `InterfaceRef` —— 一次解析、按槽位缓存的原生调用句柄                                                      |
-| `SKL/ABIX/Interface/Module.h`         | 固定入口 `abix_module_query_v1`、`ModuleManifest`、`validate_manifest`                                    |
-| `SKL/ABIX/Interface/Lease.h`          | `ModuleControl` 状态机与 RAII `ModuleLease`                                                               |
-| `SKL/ABIX/Interface/ModuleRegistry.h` | `ModuleRegistry` —— 动态发现模块的接口登记与查询                                                          |
-| `SKL/ABIX/Interface/Discovery.h`      | `discover_module` —— 加载 → 校验 → 注册                                                                   |
-| `SKL/ABIX/Interface/Owner.h`          | Owner ABI —— `handle` / `ref` 的借用/拥有/复制语义                                                        |
-| `SKL/ABIX/Interface/Proxy.h`          | C++ 代理 API —— `UniqueInterfaceProxy<Traits>`、`bind`/`call`、签名校验                                   |
-| `SKL/ABIX/Interface/Declaration.h`    | 声明糖 —— `SKL_ABIX_INTERFACE_DECLARE`；版本辅助宏 `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT` |
+| 头文件                               | 内容                                                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `SKL/ABIX/Interface/Contract.h`      | 接口身份、`InterfaceMethod` / `InterfaceImplementation`、`InterfaceStatus`、`interface_entry`                                 |
+| `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` —— 绑定期实现的注册与解析                                                                                  |
+| `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` —— 一次解析、按槽位缓存的原生调用句柄                                                                          |
+| `SKL/ABIX/Interface/Module.h`        | 固定入口 `abix_module_query_v1`、`ModuleManifest`、`validate_manifest`                                                        |
+| `SKL/ABIX/Interface/Lease.h`         | `ModuleControl` 状态机与 RAII `ModuleLease`                                                                                   |
+| `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` —— 动态发现模块的接口登记与查询                                                                               |
+| `SKL/ABIX/Interface/ModuleTable.h`   | `ModuleTable` —— host 实例表，锁不跨越 pin/unpin hook；`Reservation` 作为 unregister 门禁                                     |
+| `SKL/ABIX/Interface/Discovery.h`     | `discover_module` —— 加载 → 校验 → 注册                                                                                       |
+| `SKL/ABIX/Interface/Owner.h`         | Owner ABI —— `handle` / `ref` 的借用/拥有/复制语义                                                                            |
+| `SKL/ABIX/Interface/Proxy.h`         | C++ 代理 API —— `UniqueInterfaceProxy<Traits>`、`bind`/`call`、签名校验                                                       |
+| `SKL/ABIX/Interface/Declaration.h`   | 声明糖 —— `SKL_ABIX_INTERFACE_DECLARE`；转发版本辅助宏                                                                        |
+| `SKL/ABIX/Util/Version.h`            | 唯一版本系统 —— `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT`、`SKL_ABIX_PROJECT_VERSION`、`SKL_ABIX_FORMAT_VERSION` |
 
 ### `Contract.h` —— 接口身份与方法
 
@@ -875,24 +882,31 @@ registry.unregister_module(control.id);   // 现在可以卸载
 **跨工具身份契约**：`InterfaceId` 由 `AMC::interface_identity` 与 `ABIX::poly::interface_id` 共同定义，算法完全一致：
 
 ```
-hash_text("ABIX-INTERFACE:" + 规范名 + ":" + 版本 + 按槽位排序的签名, 域 = 0x494E544552464143)
+"AMC-IFACE" + u16(2) + u32(name_length) + name bytes
+           + u32(interface_version) + u32(method_count)
+           + 按槽位排序的每个签名：u64(lo) + u64(hi)
 ```
+
+所有整数均为大端；字节串使用域 `0x494E544552464143` 哈希。长度前缀与方法数消除了旧 `"ABIX-INTERFACE:" + name + ":" + version` 形式的分隔符歧义。
 
 域标签是 8 字节 ASCII `"INTERFAC"`（`"INTERFACE"` 的大端截断，装不进 `uint64_t` 的是第 9 个字符 `E`），即字节 `49 4E 54 45 52 46 41 43`。它**作为整数混入哈希初始状态**（`lo ^= 域`、`hi += 域`），**不是**字节前缀；因此不存在字节序歧义，其他语言实现必须用同一个整数与同一混合方式，而不是 `reinterpret_cast` 整数的内存表示。
 
 哈希种子也与 ABIX 自身的 `fnv1a` 统一：`lo` 使用标准 **FNV-1a 64 offset basis** `0xCBF29CE484222325`，`hi` 使用 FNV prime `0x100000001B3` + 域，`hi` lane 的乘子是 XXH64 的 `PRIME64_2`。`amc-core-test` 用固定向量钉住这些常量，并校验两端一致。
 
-### `Registry.h` —— 绑定期注册表
+### `Catalog.h` —— 绑定期 catalog
 
-`InterfaceRegistry<Capacity = 64>`：固定容量、无分配。注册与解析都是 setup 工作，线性扫描即可 ——它永远不在调用路径上。`add()` 是**注册**，`find()` 是**解析**。
+`InterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`：固定容量、无分配、只借用。默认 256 个接口，宿主可通过宏为更大的插件集覆盖。注册与解析都是 setup 工作，线性扫描即可 ——它永远不在调用路径上。`add()` 是**注册**，`find()` 是**解析**；catalog 只保存 provider 的方法表指针，不复制。
 
-在 64 位目标上，`InterfaceImplementation` 为 56 字节：两个 128 位 ID、方法表指针、`method_count`、`version`、保留的 `flags` 以及填充。因此 `InterfaceRegistry<8>` 为 464 字节（`8 * 56 + count/lookups`）。这是绑定期内存；通常一个共享 registry 比每个 controller 各带一个更合适。自定义紧凑记录可以去掉未使用的 `flags`（每项 48 字节）或减小容量，但会改变公共记录布局。
+`OwningInterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY, MethodCapacity = Capacity * 4>` 继承借用型 catalog，并增加 `add_owned()`：把 provider 方法表复制到内联存储。只有 registry 必须比调用方 method table 活得更久时才选它；代价是 `MethodCapacity * sizeof(InterfaceMethod)`，因此刻意不做默认。
 
-`InterfaceRegistry` **不做内部同步**。`add()` 必须由调用方串行化，且不能与 `find()` 并发。registry 填充完成并且不再修改之后，并发调用 `find()` / `find_newest()` / `available()` 是安全的：它们只读取条目数组，诊断用的 lookup 计数器是 relaxed atomic。原子计数器并不会让并发 `add()` 变安全；运行时注册 provider 应使用带模块生命周期/lease 管理的 `ModuleRegistry`，并且其注册调用仍需调用方串行化。
+在 64 位目标上，`InterfaceImplementation` 为 56 字节：两个 128 位 ID、方法表指针、`method_count`、`version`、保留的 `flags` 以及填充。因此 `InterfaceCatalog<8>` 为 464 字节（`8 * 56 + count/lookups`）。只有显式选择 `OwningInterfaceCatalog<8>` 时才增加方法槽：默认 32 个方法时为 1496 字节。这是绑定期内存；通常一个共享 registry 比每个 controller 各带一个更合适。自定义紧凑记录可以去掉未使用的 `flags`（每项 48 字节）或减小容量，但会改变公共记录布局。
+
+`InterfaceCatalog` **不做内部同步**。`add()` 必须由调用方串行化，且不能与 `find()` 并发。registry 填充完成并且不再修改之后，并发调用 `find()` / `find_newest()` / `available()` 是安全的：它们只读取条目数组，诊断用的 lookup 计数器是 relaxed atomic。原子计数器并不会让并发 `add()` 变安全；运行时注册 provider 应使用带模块生命周期/lease 管理的 `ModuleCatalog`，并且其注册调用仍需调用方串行化。
 
 | 方法                                              | 返回值                           | 说明                                                                                                                                                                                           |
 | ------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `add(impl)`                                       | `InterfaceStatus`                | 注册一个实现。重复的 `(concrete_type, interface_id, version)` 返回 `duplicate_implementation`（冲突而非静默覆盖）；容量满返回 `capacity_exceeded`；id 为空或声明方法却空表返回 `invalid_table` |
+| `add(impl)`                                       | `Status`                         | 注册一个实现。重复的 `(concrete_type, interface_id, version)` 返回 `duplicate_implementation`（冲突而非静默覆盖）；容量满返回 `capacity_exceeded`；id 为空或声明方法却空表返回 `invalid_table` |
+| `add_owned(impl, methods)`（owning 形式）         | `Status`                         | 把方法表复制到 catalog 的内联存储；冲突/容量规则同 `add()`，方法 arena 满时返回 `capacity_exceeded`                                                                                            |
 | `find(concrete_type, interface_id, version = 0)`  | `const InterfaceImplementation*` | `version == 0` 取最新注册版本，否则精确匹配；未找到返回 `nullptr`                                                                                                                              |
 | `find_newest(concrete_type, interface_id)`        | `const InterfaceImplementation*` | 最新版本，或 `nullptr`                                                                                                                                                                         |
 | `available(concrete_type, interface_id, newest&)` | `bool`                           | 是否存在任意版本；`newest` 回填最新版本号——用于区分「未知接口」与「版本不符」，无需二次全扫                                                                                                    |
@@ -902,20 +916,20 @@ hash_text("ABIX-INTERFACE:" + 规范名 + ":" + 版本 + 按槽位排序的签�
 
 ### `Ref.h` —— 解析句柄
 
-`InterfaceRef<MaxMethods = 32>`：一次解析把绑定的适配器入口拷入按槽位索引的缓存，之后每次调用都是普通原生间接调用——没有逐次查找、名比较或类型检查。
+`InterfaceRef<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>`（默认 64）：一次解析把绑定的适配器入口拷入按槽位索引的缓存，之后每次调用都是普通原生间接调用——没有逐次查找、名比较或类型检查。
 
-| 方法                                                                          | 返回值            | 说明                                                                                                                                        |
-| ----------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve<RegCap>(registry, object, concrete_type, interface_id, version = 0)` | `InterfaceStatus` | 恰好一次注册表查找；`object == nullptr` 返回 `invalid_table`；未找到时区分 `version_mismatch`（有该接口但版本不符）与 `interface_not_found` |
-| `resolve_methods(interface_id, version, methods, method_count, object)`       | `InterfaceStatus` | 直接从 provider 方法表解析——动态发现模块走这条路径（表来自清单，调用方持有租约）；槽位超过 `MaxMethods` 返回 `method_capacity_exceeded`     |
-| `method<Fn>(slot)`                                                            | `Fn`              | 返回缓存入口；槽位未绑定或越界返回 `nullptr`。`Fn` 以对象句柄为首参，传 `object()`                                                          |
-| `bound(slot)`                                                                 | `bool`            | 槽位是否已绑定                                                                                                                              |
-| `valid()`                                                                     | `bool`            | 是否已解析且对象非空                                                                                                                        |
-| `object()`                                                                    | `void*`           | provider 的对象句柄（作为调用的第一个参数）                                                                                                 |
-| `interface_id()` / `version()`                                                |                   | 已解析的接口身份 / 版本                                                                                                                     |
-| `method_count()`                                                              | `uint32_t`        | 实现跨越的槽位数（最高绑定槽 + 1）                                                                                                          |
+| 方法                                                                          | 返回值     | 说明                                                                                                                                        |
+| ----------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolve<RegCap>(registry, object, concrete_type, interface_id, version = 0)` | `Status`   | 恰好一次注册表查找；`object == nullptr` 返回 `invalid_table`；未找到时区分 `version_mismatch`（有该接口但版本不符）与 `interface_not_found` |
+| `resolve_methods(interface_id, version, methods, method_count, object)`       | `Status`   | 直接从 provider 方法表解析——动态发现模块走这条路径（表来自清单，调用方持有租约）；槽位超过 `MaxMethods` 返回 `method_capacity_exceeded`     |
+| `method<Fn>(slot)`                                                            | `Fn`       | 返回缓存入口；槽位未绑定或越界返回 `nullptr`。`Fn` 以对象句柄为首参，传 `object()`                                                          |
+| `bound(slot)`                                                                 | `bool`     | 槽位是否已绑定                                                                                                                              |
+| `valid()`                                                                     | `bool`     | 是否已解析且对象非空                                                                                                                        |
+| `object()`                                                                    | `void*`    | provider 的对象句柄（作为调用的第一个参数）                                                                                                 |
+| `interface_id()` / `version()`                                                |            | 已解析的接口身份 / 版本                                                                                                                     |
+| `method_count()`                                                              | `uint32_t` | 实现跨越的槽位数（最高绑定槽 + 1）                                                                                                          |
 
-`query_interface<MaxMethods = 32, RegCap>(registry, object, concrete_type, interface_id, version = 0)` ——便利函数，按值返回 `InterfaceRef`；检查 `valid()`。
+`query_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS, RegCap>(registry, object, concrete_type, interface_id, version = 0)` ——便利函数，按值返回 `InterfaceRef`；检查 `valid()`。
 
 `InterfaceSlotCache<MaxMethods>` 是 `UniqueInterfaceProxy` 使用的紧凑存储：只保留对象句柄、最高已绑定槽和 adapter 入口；期望签名在 resolve 阶段校验后即丢弃。大小约为 `16 + 8 * MaxMethods` 字节，而 `InterfaceRef` 约为 `32 + 24 * MaxMethods`。需要 `interface_id()` / `version()` / `signature()` 诊断或独立裸句柄时用 `InterfaceRef`；每个对象的热路径用 proxy。
 
@@ -934,8 +948,8 @@ provider 对象必须比句柄长寿，且必须正是适配器所针对的对�
 | `abix_max_manifest_interfaces` / `abix_max_manifest_methods` | 常量                              | 上界，防止畸形清单驱动无界循环                                  |
 | `ModuleQueryFn`                                              | `const ModuleManifest* (*)(void)` | 固定入口签名                                                    |
 | `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | 宏                                | 定义 `extern "C"` 的 `abix_module_query_v1`                     |
-| `ManifestStatus`                                             | enum                              | `validate_manifest` 的结果；`to_string` 给出名字                |
-| `validate_manifest(const ModuleManifest*)`                   | `ManifestStatus`                  | 校验清单                                                        |
+| `ManifestStatus`                                             | 诊断枚举                          | `validate_manifest` 失败时的详细值；`to_string` 给出名字        |
+| `validate_manifest(const ModuleManifest*)`                   | `Status`                          | 校验清单                                                        |
 
 `InterfaceManifestEntry`（wire 布局固定为 40 字节）：
 
@@ -956,59 +970,61 @@ provider 对象必须比句柄长寿，且必须正是适配器所针对的对�
 
 ### `Lease.h` —— 模块生命周期与租约
 
+契约头（`Contract.h`、`Catalog.h`、`Ref.h`、`Proxy.h`、`Module.h`、`Declaration.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。`Lease.h` / `Owner.h` / `ModuleCatalog.h` 同样不包含这些头，但它们的手工分配经过 `Util/Allocator.h`，因此生命周期层会链接 allocator ABI。`Runtime/ModuleId.h` 与 `Discovery.h` 属于 loader 层，负责分配模块实例 id 和驱动平台模块句柄，因此只有这一层依赖 Runtime 与 DLL。
+
 生命周期是一个带引用计数的小状态机：
 
 ```text
 loading ──activate──▶ active ──begin_unload──▶ draining ──idle──▶ unloaded
 ```
 
-| 符号                                          | 类型               | 说明                                                                                                                                            |
-| --------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ModuleState`                                 | enum               | `loading` / `active` / `draining` / `unloaded`；`to_string` 给出名字                                                                            |
-| `ModuleControl`                               | struct             | 加载方拥有的生命周期令牌：`id`、`name`、`state`、`leases`，以及平台 `module_handle` 与 `pin`/`unpin` 钩子。留在加载方，使其能与平台模块句柄绑定 |
-| `next_module_instance_id()`                   | `ModuleInstanceId` | 单调递增，永不复用                                                                                                                              |
-| `module_state(control)`                       | `ModuleState`      | 读取当前状态                                                                                                                                    |
-| `activate_module(control)`                    | `bool`             | `loading → active`（CAS）；非 loading 返回 `false`                                                                                              |
-| `try_acquire_lease(control)`                  | `bool`             | 仅在 `active` 时租用；递增后**再次**检查状态，避免与并发 `begin_unload` 竞态。成功时取一次 OS 级引用（`pin`），使模块在租约期间保持映射         |
-| `release_lease(control)`                      | `void`             | 释放一次租约                                                                                                                                    |
-| `begin_unload(control)`                       | `bool`             | 停止接受新租约（进入 `draining`）；已 draining/unloaded 返回 `true`，从未激活返回 `false`                                                       |
-| `wait_for_idle(control, max_spins = 1000000)` | `bool`             | 等待所有租约释放；有上界，避免泄漏的租约永久挂起调用方                                                                                          |
-| `mark_unloaded(control)`                      | `void`             | 置为 `unloaded`                                                                                                                                 |
-| `ModuleLease`                                 | RAII 类            | 可移动、不可拷贝；`valid()`、`release()`；析构释放；释放未持有的租约是无操作                                                                    |
-| `acquire_lease(control)`                      | `ModuleLease`      | 模块非 `active` 时返回无效租约（绝不返回半成品）                                                                                                |
+| 符号                              | 类型               | 说明                                                                                                                                                                                              |
+| --------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ModuleState`                     | enum               | `loading` / `active` / `draining` / `unloaded`；`to_string` 给出名字                                                                                                                              |
+| `ModuleControl`                   | struct             | 加载方拥有的生命周期令牌：`id`、`name`、平台 `module_handle` 与 `pin`/`unpin` 钩子。state、lease 计数、mutex 与条件变量位于私有 runtime 指针后；用 `module_state()` / `module_lease_count()` 读取 |
+| `next_module_instance_id()`       | `ModuleInstanceId` | `Runtime/ModuleId.h`；单调递增、永不复用。属于 loader 层，catalog 不自行分配 id                                                                                                                   |
+| `module_state(control)`           | `ModuleState`      | 读取当前状态                                                                                                                                                                                      |
+| `activate_module(control)`        | `bool`             | `loading → active`（CAS）；非 loading 返回 `false`                                                                                                                                                |
+| `try_acquire_lease(control)`      | `bool`             | 仅在 `active` 时租用；0→1 转换在控制锁下取一次 OS 级引用（`pin`），pin 失败会回滚并让本次 acquire 失败。并发租用者不会看到没有 pin 的租约                                                         |
+| `release_lease(control)`          | `bool`             | 释放一次租约；下溢（重复 release）返回 `false` 且计数不变。最后一个租约执行 unpin 并唤醒 `wait_for_idle`                                                                                          |
+| `begin_unload(control)`           | `bool`             | 停止接受新租约（进入 `draining`）；已 draining/unloaded 返回 `true`，从未激活返回 `false`                                                                                                         |
+| `wait_for_idle(control, timeout)` | `bool`             | 在控制对象的条件变量上等待“没有租约且没有 pin/unpin hook 在运行”，由 `timeout` 限制（默认 100 ms）；`max_spins` 重载使用同一谓词作为嵌入式 fallback                                               |
+| `mark_unloaded(control)`          | `void`             | 置为 `unloaded`                                                                                                                                                                                   |
+| `ModuleLease`                     | RAII 类            | 可移动、不可拷贝；`valid()`、`release()`；析构释放；释放未持有的租约是无操作                                                                                                                      |
+| `acquire_lease(control)`          | `ModuleLease`      | 模块非 `active` 时返回无效租约（绝不返回半成品）                                                                                                                                                  |
 
 租约在活跃调用或存活对象句柄期间持有，这正是缓存方法绑定安全的原因：调用方持有租约的期间，绑定有效。
 
-**OS 级固定（pinning）**：当加载方绑定平台身份（`Discovery.h` → `bind_module_platform`）后，**首个**租约调用 `pin`、**末个**租约调用 `unpin`：Windows 上 `pin` 以 `GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)` 解析模块基址、`unpin` 调用 `FreeLibrary`；POSIX 上 `pin` 按加载路径重新 `dlopen(path)`（只增加引用计数、不重跑初始化），`unpin` 调用 `dlclose`。因此持有的租约在 **OS 层直接阻止** `FreeLibrary`/`dlclose`，而不仅靠状态机——即使拥有者在持有租约时卸载，也无法把模块解除映射。该引用在所有租约期间只取一次，依赖加载方持有的 `module_path`，因此加载方需在租约存续期间保持 `Object`（及其路径）存活。
+**OS 级固定（pinning）**：当加载方绑定平台身份（`Discovery.h` → `bind_module_platform`）后，**首个**租约调用 `pin`、**末个**租约调用 `unpin`：Windows 上 `pin` 以 `GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)` 解析模块基址、`unpin` 调用 `FreeLibrary`；POSIX 上 `pin` 对记录的加载路径使用 `RTLD_NOLOAD`（Linux 还比较 `link_map` 基址），因此原子替换文件不会 pin 到另一个映射；`unpin` 调用 `dlclose`。因此持有的租约在 **OS 层直接阻止** `FreeLibrary`/`dlclose`，而不仅靠状态机——即使拥有者在持有租约时卸载，也无法把模块解除映射。该引用在所有租约期间只取一次，依赖加载方持有的 `module_path`，因此加载方需在租约存续期间保持 `Object`（及其路径）存活。
 
-### `ModuleRegistry.h` —— 动态模块接口注册表
+### `ModuleCatalog.h` —— 动态模块接口注册表
 
 `ModuleInterface` —— 一个已发现模块接口：`module`、`interface_id`、`version`、`methods`、`method_count`、`control`（调用前必须持有租约的寿命令牌）。
 
-`ModuleStatus`：`ok`、`already_registered`、`invalid_manifest`、`invalid_state`、`capacity_exceeded`、`interface_capacity_exceeded`、`duplicate_interface`、`not_registered`、`busy`。
+`ModuleStatus`：`ok`、`already_registered`、`invalid_manifest`、`invalid_state`、`capacity_exceeded`、`interface_capacity_exceeded`、`duplicate_interface`、`not_registered`、`busy`、`invalid_id`。
 
-`ModuleRegistry<ModuleCapacity = 16, InterfaceCapacity = 128>`：
+`ModuleCatalog<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>`：
 
-| 方法                                    | 返回值                   | 说明                                                                                                                                                               |
-| --------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `register_module(control, manifest)`    | `ModuleStatus`           | 校验清单、拒绝模块内重复的 `(id, version)`、`activate_module` 后登记；同一 control 重复注册幂等（`already_registered`）；`control` 非 loading 返回 `invalid_state` |
-| `unregister_module(id)`                 | `ModuleStatus`           | 进入 unloading：先 `begin_unload`，仅当所有租约释放后才移除；否则返回 `busy`，此时模块已 draining（拒绝新租约），调用方可在在途调用结束后重试                      |
-| `registered(id)`                        | `bool`                   |                                                                                                                                                                    |
-| `module_count()` / `interface_count()`  | `size_t`                 |                                                                                                                                                                    |
-| `interface_at(index)`                   | `const ModuleInterface*` | 按下标访问                                                                                                                                                         |
-| `find_interface(id, version, out, max)` | `size_t`                 | 按注册顺序写入**全部**实现（`version == 0` 匹配任意）；返回写入个数（最多 `max`）                                                                                  |
-| `find_first(id, version = 0)`           | `const ModuleInterface*` | 最新实现，或 `nullptr`                                                                                                                                             |
+| 方法                                    | 返回值                   | 说明                                                                                                                                                                                                                         |
+| --------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register_module(control, manifest)`    | `Status`                 | 校验清单、拒绝模块内重复的 `(id, version)`、`activate_module` 后登记；control 必须已带 loader 分配的 `id`（否则 `invalid_id`）；同一 control 重复注册幂等（`already_registered`）；`control` 非 loading 返回 `invalid_state` |
+| `unregister_module(id)`                 | `Status`                 | 进入 unloading：先 `begin_unload`，仅当所有租约释放后才移除；否则返回 `busy`，此时模块已 draining（拒绝新租约），调用方可在在途调用结束后重试                                                                                |
+| `registered(id)`                        | `bool`                   |                                                                                                                                                                                                                              |
+| `module_count()` / `interface_count()`  | `size_t`                 |                                                                                                                                                                                                                              |
+| `interface_at(index)`                   | `const ModuleInterface*` | 按下标访问                                                                                                                                                                                                                   |
+| `find_interface(id, version, out, max)` | `size_t`                 | 按注册顺序写入**全部**实现（`version == 0` 匹配任意）；返回写入个数（最多 `max`）                                                                                                                                            |
+| `find_first(id, version = 0)`           | `const ModuleInterface*` | 最新实现，或 `nullptr`                                                                                                                                                                                                       |
 
 多个模块可实现同一接口，查询返回全部且从不互相覆盖；请求版本精确匹配，`0` 取最新。
 
-`BoundInterface<MaxMethods = 32>` —— 已解析绑定 + 保持模块加载的租约；`valid()` 同时要求 `ref.valid()` 与 `lease.valid()`；只要对象存活，经 `ref` 调用就有效。`bind_interface<MaxMethods = 32>(binding, object)` —— 获取租约并解析；模块不再活跃时返回无效绑定（无租约、未解析）。
+`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` —— 已解析绑定 + 保持模块加载的租约；`valid()` 同时要求 `status == ok`、`ref.valid()` 与 `lease.valid()`，绑定失败会释放租约；只要对象存活，经 `ref` 调用就有效。`bind_interface_raw<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` —— 获取租约并解析 provider 表，**不**与调用方契约比对。`bind_interface<Traits, MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` —— 额外校验 `Traits::id`、`Traits::version` 与每个非零 `Traits::signatures` 条目后再解析；不匹配时报 `interface_not_found`、`version_mismatch` 或 `signature_mismatch` 并返回无效绑定。需要校验契约时使用 typed 形式（或 `UniqueInterfaceProxy::bind_methods`）；raw 形式只适用于调用方已经自行确认契约的场景。
 
 ### `Discovery.h` —— 加载即发现
 
-| 符号                                                                                       | 类型              | 说明                                                                                            |
-| ------------------------------------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `DiscoveryResult`                                                                          | struct            | `manifest`（`ManifestStatus`）、`registration`（`ModuleStatus`）、`queried`（清单指针）、`ok()` |
-| `discover_module<ModuleCapacity = 16, InterfaceCapacity = 128>(module, control, registry)` | `DiscoveryResult` | 从已加载模块解析 `abix_module_query_v1`，`validate_manifest` 校验后 `register_module`           |
+| 符号                                                                                                                                                     | 类型              | 说明                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------- |
+| `DiscoveryResult`                                                                                                                                        | struct            | `manifest`（`ManifestStatus`）、`registration`（`ModuleStatus`）、`queried`（清单指针）、`ok()` |
+| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | 从已加载模块解析 `abix_module_query_v1`，`validate_manifest` 校验后 `register_module`           |
 
 平台导出表**只为这一个符号**被查询：不解码任何其它导出，也不从符号推断接口含义。缺入口、未知清单版本、结构损坏或重复声明都明确失败。成功后 `control` 变为 `active`。
 
@@ -1016,16 +1032,17 @@ loading ──activate──▶ active ──begin_unload──▶ draining ─�
 
 命名空间 `skl::abix::owner`。Interface ABI 说明「怎么调用对象」，Owner ABI 说明「谁拥有、谁释放、释放代码在哪」。
 
-| 符号                                                      | 类型              | 说明                                                              |
-| --------------------------------------------------------- | ----------------- | ----------------------------------------------------------------- |
-| `abix_owner_abi_version`                                  | `uint32_t`        | Owner ABI 版本                                                    |
-| `mode`                                                    | enum              | `borrowed` / `owned` / `copied`；`to_string` 给出名字             |
-| `destroy_fn`                                              | `void (*)(void*)` | 创建方的销毁入口，固定 C ABI                                      |
-| `handle`                                                  | struct（32 字节） | POD 句柄：`object`、`mode`、`flags`、`destroy`、`module_instance` |
-| `valid(handle)`                                           | `bool`            | `object != nullptr`                                               |
-| `make_borrowed(object)`                                   | `handle`          | 非拥有引用                                                        |
-| `make_owned(object, destroy, module_instance = invalid)`  | `handle`          | 独占所有权，经 `destroy` 释放                                     |
-| `make_copied(object, destroy, module_instance = invalid)` | `handle`          | 独立副本，经 `destroy` 释放                                       |
+| 符号                                                      | 类型                       | 说明                                                              |
+| --------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------- |
+| `abix_owner_abi_version`                                  | `uint32_t`                 | Owner ABI 版本                                                    |
+| `mode`                                                    | enum                       | `borrowed` / `owned` / `copied`；`to_string` 给出名字             |
+| `destroy_fn`                                              | `void (*)(void*)`          | 创建方的销毁入口，固定 C ABI                                      |
+| `abix_owner_handle`                                       | C struct（64 位 32 字节）  | C 可见的规范 owner handle                                         |
+| `handle`                                                  | `abix_owner_handle` 的别名 | POD 句柄：`object`、`mode`、`flags`、`destroy`、`module_instance` |
+| `valid(handle)`                                           | `bool`                     | `object != nullptr`                                               |
+| `make_borrowed(object)`                                   | `handle`                   | 非拥有引用                                                        |
+| `make_owned(object, destroy, module_instance = invalid)`  | `handle`                   | 独占所有权，经 `destroy` 释放                                     |
+| `make_copied(object, destroy, module_instance = invalid)` | `handle`                   | 独立副本，经 `destroy` 释放                                       |
 
 `handle` 字段：`object`（对消费者不透明）、`mode`、`flags`、`destroy`（owned 必填、copied 可选）、`module_instance`（诊断用：哪次加载创建了它）。
 
@@ -1058,15 +1075,15 @@ loading ──activate──▶ active ──begin_unload──▶ draining ─�
 
 `UniqueInterfaceProxy<Traits>`：
 
-| 方法                                                               | 返回值            | 说明                                                                                               |
-| ------------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------- |
-| `bind(registry, object, concrete_type, version = Traits::version)` | `InterfaceStatus` | 绑定并用 `Traits::signatures` 校验 provider 签名，随后丢弃签名；**失败显式可见**，同时存入代理     |
-| `bind_methods(interface_id, version, methods, count, object)`      | `InterfaceStatus` | 直接绑定 provider 方法表（动态发现路径）；调用方需持有模块租约，且 id/version 必须与 `Traits` 一致 |
-| `status()` / `valid()`                                             |                   | 绑定状态 / 是否可用（`ok` 且已解析）                                                               |
-| `object()` / `interface_id()` / `version()` / `method_count()`     |                   | 对象句柄与契约信息（无效 proxy 返回空 id / 0 版本）                                                |
-| `verify(slot)`                                                     | `InterfaceStatus` | 绑定后检查该槽位是否绑定；签名比较已在 `bind()` 阶段完成                                           |
-| `call<Fn>(slot, args...)`（protected）                             | `Fn` 的返回       | 直调缓存入口（首参自动补对象句柄）；前置条件：`valid()` 且槽位已绑定                               |
-| `call_checked<Fn>(out, slot, args...)`（protected）                | `InterfaceStatus` | 状态与结果分离：未绑定返回 `method_not_found`，合法结果绝不会被当成失败                            |
+| 方法                                                               | 返回值      | 说明                                                                                               |
+| ------------------------------------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------- |
+| `bind(registry, object, concrete_type, version = Traits::version)` | `Status`    | 绑定并用 `Traits::signatures` 校验 provider 签名，随后丢弃签名；**失败显式可见**，同时存入代理     |
+| `bind_methods(interface_id, version, methods, count, object)`      | `Status`    | 直接绑定 provider 方法表（动态发现路径）；调用方需持有模块租约，且 id/version 必须与 `Traits` 一致 |
+| `status()` / `valid()`                                             |             | 绑定状态 / 是否可用（`ok` 且已解析）                                                               |
+| `object()` / `interface_id()` / `version()` / `method_count()`     |             | 对象句柄与契约信息（无效 proxy 返回空 id / 0 版本）                                                |
+| `verify(slot)`                                                     | `Status`    | 绑定后检查该槽位是否绑定；签名比较已在 `bind()` 阶段完成                                           |
+| `call<Fn>(slot, args...)`（protected）                             | `Fn` 的返回 | 直调缓存入口（首参自动补对象句柄）；前置条件：`valid()` 且槽位已绑定                               |
+| `call_checked<Fn>(out, slot, args...)`（protected）                | `Status`    | 状态与结果分离：未绑定返回 `method_not_found`，合法结果绝不会被当成失败                            |
 
 proxy 只保存紧凑的 `InterfaceSlotCache`：对象句柄、最高绑定槽和每槽一个入口指针。provider 签名、接口 id 与版本不会按 proxy 重复存储；它们留在 `Traits` 中，并在绑定阶段校验。
 
@@ -1152,11 +1169,12 @@ struct ShapeTraits {
 
 `signatures` 按槽位索引，条目必须按 slot 顺序写。每个条目会与 provider 的 `InterfaceMethod.signature` 比较；`interface_id` 也会哈希同一组值。不符时返回 `signature_mismatch`，绝不会被静默调用。
 
-`method_signature(name, return_type, parameters, count)` 复刻 `AMC::signature_hash`：
+`method_signature(name, return_type, parameters, count)` 复刻 `AMC::signature_hash`。规范输入带版本号与长度前缀：
 
 ```
-name + decimal(return_type.lo) + decimal(return_type.hi)
-     + 每个参数：decimal(type.lo) + decimal(type.hi)
+"AMC-SIG" + u16(2) + u32(name_length) + name bytes + u32(parameter_count)
+          + u64(return_type.lo) + u64(return_type.hi)
+          + 每个参数：u64(type.lo) + u64(type.hi)
 ```
 
 域是 `0x5349474E41545552`（`"SIGNATUR"`），参数名不参与哈希。`name`/`parameters` 是 AMC 记录的**契约函数**的名字与参数，不是随手写的标签。若该函数的首参是对象句柄（常见的适配器约定），句柄就是第 0 个参数；自由函数没有句柄。AMC 生成的头文件里已经有精确的 `signatures` 数组，不确定时直接抄。
@@ -1257,7 +1275,7 @@ amc-dump module.abix                       # 完整 section dump
 
 同一件事——三个形状算面积、按多态方式调用——三种写法，输出一致（`area=25`、`area=24`、`area=12`）。
 
-左：C++ 虚函数；中：ABIX 手动注册（手写适配器 + `InterfaceRegistry` + `InterfaceRef`）；右：ABIX 代理（`Traits` + `UniqueInterfaceProxy`）。
+左：C++ 虚函数；中：ABIX 手动注册（手写适配器 + `InterfaceCatalog` + `InterfaceRef`）；右：ABIX 代理（`Traits` + `UniqueInterfaceProxy`）。
 
 <table>
 <tr>
@@ -1348,7 +1366,7 @@ int main() {
     const InterfaceMethod rectangle_methods[] = {{area_sig, interface_entry(&rectangle_area), 0, 0}};
     const InterfaceMethod triangle_methods[] = {{area_sig, interface_entry(&triangle_area), 0, 0}};
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     if (registry.add({kShape, square_id, square_methods, 1, 1, 0}) != InterfaceStatus::ok) return 1;
     if (registry.add({kShape, rectangle_id, rectangle_methods, 1, 1, 0}) != InterfaceStatus::ok) return 1;
     if (registry.add({kShape, triangle_id, triangle_methods, 1, 1, 0}) != InterfaceStatus::ok) return 1;
@@ -1391,7 +1409,7 @@ class Shape : public UniqueInterfaceProxy<ShapeTraits> {
 public:
     using Base::Base;
     int area() const noexcept { return this->template call<int (*)(const void *)>(ShapeTraits::slots.area); }
-    InterfaceStatus area(int &out) const noexcept {
+    Status area(int &out) const noexcept {
         return this->template call_checked<int (*)(const void *)>(out, ShapeTraits::slots.area);
     }
 };
@@ -1430,7 +1448,7 @@ int main() {
 - `Traits` 结构
 - 继承 `UniqueInterfaceProxy<Traits>` 的代理类，以及每个方法的类型化转发入口
 
-生成出来的 `Traits::id` / `signatures` / `slots` 仍然通过普通的 `InterfaceRegistry`（或 `ModuleRegistry` + `bind_methods`）注册和绑定，和手写 `Traits` 走完全相同的路径。宏只负责“少写声明代码”，不负责运行时注册。
+生成出来的 `Traits::id` / `signatures` / `slots` 仍然通过普通的 `InterfaceCatalog`（或 `ModuleCatalog` + `bind_methods`）注册和绑定，和手写 `Traits` 走完全相同的路径。宏只负责“少写声明代码”，不负责运行时注册。
 
 > 宏只能看到方法名、C++ 返回类型、返回类型的 TypeID 和参数 TypeID，看不到 C++ 参数类型。因此它适合简单的值参数契约；复杂签名、重载、引用/记录参数和 `void` 返回仍应由 `amc generate -l cpp` 或手写代理生成。
 
@@ -1592,7 +1610,7 @@ auto resize(Args&&... args) const noexcept -> int32_t;
 // 2) 显式返回状态：未绑定的 slot 返回 method_not_found，成功时写入 out
 template<typename... Args>
 auto resize(int32_t& out, Args&&... args) const noexcept
-    -> skl::abix::poly::InterfaceStatus;
+    -> skl::abix::Status;
 ```
 
 调用方式：
@@ -1657,7 +1675,7 @@ const InterfaceMethod methods[] = {
     SKL_ABIX_INTERFACE_MEMBER_ENTRY(ShapeTraits, resize, &Box::resize),
 };
 
-InterfaceRegistry<4> registry;
+InterfaceCatalog<4> registry;
 if (registry.add({ShapeTraits::id, box_id, methods, 2, ShapeTraits::version, 0})
     != InterfaceStatus::ok)
     return 1;
@@ -1717,7 +1735,7 @@ int32_t invoke(const void *self, int32_t width, int32_t height);
 
 #### 4. 注册与绑定：完整示例
 
-宏只生成声明；provider 仍要提供 adapter，并把生成的 `id` / `signatures` / `slots` 注册到 `InterfaceRegistry`：
+宏只生成声明；provider 仍要提供 adapter，并把生成的 `id` / `signatures` / `slots` 注册到 `InterfaceCatalog`：
 
 ```cpp
 #include "SKL/ABIX/Interface/Declaration.h"
@@ -1765,7 +1783,7 @@ int run() {
             interface_entry(&box_resize), ShapeTraits::slots.resize, 0},
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     if (registry.add({ShapeTraits::id, box_id, methods, 2, ShapeTraits::version, 0})
         != InterfaceStatus::ok)
         return 1;
@@ -1794,7 +1812,7 @@ int run() {
 }   // namespace demo
 ```
 
-对于动态发现的 module，如果 adapter 表来自 manifest，可以绕过 `InterfaceRegistry`：
+对于动态发现的 module，如果 adapter 表来自 manifest，可以绕过 `InterfaceCatalog`：
 
 ```cpp
 Shape shape;
@@ -1813,7 +1831,7 @@ if (shape.bind_methods(ShapeTraits::id, ShapeTraits::version, methods, 2, &box)
 - `interface_id(#type, version, signatures)` 的身份计算
 - registry 注册时的版本匹配
 
-小版本迭代可以直接写整数；需要语义版本时使用辅助宏：
+小版本迭代可以直接写整数；需要语义版本时使用 `SKL/ABIX/Util/Version.h` 提供的全包统一打包宏：
 
 ```cpp
 constexpr unsigned int version = SKL_ABIX_VERSION_NUMBER(1, 2, 3);
@@ -1831,6 +1849,8 @@ major * 10'000'000 + minor * 100'000 + patch
 ```
 
 `major` / `minor` 只保留两位十进制数字，`patch` 保留五位。`SKL_ABIX_VERSION_EXTRACT` 是它的逆操作，必须传入三个可赋值的变量，且调用方补末尾分号。
+
+同一套打包还用于 ABIX 自身版本（`SKL_ABIX_PROJECT_VERSION`）和 `.abix` 容器版本（`SKL_ABIX_FORMAT_VERSION`），见 [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h)。
 
 接口身份与版本的关系：
 

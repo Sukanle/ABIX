@@ -55,7 +55,8 @@ Module
 ## 4. Type Identity (TypeID)
 
 - `TypeID` is a 128-bit value identifying a type semantically.
-- A `TypeID` is **name-independent at comparison time**: two modules may spell a type differently and still agree, and a name is never used to decide compatibility.
+- `TypeID` is **nominal for user-defined types**: a primitive uses an ABI descriptor, while a record/enum/alias uses its canonical qualified name. Renaming a nominal type therefore changes its `TypeID`.
+- `LayoutHash` (§5) is the structural identity. Two differently named types may have the same `LayoutHash`, and compatibility may classify them as `layout_compatible`; that does not make their `TypeID`s equal.
 - `TypeID` must be stable across builds, machines and translation units for the same semantic type.
 - A zero `TypeID` is invalid.
 - Two distinct types must not share a `TypeID` within one module.
@@ -70,11 +71,11 @@ A primitive and a nominal type may still be ABI-compatible; that is decided by `
 ## 5. Layout Identity (LayoutHash)
 
 - `LayoutHash` is a 128-bit value identifying the **physical layout** of a type.
-- It is derived from the type's size, alignment and its fields' identity, offsets and order.
-- Two types with the same `TypeID` and the same `LayoutHash` are layout compatible.
+- It is derived from the type kind, primitive ABI descriptor, size, alignment, array count, and each field's **structural layout hash**, offset and ABI flags. It does not contain the nominal `TypeID`.
+- Two types with the same structural layout are layout compatible, even if their canonical names (and therefore `TypeID`s) differ.
 - Same `TypeID`, different `LayoutHash` is an **ABI conflict**.
-- `LayoutHash` must be **independent of the source spelling**: two ABI-equal types declared under different names must hash to the same layout. In particular, a primitive's layout is a function of its ABI descriptor (§4), not of its name, so a C `double` and a Rust `f64` of the same target share a `LayoutHash`.
-- `LayoutHash` is the Canonical Layout Encoding v1 value (§11.2); there is no separate runtime-local layout digest.
+- `LayoutHash` must be **independent of the source spelling and nominal name**: two ABI-equal types declared under different names must hash to the same layout. Primitive kinds keep integer/float/pointer distinctions through `primitive_abi`.
+- `LayoutHash` is the Canonical Layout Encoding v2 value (§11.2); there is no separate runtime-local layout digest.
 - A concrete type with size or alignment zero is invalid.
 
 ## 6. Function ABI
@@ -193,10 +194,45 @@ P2 types are not given a unified implementation: they are exposed through `Opaqu
 
 The P0 contracts (sequence view, string view, opaque handle, ownership, error boundary) and the P1 contracts (optional, result, callback, range) are each matched by **capability** — shape plus element `TypeID` — never by name:
 
-- `optional` = `{ discriminant: bool/u8; payload: T }`;
-- `result` = `{ status: int; payload: T }` (reuses the error-boundary idea);
+- `optional` = `{ uint32_t discriminant; uint32_t reserved; alignas(T) T value; }`; only `0` (None) and `1` (Some) are valid, a non-zero `reserved` fails closed, and `value` must not be read when the discriminant is `0`;
+- `result` = `{ int32_t status; uint32_t reserved; alignas(T) T value; }` (reuses the error-boundary idea); `status` is a transport status, not the 16-byte `ErrorCode`, a non-zero `reserved` fails closed, and the `[[error]]` contract selects the success value;
 - `callback` = `{ function entry; opaque context }`;
 - `range` = a non-contiguous container exposed through length + indexed-access accessors (no contiguous-memory assumption).
+
+The string view is `abix_str8/16/32 = { const CodeUnit *data; uint64_t len; uint32_t encoding; uint32_t flags; }` on the wire:
+
+```text
+0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be
+5 ascii      6 cp1252    7 gbk       8 big5      9 cp932
+10 euc_jp   11 cp949    12 bytes
+```
+
+`len` is measured in code units, never bytes, and excludes the optional nul terminator. The canonical empty value is `{ NULL, 0, encoding, 0 }`; `len == 0` requires `flags == 0`. `flags` bit 0 is `nul_terminated` (`data[len] == 0`, only when `len > 0`); bits 1..31 must be zero. An unknown encoding value, an unknown flag bit or a non-canonical empty value fails closed. `gbk` is cp936 (not GB18030), `big5` is cp950 (not Big5-HKSCS), `cp932` is Windows-31J, `cp949` is UHC, `cp1252` is Windows-1252, `euc_jp` is EUC-JP (not cp51932). `bytes` is an opaque wire encoding, not text.
+
+The canonical owner handle is a C-visible POD:
+
+```c
+typedef struct abix_owner_handle {
+    void *object;
+    uint32_t mode;                // borrowed = 0, owned = 1, copied = 2
+    uint32_t flags;               // must be 0 in v1
+    abix_owner_destroy_fn destroy;
+    uint64_t module_instance;
+} abix_owner_handle;
+```
+
+On a 64-bit target it is 32 bytes with 8-byte alignment (`object=0`, `mode=8`, `flags=12`, `destroy=16`, `module_instance=24`). A 32-bit target derives size, alignment and offsets from the target ABI; the C header is authoritative and AMC parses it rather than hard-coding the 64-bit constants.
+
+An owned view is a borrowed view plus an owner:
+
+```text
+abix_owned_str       = { abix_str view; abix_owner_handle owner; }
+abix_owned_span<T>   = { abix_span<T> view; abix_owner_handle owner; }
+```
+
+`view` remains the existing borrowed layout and can be passed to any `abix_str` / `abix_span<T>` parameter without a copy. The consumer releases the backing allocation exactly once through `owner.destroy(owner.object)`. The borrowed view types are not extended with an owner field.
+
+A layout revision is not a compatible extension: an artifact or generated binding built against the v0.3.x optional/result/string layouts is invalid under v0.4.0 and must be regenerated. There is no `_v1`/`_v2` alias and no runtime fallback.
 
 A non-template contract type (for example a callback struct) is declared with `[[contract-type]]`; a container lowered through accessors uses `[[view]]` (contiguous) or `[[range]]` (iteration).
 
@@ -256,14 +292,14 @@ The domain is mixed into the initial state as an integer and is never serialized
 
 Identity APIs share the engine but not their meaning. Each has its own canonical input and domain:
 
-| Identity                          | Canonical input                                                                                                                       | Domain                              |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `TypeID` (primitive)              | `prim:` ABI descriptor, e.g. `prim:i32`, `prim:u64`, `prim:fieee64`                                                                   | `0x54595045` (`"TYPE"`)             |
-| `TypeID` (nominal)                | canonical qualified name, e.g. `cv::Point`, `std::errc`                                                                               | `0x54595045` (`"TYPE"`)             |
-| `SignatureHash` (method identity) | `name + decimal(return.lo) + decimal(return.hi) + Σ(decimal(param.lo) + decimal(param.hi))`; parameter names are excluded             | `0x5349474E41545552` (`"SIGNATUR"`) |
-| `InterfaceId`                     | `"ABIX-INTERFACE:" + name + ":" + version`, then `":" + decimal(sig.lo) + ":" + decimal(sig.hi)` per method in slot order             | `0x494E544552464143` (`"INTERFAC"`) |
-| `LayoutHash`                      | Canonical Layout Encoding v1 bytes (§11.2): TypeID, size, align, field count, then each field's TypeID, offset and ABI-relevant flags | `0x4C41594F55545631` (`"LAYOUTV1"`) |
-| `abi_signature_hash`              | fixed-width big-endian return/parameter TypeIDs, parameter count, calling convention and qualifiers                                   | `0x4142495349475F31` (`"ABISIG_1"`) |
+| Identity                          | Canonical input                                                                                                                                                                 | Domain                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `TypeID` (primitive)              | `prim:` ABI descriptor, e.g. `prim:i32`, `prim:u64`, `prim:fieee64`                                                                                                             | `0x54595045` (`"TYPE"`)             |
+| `TypeID` (nominal)                | canonical qualified name, e.g. `cv::Point`, `std::errc`                                                                                                                         | `0x54595045` (`"TYPE"`)             |
+| `SignatureHash` (method identity) | `name + decimal(return.lo) + decimal(return.hi) + Σ(decimal(param.lo) + decimal(param.hi))`; parameter names are excluded                                                       | `0x5349474E41545552` (`"SIGNATUR"`) |
+| `InterfaceId`                     | `"ABIX-INTERFACE:" + name + ":" + version`, then `":" + decimal(sig.lo) + ":" + decimal(sig.hi)` per method in slot order                                                       | `0x494E544552464143` (`"INTERFAC"`) |
+| `LayoutHash`                      | Canonical Layout Encoding v2 bytes (§11.2): kind, primitive ABI, size, align, array count, field count, then each field's structural layout hash, offset and ABI-relevant flags | `0x4C41594F55545632` (`"LAYOUTV2"`) |
+| `abi_signature_hash`              | fixed-width big-endian return/parameter TypeIDs, parameter count, calling convention and qualifiers                                                                             | `0x4142495349475F31` (`"ABISIG_1"`) |
 
 Type identity, layout identity, method identity, call-ABI signature and interface identity are different facts. The same `TypeID` does not imply the same `LayoutHash`; the same `SignatureHash` does not imply that two calling conventions are interchangeable, and the call-ABI digest together with §8 and §12 decides that.
 
@@ -271,39 +307,43 @@ Type identity, layout identity, method identity, call-ABI signature and interfac
 
 This migration changes every derived hash (primitive TypeIDs, signatures, layouts, interface ids and artifact hashes). Artifacts, caches and generated projections produced before it must be regenerated.
 
-### 11.2 Canonical Layout Encoding (CLE) v1
+### 11.2 Canonical Layout Encoding (CLE) v2
 
 `LayoutHash` is an ABIX format contract, not an AMC implementation detail. This section defines the versioned Canonical Layout Encoding (CLE) that any conforming ABIX or AMC implementation must produce independently of its language, data structures or whether it links the other implementation.
 
-CLE v1 is name-independent and target-aware. Field names, source locations, comments, typedef spellings and other non-ABI spelling are excluded; the target ABI and compiler identity are included because layout is a function of them. Visibility is excluded as well: only the base/bitfield markers and the packed bit offset/width survive from the field flags word.
+CLE v2 is **structural** and target-aware. It excludes the nominal `TypeID`, field names, source locations, comments and typedef spellings; it includes the type kind, primitive ABI descriptor, size, alignment, array count, and each field's structural layout hash. The target ABI and compiler identity are included because layout is a function of them. Visibility is excluded: only the base/bitfield markers and the packed bit offset/width survive from the field flags word.
 
 The encoding is a byte string. Integers are unsigned big-endian; a `Hash128` contributes its `lo` lane then its `hi` lane, each 8 bytes.
 
-| Offset | Size               | Field                      |
-| ------ | ------------------ | -------------------------- |
-| 0      | 8                  | ASCII `ABIX-CLE`           |
-| 8      | 2                  | CLE version (`1`)          |
-| 10     | 4                  | `arch`                     |
-| 14     | 4                  | `os`                       |
-| 18     | 4                  | `target_abi`               |
-| 22     | 4                  | `compiler`                 |
-| 26     | 16                 | type `TypeID` (`lo`, `hi`) |
-| 42     | 4                  | `size`                     |
-| 46     | 4                  | `align`                    |
-| 50     | 4                  | `field_count`              |
-| 54     | 24 × `field_count` | field entries              |
+| Offset | Size               | Field             |
+| ------ | ------------------ | ----------------- |
+| 0      | 8                  | ASCII `ABIX-CLE`  |
+| 8      | 2                  | CLE version (`2`) |
+| 10     | 4                  | `arch`            |
+| 14     | 4                  | `os`              |
+| 18     | 4                  | `target_abi`      |
+| 22     | 4                  | `compiler`        |
+| 26     | 4                  | `kind`            |
+| 30     | 4                  | `primitive_abi`   |
+| 34     | 4                  | `size`            |
+| 38     | 4                  | `align`           |
+| 42     | 4                  | `array_count`     |
+| 46     | 4                  | `field_count`     |
+| 50     | 24 × `field_count` | field entries     |
 
-Each field entry is `type_id` (16 bytes: `lo`, `hi`), `offset` (4 bytes) and `flags` (4 bytes). Fields appear in declaration order. The flags value is masked with `0xFFFF0003`: bit 0 (`field_bitfield`) and bit 1 (`field_base`) mark the field kind, and bits 16–31 carry the packed bit offset and bit width. Visibility (bits 8–9) and reserved bits are not part of layout and are dropped before encoding.
+Each field entry is `layout_hash` (16 bytes: the field type's structural layout hash), `offset` (4 bytes) and `flags` (4 bytes). Fields appear in declaration order. The flags value is masked with `0xFFFF0003`: bit 0 (`field_bitfield`) and bit 1 (`field_base`) mark the field kind, and bits 16–31 carry the packed bit offset and bit width. Visibility (bits 8–9) and reserved bits are not part of layout and are dropped before encoding.
 
-`LayoutHash` is `hash_text(CLE bytes, domain = 0x4C41594F55545631` (`"LAYOUTV1"`))`. It is the only layout identity: there is no runtime-local layout digest to confuse it with.
+`LayoutHash` is `hash_text(CLE bytes, domain = 0x4C41594F55545632` (`"LAYOUTV2"`))`. It is the only layout identity: there is no runtime-local layout digest to confuse it with.
+
+For a field whose type is a record/array/alias, its `layout_hash` is computed recursively with the same rule. Pointer fields contribute only their pointer kind/size/alignment, so a self-referential `Node*` terminates and a C++ `Node*` and Rust `*mut Node` agree. By-value cycles (invalid in the source languages) are encoded with a deterministic cycle marker rather than recursing forever.
 
 The normative requirement is: for the same target ABI and the same canonical layout facts, every conforming ABIX or AMC implementation must produce identical CLE bytes and an identical `LayoutHash`. A matching `LayoutHash` proves layout compatibility within the scope of this encoding and nothing more; type identity and full call-ABI compatibility remain `TypeID` and the call-ABI signature.
 
-Every artifact written under this rule carries the `layout_encoding` section (`.abix` section id 28) with a single big-endian `u32` version equal to `1`. A reader must reject an artifact without the section or with a different version, and must recompute each `LayoutHash` from the layout records before accepting the artifact. There is no legacy layout rule to fall back to.
+Every artifact written under this rule carries the `layout_encoding` section (`.abix` section id 28) with a single big-endian `u32` version equal to `2`. A reader must reject an artifact without the section or with a different version, and must recompute each `LayoutHash` from the layout records before accepting the artifact. There is no legacy layout rule to fall back to; CLE v1 artifacts must be regenerated.
 
 ## 12. Compat Rules
 
-Comparing a source ABI to a target ABI classifies each type. A source type is paired with a target type by canonical name for nominal types, falling back to `TypeID` for primitives (so ABI-equal scalars line up across spellings).
+Comparing a source ABI to a target ABI classifies each type. A source type is paired with a target type by canonical name for nominal types, then by `TypeID` for primitives (so ABI-equal scalars line up across spellings), then by structural `LayoutHash` for otherwise unmatched types. The last fallback is what makes `layout_compatible` reachable for differently named types with the same physical layout.
 
 ### Compatible
 
@@ -418,6 +458,18 @@ AMC 3.x MAY consume ABIX files produced by AMC 2.x when the required Format Vers
 
 Compat is defined by the reader's supported versions and capabilities; it MUST NOT be assumed to be bidirectional.
 
+### 14.2 ABIX-STD layout revision
+
+The ABIX-STD layout revision is part of the specification profile, not the `.abix` format version. v0.4.0 introduces an incompatible revision of `abix_optional`, `abix_result` and `abix_str`:
+
+| AMC         | ABIX       | ABIX-STD      | Action                                |
+| ----------- | ---------- | ------------- | ------------------------------------- |
+| `<= v0.3.2` | `0.3.x`    | v0.3.x layout | keep the old ref                      |
+| `v0.3.3`    | `0.3.x`    | v0.3.x layout | additive transition release           |
+| `>= v0.4.0` | `>= 0.4.0` | v0.4.0 layout | regenerate `.abix` and generated code |
+
+A v0.4.0 package MUST reject a `find_package(ABIX ...)` request below `0.4.0`; the package version compatibility rule is `SameMinorVersion`, so `0.4.x` requests succeed and `0.3.x` / `0.5.x` requests fail. Old artifacts and generated bindings are not accepted across the boundary, and a mixed pair is a layout error rather than a runtime fallback.
+
 ## 15. Extension Rules
 
 - New optional sections may be added after the last known section id; readers must skip unknown optional sections.
@@ -429,12 +481,13 @@ Compat is defined by the reader's supported versions and capabilities; it MUST N
 
 - Reserved fields must be written as zero and ignored on read.
 - A reader must not rely on reserved bits retaining a value across versions.
+- **ABIX-STD exception:** the v0.4.0 `reserved` words in `abix_optional` and `abix_result`, and the v0.5.0 `flags` word in `abix_str`, are validity sentinels, not forward-compatible reserved bits. A reader must reject a non-zero (or unknown-bit) value instead of ignoring it.
 
 ## 17. Forward / Backward Compat
 
 - **Backward**: a newer reader must read older artifacts by skipping unknown optional data and honouring reserved-field rules.
 - **Forward**: an older reader must reject required data it does not understand, and must not treat an unknown optional section as an error.
-- A name-stripped artifact remains valid: names and source origins are diagnostic and are excluded from `ABIHash`; `TypeID`/`LayoutHash` are unaffected.
+- A name-stripped artifact remains valid: field, parameter, symbol and source names are diagnostic and are excluded from `ABIHash`. Nominal type/function names still participate through `TypeID` and `SignatureHash`; renaming a nominal type is a `TypeID` change, while a field rename is not an `ABIHash` change. `LayoutHash` is structural and never contains a name.
 
 ## 18. Generic Instantiation
 
@@ -480,7 +533,7 @@ The first contract is `sequence-view`: a record of exactly two fields — a data
 
 A pointer records its pointee (`PointeeRef`, an optional section) so element matching uses ABI identity, not a spelling: `const float *` does not match `SequenceView<i32>` merely because it has two fields. When a pointer has no recorded pointee, the matcher falls back to a normalized ABI spelling.
 
-The second contract is `string-view`: a record of `{ data, length, encoding }`. The code unit is matched by the data pointer's pointee `TypeID`; the length and encoding fields must be unsigned integers. It is read-only and borrowed by default (a mutable contract requires a non-const pointer). The `encoding` value is a **runtime** property: the build stage checks the field's presence and type, and runtime verification can check its value; the build does not assume a particular encoding merely because the shape matches.
+The second contract is `string-view`: a record of `{ data, length, encoding, flags }`. The width (8/16/32) is the data pointer's pointee size; the length and encoding fields must be unsigned integers. It is read-only and borrowed by default (a mutable contract requires a non-const pointer). `len` is code units, `flags` is the nul-terminated bit plus zero reserved bits, and an unknown encoding value fails closed. The `encoding` field is present on the wire; how the type system binds it to identity is defined by the artifact model, not guessed from the shape.
 
 Identity has two layers that must not be conflated:
 

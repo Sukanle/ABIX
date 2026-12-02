@@ -23,5 +23,7 @@
 #include "SKL/ABIX/Error/Domain.h"      // IWYU pragma: keep
 #include "SKL/ABIX/Error/ErrorCode.h"   // IWYU pragma: keep
 #include "SKL/ABIX/Error/Mapping.h"     // IWYU pragma: keep
+#include "SKL/ABIX/Error/StatusOr.h"    // IWYU pragma: keep
+#include "SKL/ABIX/Error/Status.h"      // IWYU pragma: keep
 
 #endif   // SKL_ABIX_ERROR_H

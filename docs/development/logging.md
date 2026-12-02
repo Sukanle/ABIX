@@ -36,24 +36,22 @@ ABIX does not link fmt, fmtlog or Quill. A sink is an observer and cannot change
 `Log.h` provides:
 
 - `LogLevel` — `Debug`, `Info`, `Warning`, `Error`, `Off`.
-- `log_sink_t` — legacy `(LogLevel, const char *)` callback.
 - `LogRecord` / `log_record_sink_t` — length-aware callback with `message`, `length` and `truncated`.
-- `LogState` — an explicit sink/record-sink/level owner.
+- `LogState` — an explicit sink/level owner.
 - `default_log_state()` — convenience state for one image.
-- `set_log_sink`, `set_log_record_sink`, `set_log_level` and getters.
+- `set_log_record_sink`, `set_log_level` and getters.
 - `log` plus the `ABIX_LOG_*` and `ABIX_LOG_*_TO` macros.
 
 The sink is set to `nullptr` by default, so ABIX emits nothing until the host installs one. The default runtime threshold is `Warning`; the host can lower it to `Debug`, raise it to `Error`, or disable logging with `Off`.
 
 ## Threading and callback rules
 
-- With the default `ABIX_LOG_THREAD_SAFE=1`, sink, record sink and threshold use ABIX atomic load/store. Setting them while other threads log is supported.
-- With `ABIX_LOG_THREAD_SAFE=0`, the fields are plain storage; the host must establish the fixed-sink configuration before worker threads start (or provide its own synchronization).
+- The convenience `LogState` is always thread-safe: sink and threshold use ABIX atomic load/store. Setting them while other threads log is supported.
+- `SingleThreadedLogState` is an explicit fixed-sink/single-threaded type; the host must establish its configuration before worker threads start (or provide its own synchronization).
 - The callback runs synchronously on the logging thread. ABIX holds no logging lock while calling it.
 - `message` points into a stack buffer and is valid only for the duration of the callback. An asynchronous backend must copy it before returning.
 - The callback must not throw. `log()` is `noexcept`; an escaping exception terminates the process.
 - A callback may call back into the logging API, but must not create unbounded recursive logging.
-- The legacy callback cannot observe truncation. Use `log_record_sink_t` when the consumer needs `length` / `truncated`.
 - The buffer is 1 KiB. `length` excludes the NUL; `truncated` is true when the formatted output did not fit.
 - Filtering happens before `vsnprintf`; compile-time level disabling removes the call entirely.
 
@@ -67,7 +65,7 @@ ABIX separates three concerns:
 | Diagnostic dispatch   | ABIX                   | Formatting, filtering and synchronous callback invocation      |
 | Backend concurrency   | Host / external logger | Queueing, locking, async worker, file output                   |
 
-`ABIX_LOG_THREAD_SAFE` selects the configuration strategy at compile time:
+The configuration strategy is chosen by type, not by a global macro:
 
 - `1` (default) — `ThreadSafeLogState`: ABIX atomic load/store over plain function-pointer/`uint8_t` storage. Concurrent reads and configuration changes are supported.
 - `0` — `SingleThreadedLogState`: plain storage, no atomic operations on the log path. The host must guarantee that sink and level changes do not race with logging. This is the intended fixed-sink mode: install the sink before worker threads start, then do not modify it.

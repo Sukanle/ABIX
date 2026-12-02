@@ -16,11 +16,8 @@
 #ifndef SKL_ABIX_ERROR_MAPPING_H
 #define SKL_ABIX_ERROR_MAPPING_H
 
+#include "SKL/ABIX/Error/Diagnostics.h"
 #include "SKL/ABIX/Error/ErrorCode.h"
-#include "SKL/ABIX/DLL/Object.h"
-#include "SKL/ABIX/Interface/Contract.h"
-#include "SKL/ABIX/Interface/Module.h"
-#include "SKL/ABIX/Interface/ModuleRegistry.h"
 
 namespace skl::abix {
 
@@ -38,7 +35,8 @@ namespace error_detail {
 
 // A successful subsystem status maps to the canonical success (no domain), not
 // to a domain-qualified zero. Failure values keep the enum's numeric value and
-// gain the subsystem's domain.
+// gain the subsystem's domain. The enums are diagnostic vocabulary; the public
+// boundary is `Status` / `StatusOr<T>`.
 [[nodiscard]] constexpr ErrorCode to_error_code(dll::CallError error) noexcept {
     return error == dll::CallError::none
              ? success()

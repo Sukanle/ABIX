@@ -19,7 +19,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "SKL/ABIX/Error/Diagnostics.h"
 #include "SKL/ABIX/Interface/Contract.h"
+#include "SKL/ABIX/Interface/ModuleABI.h"
+#include "SKL/ABIX/Error/Status.h"
 #include "SKL/ABIX/Util/Config.h"
 
 // ABIX Interface layer — dynamic discovery.
@@ -46,16 +49,16 @@ constexpr ModuleInstanceId invalid_module_instance = 0;
 
 // Version of the manifest ABI itself. A consumer that does not know a
 // manifest version must refuse it rather than guess.
-constexpr uint32_t abix_manifest_version = 1;
+constexpr uint32_t abix_manifest_version = ABIX_MANIFEST_VERSION;
 
 // The fixed export a provider exposes. The platform export table is only
 // consulted for this symbol.
-constexpr const char *abix_module_query_symbol = "abix_module_query_v1";
+constexpr const char *abix_module_query_symbol = ABIX_MODULE_QUERY_SYMBOL;
 
 // Sanity bounds so a malformed manifest cannot drive an unbounded loop. They
 // are deliberately generous; the real limit is the provider's design.
-constexpr uint32_t abix_max_manifest_interfaces = 4'096;
-constexpr uint32_t abix_max_manifest_methods = 65'536;
+constexpr uint32_t abix_max_manifest_interfaces = ABIX_MAX_MANIFEST_INTERFACES;
+constexpr uint32_t abix_max_manifest_methods = ABIX_MAX_MANIFEST_METHODS;
 
 // One interface implementation advertised by a module. `methods` points at a
 // provider-owned adapter table; `entry` values in it must be non-null for
@@ -69,6 +72,17 @@ struct InterfaceManifestEntry {
     uint32_t reserved;                //   4
 };
 static_assert(sizeof(InterfaceManifestEntry) == 40, "InterfaceManifestEntry wire layout changed");
+static_assert(sizeof(InterfaceManifestEntry) == sizeof(::abix_interface_manifest_entry),
+    "InterfaceManifestEntry C/C++ layout mismatch");
+static_assert(offsetof(InterfaceManifestEntry, interface_id) == offsetof(::abix_interface_manifest_entry, interface_id),
+    "InterfaceManifestEntry::interface_id offset changed");
+static_assert(
+    offsetof(InterfaceManifestEntry, interface_version) == offsetof(::abix_interface_manifest_entry, interface_version),
+    "InterfaceManifestEntry::interface_version offset changed");
+static_assert(offsetof(InterfaceManifestEntry, methods) == offsetof(::abix_interface_manifest_entry, methods),
+    "InterfaceManifestEntry::methods offset changed");
+static_assert(offsetof(InterfaceManifestEntry, method_count) == offsetof(::abix_interface_manifest_entry, method_count),
+    "InterfaceManifestEntry::method_count offset changed");
 
 // The module manifest returned by `abix_module_query_v1`. `extensions` is an
 // opaque, optional, forward-compatible region: a consumer that does not know
@@ -84,6 +98,19 @@ struct ModuleManifest {
     const void *extensions;
 };
 static_assert(sizeof(ModuleManifest) == 40, "ModuleManifest wire layout changed");
+static_assert(sizeof(ModuleManifest) == sizeof(::abix_module_manifest), "ModuleManifest C/C++ layout mismatch");
+static_assert(offsetof(ModuleManifest, manifest_version) == offsetof(::abix_module_manifest, manifest_version),
+    "ModuleManifest::manifest_version offset changed");
+static_assert(offsetof(ModuleManifest, module_abi_version) == offsetof(::abix_module_manifest, module_abi_version),
+    "ModuleManifest::module_abi_version offset changed");
+static_assert(offsetof(ModuleManifest, interface_count) == offsetof(::abix_module_manifest, interface_count),
+    "ModuleManifest::interface_count offset changed");
+static_assert(offsetof(ModuleManifest, interfaces) == offsetof(::abix_module_manifest, interfaces),
+    "ModuleManifest::interfaces offset changed");
+static_assert(offsetof(ModuleManifest, extension_count) == offsetof(::abix_module_manifest, extension_count),
+    "ModuleManifest::extension_count offset changed");
+static_assert(offsetof(ModuleManifest, extensions) == offsetof(::abix_module_manifest, extensions),
+    "ModuleManifest::extensions offset changed");
 
 // The signature of the fixed query entry. A provider defines it with
 // SKL_ABIX_DEFINE_MODULE_QUERY.
@@ -94,34 +121,6 @@ using ModuleQueryFn = const ModuleManifest *(*)(void);
         return (manifest_expression);                                                                    \
     }
 
-enum class ManifestStatus : uint32_t {
-    ok = 0,
-    null_manifest = 1,
-    unsupported_version = 2,   // manifest_version is not known
-    invalid_interface = 3,     // an entry has no id, or a bad method table
-    invalid_binding = 4,       // a bound method has no adapter entry, or duplicate slot
-    too_many_interfaces = 5,
-    too_many_methods = 6,
-};
-
-static_assert(
-    static_cast<uint32_t>(ManifestStatus::ok) == 0, "ManifestStatus values are a diagnostics compatibility surface");
-static_assert(static_cast<uint32_t>(ManifestStatus::too_many_methods) == 6,
-    "ManifestStatus values are a diagnostics compatibility surface");
-
-constexpr const char *to_string(ManifestStatus status) noexcept {
-    switch (status) {
-        case ManifestStatus::ok:                  return "ok";
-        case ManifestStatus::null_manifest:       return "null_manifest";
-        case ManifestStatus::unsupported_version: return "unsupported_version";
-        case ManifestStatus::invalid_interface:   return "invalid_interface";
-        case ManifestStatus::invalid_binding:     return "invalid_binding";
-        case ManifestStatus::too_many_interfaces: return "too_many_interfaces";
-        case ManifestStatus::too_many_methods:    return "too_many_methods";
-    }
-    return "unknown";
-}
-
 // Validate a manifest's structure and declared boundaries. It cannot prove
 // that a pointer is safe in general; it rejects what can be rejected without
 // dereferencing arbitrary memory:
@@ -131,7 +130,7 @@ constexpr const char *to_string(ManifestStatus status) noexcept {
 //     methods;
 //   * a method table with a duplicate slot.
 // A bound method with a zero `entry` is allowed (an unbound slot).
-inline ManifestStatus validate_manifest(const ModuleManifest *manifest) noexcept {
+inline Status validate_manifest(const ModuleManifest *manifest) noexcept {
     if (manifest == nullptr) return ManifestStatus::null_manifest;
     if (manifest->manifest_version != abix_manifest_version) return ManifestStatus::unsupported_version;
     if (manifest->interface_count > abix_max_manifest_interfaces) return ManifestStatus::too_many_interfaces;

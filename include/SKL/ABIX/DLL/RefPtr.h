@@ -56,7 +56,7 @@ public:
     explicit RefPtr(T *p = nullptr, void (*d)(T *) = nullptr) noexcept
         : _cb(nullptr) {
         if (!p) return;
-        void *mem = skl::abix::mem::alloc(sizeof(ControlBlock));
+        void *mem = skl::abix::mem::alloc_aligned(sizeof(ControlBlock), alignof(ControlBlock));
         if (!mem) return;
         _cb = new (mem) ControlBlock{p, d, 1U, 0U, SKL_ABIX_MAGIC64};
     }
@@ -118,7 +118,7 @@ private:
         if (--_cb->refs == 0) {
             if (_cb->destroy) _cb->destroy(_cb->ptr);
             _cb->ptr = nullptr;
-            if (_cb->views == 0) skl::abix::mem::dealloc(_cb);
+            if (_cb->views == 0) skl::abix::mem::dealloc_aligned(_cb);
         }
         _cb = nullptr;
     }

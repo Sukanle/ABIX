@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_DLL_OBJECT_H
 #define SKL_ABIX_DLL_OBJECT_H
 #include "SKL/ABIX/Runtime/Type.h"
+#include "SKL/ABIX/Error/Diagnostics.h"
+#include "SKL/ABIX/Error/Status.h"
 #include "SKL/ABIX/DLL/Export.h"
 #include "SKL/ABIX/DLL/SharedPtr.h"
 #include "SKL/ABIX/Runtime/Search.h"
@@ -23,8 +25,10 @@
 #include "SKL/ABIX/RCU/Domain.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Log.h"
+#include "SKL/ABIX/Util/Mem.h"
+#include "SKL/ABIX/Util/OwnedText.h"
+#include "SKL/ABIX/Util/Tsan.h"
 #include <new>
-#include <string>
 #ifdef SKL_ABIX_WINDOWS
 #  include <libloaderapi.h>
 #  include <winnt.h>
@@ -39,54 +43,6 @@ using ModuleHandle = HMODULE;
 #else
 using ModuleHandle = void *;
 #endif
-
-enum class CallError : uint8_t {
-    none = 0,
-    not_loaded = 1,
-    not_found = 2,
-    sig_mismatch = 3,
-    version_mismatch = 4,
-    stale_handle = 5,
-    table_changed = 6,
-    invalid = 7,
-    load_failed = 8,
-    unloading = 9,
-    // A configured reclaim timeout also bounds how long an operation waits for the
-    // Control writer lock, so a host with a time budget is not left spinning behind
-    // another operation. Only reported when a timeout is configured.
-    lock_timeout = 10,
-};
-
-// Stable spelling for diagnostics and logs. Keep this in sync with the enum;
-// the numeric values above are a host-side compatibility surface and must not
-// be renumbered.
-constexpr const char *to_string(CallError error) noexcept {
-    switch (error) {
-        case CallError::none:             return "none";
-        case CallError::not_loaded:       return "not_loaded";
-        case CallError::not_found:        return "not_found";
-        case CallError::sig_mismatch:     return "sig_mismatch";
-        case CallError::version_mismatch: return "version_mismatch";
-        case CallError::stale_handle:     return "stale_handle";
-        case CallError::table_changed:    return "table_changed";
-        case CallError::invalid:          return "invalid";
-        case CallError::load_failed:      return "load_failed";
-        case CallError::unloading:        return "unloading";
-        case CallError::lock_timeout:     return "lock_timeout";
-    }
-    return "unknown";
-}
-
-static_assert(static_cast<uint8_t>(CallError::none) == 0, "CallError values are a stable host-side surface");
-static_assert(static_cast<uint8_t>(CallError::lock_timeout) == 10, "CallError values are a stable host-side surface");
-
-// Per-thread, per-DSO host diagnostic state. This is deliberately not a
-// cross-module error channel: callers must not read another module's
-// last_error(), and an inline header definition can produce one copy per DSO.
-inline CallError &last_error() noexcept {
-    static thread_local CallError e = CallError::none;
-    return e;
-}
 
 // What happened to the image retired by the most recent load/reload/unload. Kept
 // separate from the operation's own success: swapping in a new module can succeed
@@ -143,7 +99,7 @@ inline void reclaim_image(void *p) noexcept {
     auto *img = static_cast<Image *>(p);
     img->index.destroy();
     unload_module(img->module);
-    delete img;
+    ::skl::abix::mem::destroy(img);
 }
 
 // The index slot array is retired separately from the image it belongs to, so the
@@ -220,7 +176,7 @@ inline void retire_image(Control *c, Image *img) noexcept {
 inline void destroy_control(Control *c) noexcept {
     if (!c) return;
     if (auto *img = c->image) retire_image(c, img);
-    delete c;
+    ::skl::abix::mem::destroy(c);
 }
 }   // namespace detail
 
@@ -230,25 +186,23 @@ public:
         : _c(make_control()) {}
     // The destructor must complete, so it waits for the writer lock unconditionally
     // (unload() itself honours a configured reclaim timeout).
-    ~Object() { unload_impl(/*bounded=*/false, &last_error()); }
+    ~Object() { unload_impl(/*bounded=*/false, nullptr); }
     Object(const Object &) = delete;
     Object &operator=(const Object &) = delete;
 
     SharedPtr<Control> control() const noexcept { return _c; }
 
-    // Diagnostic-compatible form: reports through last_error() as before.
+    // Convenience form: the result is the boolean; use the Status overload when
+    // the reason matters.
     bool load(const char *path) noexcept {
-        CallError error = CallError::none;
-        const bool ok = load(path, error);
-        last_error() = error;
-        return ok;
+        Status error;
+        return load(path, error);
     }
 
-    // Explicit form: reports the result through `error` and does not read or write
-    // last_error(). Prefer this at a module boundary; last_error() stays a
-    // thread-local, per-DSO diagnostic convenience.
-    bool load(const char *path, CallError &error) noexcept {
-        error = CallError::none;
+    // Explicit form: reports the result through `error`. Prefer this at a module
+    // boundary; `error` is the public `Status` facade.
+    bool load(const char *path, Status &error) noexcept {
+        error = Status{};
         if (!_c) {
             error = CallError::load_failed;
             return false;
@@ -267,26 +221,23 @@ public:
         // Read the entry count before publishing: once published, another operation
         // may retire the image and free it.
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
-        if (!publish_image(new_img, rcu::State::active)) {
+        if (!publish_image(new_img, rcu::State::active, path)) {
             discard_image(new_img);
             error = CallError::lock_timeout;
             return false;
         }
-        _path = path;
         ABIX_LOG_INFO("Object::load: loaded '%s' (%u entries)", path, entries);
         return true;
     }
 
     bool unload() noexcept {
-        CallError error = CallError::none;
-        const bool ok = unload_impl(/*bounded=*/true, &error);
-        last_error() = error;
-        return ok;
+        Status error;
+        return unload_impl(/*bounded=*/true, &error);
     }
 
     // Explicit unload. On failure `error` names the reason and the object is
-    // unchanged; on success it is CallError::none.
-    bool unload(CallError &error) noexcept { return unload_impl(/*bounded=*/true, &error); }
+    // unchanged; on success it is a default (success) Status.
+    bool unload(Status &error) noexcept { return unload_impl(/*bounded=*/true, &error); }
 
     void force_unload() noexcept {
         if (!_c) return;
@@ -300,20 +251,18 @@ public:
         if (img) {
             img->index.destroy();
             detail::unload_module(img->module);
-            delete img;
+            ::skl::abix::mem::destroy(img);
         }
     }
 
     bool reload(const char *path) noexcept {
-        CallError error = CallError::none;
-        const bool ok = reload(path, error);
-        last_error() = error;
-        return ok;
+        Status error;
+        return reload(path, error);
     }
 
-    // Explicit reload; does not read or write last_error().
-    bool reload(const char *path, CallError &error) noexcept {
-        error = CallError::none;
+    // Explicit reload; reports the reason through `error`.
+    bool reload(const char *path, Status &error) noexcept {
+        error = Status{};
         if (!_c) {
             error = CallError::load_failed;
             return false;
@@ -329,12 +278,11 @@ public:
         // Read the entry count before publishing: once published, another operation
         // may retire the image and free it.
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
-        if (!publish_image(new_img, rcu::State::active)) {
+        if (!publish_image(new_img, rcu::State::active, path)) {
             discard_image(new_img);
             error = CallError::lock_timeout;
             return false;
         }
-        _path = path;
         ABIX_LOG_INFO("Object::reload: reloaded '%s' (%u entries)", path, entries);
         return true;
     }
@@ -355,9 +303,11 @@ public:
         return img ? img->module : nullptr;
     }
 
-    // The load path (owned by the Object; stable while it is alive). Used to
-    // take a second OS-level reference on POSIX, where a dlopen handle alone
-    // cannot re-open the object.
+    // The load path (owned by the Object; stable until the next load/reload).
+    // Used to take a second OS-level reference on POSIX, where a dlopen handle
+    // alone cannot re-open the object. Call it from the discovery/bind path, not
+    // concurrently with another thread's load/reload; the returned pointer is
+    // backed by the Object's string.
     const char *module_path() const noexcept { return _path.empty() ? nullptr : _path.c_str(); }
 
     // Resolve a raw exported symbol from the loaded module. This is the fixed
@@ -377,7 +327,6 @@ public:
         auto *img = _c ? util::load_acquire(&_c->image) : nullptr;
         if (!img) {
             rcu::Domain::instance().exit();
-            last_error() = CallError::unloading;
             return nullptr;
         }
         return img->export_table;
@@ -405,7 +354,7 @@ public:
 
 private:
     static SharedPtr<Control> make_control() noexcept {
-        auto *c = new (std::nothrow) Control{};
+        auto *c = ::skl::abix::mem::create<Control>();
         if (!c) return SharedPtr<Control>{};
         return SharedPtr<Control>(c, detail::destroy_control);
     }
@@ -419,6 +368,7 @@ private:
         if (!_c) return false;
         if (!bounded || _c->reclaim_timeout_ms == 0) {
             while (!util::cas_relaxed(&_c->writer_lock, 0U, 1U)) {}
+            SKL_ABIX_TSAN_ACQUIRE(&_c->writer_lock);
             return true;
         }
         const rcu::Deadline deadline = rcu::Deadline::after_ms(_c->reclaim_timeout_ms);
@@ -427,10 +377,14 @@ private:
             // Poll the clock rarely: a spin is cheap, an expired() read is not.
             if ((++polls & 0xFFu) == 0 && deadline.expired()) return false;
         }
+        SKL_ABIX_TSAN_ACQUIRE(&_c->writer_lock);
         return true;
     }
     void unlock_writer() noexcept {
-        if (_c) util::store_relaxed(&_c->writer_lock, 0U);
+        if (_c) {
+            SKL_ABIX_TSAN_RELEASE(&_c->writer_lock);
+            util::store_relaxed(&_c->writer_lock, 0U);
+        }
     }
 
     // Swaps `new_img` (nullptr for unload) into the object under the writer lock,
@@ -438,11 +392,16 @@ private:
     // for the swap is what keeps another operation's lock acquisition bounded:
     // LoadLibrary, the index build and the grace-period wait all happen elsewhere.
     // On a lock timeout nothing changes; `retired_out` (when given) receives the
-    // previous image so the caller can tell whether anything was retired.
-    bool publish_image(Image *new_img, rcu::State state, Image **retired_out = nullptr) noexcept {
+    // previous image so the caller can tell whether anything was retired. The
+    // load path is also stored under the same lock: concurrent reloads from
+    // several writer threads must not race the `std::string`.
+    bool publish_image(Image *new_img, rcu::State state, const char *path, Image **retired_out = nullptr) noexcept {
+        OwnedText next_path;
+        if (path != nullptr && !next_path.assign(path)) return false;
         if (!lock_writer(/*bounded=*/true)) return false;
         Image *previous = util::exchange_acq_rel(&_c->image, new_img);
         util::store_release(&_c->state, static_cast<uint32_t>(state));
+        if (path != nullptr) _path = static_cast<OwnedText &&>(next_path);
         unlock_writer();
         if (retired_out) *retired_out = previous;
         if (previous) detail::retire_image(_c.get(), previous);
@@ -461,11 +420,14 @@ private:
             detail::unload_module(m);
             return nullptr;
         }
-        auto *img = new (std::nothrow) Image{m, t, {}};
+        auto *img = ::skl::abix::mem::create<Image>();
         if (!img) {
             detail::unload_module(m);
             return nullptr;
         }
+        img->module = m;
+        img->export_table = t;
+        img->index = {};
         if (t && t->count >= SKL_ABIX_HASH_THRESHOLD) img->index.build(*t);
         return img;
     }
@@ -476,14 +438,14 @@ private:
         if (!img) return;
         img->index.destroy();
         detail::unload_module(img->module);
-        delete img;
+        ::skl::abix::mem::destroy(img);
     }
 
     // Detaches the image under the writer lock and retires it outside. `bounded`
     // selects whether a configured reclaim timeout also bounds the lock wait; the
     // destructor passes false because it must complete.
-    bool unload_impl(bool bounded, CallError *error) noexcept {
-        if (error) *error = CallError::none;
+    bool unload_impl(bool bounded, Status *error) noexcept {
+        if (error) *error = Status{};
         if (!_c) return false;
         if (_c.use_count() > 1) {
             ABIX_LOG_WARNING("Object::unload: %u live handles, cannot unload", _c.use_count() - 1);
@@ -505,7 +467,7 @@ private:
     }
 
     SharedPtr<Control> _c;
-    std::string _path;
+    OwnedText _path;
 };
 
 }   // namespace skl::abix::dll

@@ -65,6 +65,12 @@ constexpr CanonicalState canonical_hash_bytes(CanonicalState state, const char *
 
 // Fixed-width big-endian integer encoding. Used by structural digests so the
 // canonical input never depends on host endianness or on decimal formatting.
+constexpr CanonicalState canonical_hash_u16_be(CanonicalState state, uint16_t value) noexcept {
+    state = canonical_hash_byte(state, static_cast<uint8_t>(value >> 8));
+    state = canonical_hash_byte(state, static_cast<uint8_t>(value));
+    return state;
+}
+
 constexpr CanonicalState canonical_hash_u32_be(CanonicalState state, uint32_t value) noexcept {
     for (int shift = 24; shift >= 0; shift -= 8)
         state = canonical_hash_byte(state, static_cast<uint8_t>(value >> shift));

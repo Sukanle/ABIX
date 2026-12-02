@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.2.0-orange.svg" alt="Status: 0.2.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.4.0-orange.svg" alt="Status: 0.4.0 (unstable)">
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ graph TD
     F --> H[原生绑定<br>原生执行<br>ABI 适配]
 ```
 
-ABIX 目前以 **C++ 作为第一个宿主语言**实现；Rust provider 与 Zig backend 已随 0.2.0 交付，ABI 模型本身保持语言无关。
+ABIX 目前以 **C++ 作为第一个宿主语言**实现；Rust provider 与 Zig backend 由 AMC 工具链交付，ABI 模型本身保持语言无关。
 
 ---
 
@@ -320,7 +320,7 @@ graph TD
 
 > **ABI 事实只能有一个来源。** 运行时可以使用 ABI 模型的投影，但不得自行重新定义 ABI 语义。
 
-ABIX runtime 是 header-only 的 `libabix-runtime`。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
+ABIX runtime 是 `libabix-runtime` 聚合目标（`ABIX::runtime`）下的一组小型共享库：`libabix-runtime-rcu` 持有 RCU Domain、读者注册表和模块实例计数器；`libabix-runtime-pool` 持有 hash-index 缓冲回收池。算法、类型、模板和契约仍以头文件提供。每个 DLL 边界对应一个状态所有者，因此两个 `-fvisibility=hidden` 的 DSO 能共享同一个 Domain，而不必把整个库变成 DLL。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
 
 ---
 
@@ -390,8 +390,8 @@ ABIX
 │   ├── Binary/            BinaryImage.h ELF.h MachO.h PE.h
 │   ├── STD/               String.h Span.h Optional.h Result.h Callback.h
 │   └── Util/              Util.h Config.h Log.h Atomic.h Hash.h Array.h Mem.h
-├── test/                  Catch2 运行时与单元测试
-├── bench/                 Google Benchmark 基准
+├── test/                  Catch2 测试，按模块分组（core/model/dll/interface/rcu/error/logging/std）
+├── bench/                 Google Benchmark 基准，按模块分组（core/abix/ebr）+ chrono 探针
 ├── dlls/                  跨 DLL 测试插件与 fixture
 ├── tools/                 MCP demo、token 成本与测试运行脚本
 ├── scripts/               开发脚本 (git hooks、Markdown 重排)
@@ -437,7 +437,8 @@ ABIX runtime 以**显式控制流层**构建：
 - ABIX 头文件不使用 `throw` / `catch`、`dynamic_cast` 或 `typeid`。失败通过 `CallError` / 状态值返回，日志只是可选的诊断 sink。
 - 因此 ABIX runtime 目标不携带 C++ 异常 landing pad 或 RTTI 元数据：控制流显式，runtime 路径上没有异常/RTTI 机制。测试可执行文件仍会链接 Catch2，Catch2 自身可能带有 RTTI/异常元数据；这属于测试框架开销，不是 ABIX runtime 代码。
 - **AMC 不同。** AMC 是 LLVM/Clang/fmt/toml++ 工具链，默认保留 C++ 异常和 RTTI；它的 `try/catch` 错误处理与 LLVM 集成不属于无异常 runtime 契约。
-- `ABIX::runtime` 是 header-only，不会向消费者强制传播编译选项。无异常/无 RTTI 契约由 ABIX 自身的构建目标保证；宿主应用可以自行选择策略。
+- `ABIX::runtime` 是“两个状态所有者小型支持库 + 头文件”的聚合目标，不会向消费者强制传播编译选项。无异常/无 RTTI 契约由 ABIX 自身的构建目标保证；宿主应用可以自行选择策略。
+- 公共运行时头使用 `SKL/ABIX/Util/Atomic.h` 而不是 `std::atomic`；可选的 `BinaryImage` 头使用 MICS 容器和自持有的 `Text` 类型，而不是 `std::string` / `std::vector`。普通 `new` / `delete` 只有显式链接仅静态的 `abix-new-bridge` 目标才会改走 ABIX allocator；强制部署要求见 [`docs/abix/new-bridge_zh.md`](docs/abix/new-bridge_zh.md)。
 
 这就是 ABIX 的**无额外开销 / 显式控制流契约**：runtime 失败是普通返回值，而不是隐藏的栈展开路径。
 
@@ -454,13 +455,15 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.3 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.4.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
 ```
 
 包会安装 `SKL/ABIX`、MICS/HLMD 和 CMake 包，不需要 AMC、LLVM/Clang、fmt 或静态库。`ABIX::ABIX` 是 runtime 的便利聚合目标。
+
+> **v0.4.0 布局边界：** `abix_optional`、`abix_result` 与 `abix_str` 使用显式 v0.4.0 布局。低于 `0.4.0` 的请求会被拒绝；旧的 `.abix` 产物与生成绑定必须重新生成。见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时加 `-DABIX_INSTALL_BUNDLED_MICS=OFF`。包配置只解析 `MICS`。`ABIX_INSTALL` 在顶层构建时默认 ON，作为子项目时默认 OFF。
 
@@ -538,18 +541,18 @@ amc context build/demo/build/amc_test.abix --format llm
 
 ## 当前状态
 
-**ABIX 0.2.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与 header-only 运行时已经可用于真实工程：
+**ABIX 0.4.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
 
-- **ABI 模型与 artifact**：`TypeID` / `LayoutHash` / `ABIHash`、规范化哈希、规范化布局编码，以及 `.abix` v4 读写。
+- **ABI 模型与 artifact**：`TypeID` / `LayoutHash` / `ABIHash`、规范化哈希、规范化布局编码，以及 `.abix` 读写（打包格式版本 `400000`，CLE v2）。
 - **ABI 工作流**：inspect、query、context、diff、兼容性分类、verify、adapter 生成与 `.abic.toml` 配置。
 - **Metadata**：三种模式、内嵌的 pointer-free Metadata Region、`.abix.meta`、symbol server，以及 ELF / Mach-O / PE 检查。
 - **Runtime**：类型/函数 registry、原生 DLL 绑定、RCU 热重载与 BinaryImage 能力层。
 - **Interface**：非侵入式契约、代理、静态/动态发现、租约与 Owner ABI。
 - **AI 工具**：`amc context --format llm`、`amc-mcp`、结构化 `abix.error/1` 错误，以及可选的 LLDB 插件。
-- **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影 (0.2.0)。
+- **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影，均由 AMC 工具链交付。
 - **Aue**：实验性 Lua 边界层与差分一致性测试。
 
-`ABIX 0.2.0 — Cross-language` 已发布：`amc-rust` provider 与 C++ → ABIX → Rust 闭环已经交付，`amc-zig` 仅有 backend，Rust/Zig 互操作测试会构建同一个原生库并运行两个消费者。后续维护与更广泛的跨语言绑定进入 0.3.0。
+`ABIX 0.4.0` 承载进程级运行时工作：RCU 域、模块身份、哈希索引池与分配器表移入 `libabix-runtime`，让 hidden visibility 的 DSO 共享同一份进程级状态；guarded call 让一个读侧临界区覆盖多次 `dll::Function` 调用；读侧括号从两条 locked 操作降到一条。
 
 当前重点：
 

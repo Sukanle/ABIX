@@ -30,20 +30,16 @@ class UniquePtr;
 template<typename T>
 class RefPtr;
 template<typename T>
-class ViewPtr;
-template<typename T>
 class SharedPtr;
-template<typename T>
-class WeakPtr;
 // template<typename Sig, cc::tag C = SKL_ABIX_CCPICK(Cdecl)>
-// class Function;
+// class Closure;
 
 }   // namespace dll
 
 namespace runtime {
 
 template<typename Sig>
-class Function;
+class Closure;
 
 namespace detail {
 
@@ -61,25 +57,15 @@ struct TypeSigImpl<dll::RefPtr<T>> {
         skl::mics::util::mix(skl::mics::util::cstr64("skl::abix::dll::RefPtr"), skl::mics::util::type_hash<T>());
 };
 template<typename T>
-struct TypeSigImpl<dll::ViewPtr<T>> {
-    static constexpr sig_t value =
-        skl::mics::util::mix(skl::mics::util::cstr64("skl::abix::dll::ViewPtr"), skl::mics::util::type_hash<T>());
-};
-template<typename T>
 struct TypeSigImpl<dll::SharedPtr<T>> {
     static constexpr sig_t value =
         skl::mics::util::mix(skl::mics::util::cstr64("skl::abix::dll::SharedPtr"), skl::mics::util::type_hash<T>());
 };
-template<typename T>
-struct TypeSigImpl<dll::WeakPtr<T>> {
-    static constexpr sig_t value =
-        skl::mics::util::mix(skl::mics::util::cstr64("skl::abix::dll::WeakPtr"), skl::mics::util::type_hash<T>());
-};
 
 template<typename R, typename... Args>
-struct TypeSigImpl<runtime::Function<R(Args...)>> {
+struct TypeSigImpl<runtime::Closure<R(Args...)>> {
     static constexpr sig_t value = [] {
-        sig_t h = skl::mics::util::cstr64("skl::abix::runtime::Function");
+        sig_t h = skl::mics::util::cstr64("skl::abix::runtime::Closure");
         h = skl::mics::util::mix(h, skl::mics::util::type_hash<R>());
         sig_t acc = 0;
         ((acc = skl::mics::util::mix(acc, skl::mics::util::type_hash<std::remove_cv_t<Args>>())), ...);

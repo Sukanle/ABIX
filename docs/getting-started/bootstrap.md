@@ -401,10 +401,10 @@ The bootstrap kernel is the trusted computing base (TCB). Like BIOS/firmware or 
 - generation chain from C++ headers to `.abix` to static runtime descriptors;
 - type, field, function, layout, `Hash128` and symbol metadata;
 - extraction of namespaces, aliases, bitfields, inheritance, access levels, template specializations and calling conventions;
-- `runtime::Registry` registration, `TypeId` lookup and the canonical registry bridge;
+- `runtime::TypeRegistry` registration, `TypeId` lookup and the canonical registry bridge;
 - compatibility / map IR and the `MapPrivate` constexpr operation plan;
 - a separate provider process and JSON-lines IPC;
-- `self.abic.toml` generates `amc_core.abix` from a clean directory, and the generated C++ descriptors register into `runtime::Registry`; lookups for `type_of<amc::AbiModule>()`, `type_of<amc::MapOperation>()` and `type_of<amc::CompatibilityRecord>()` resolve.
+- `self.abic.toml` generates `amc_core.abix` from a clean directory, and the generated C++ descriptors register into `runtime::TypeRegistry`; lookups for `type_of<amc::AbiModule>()`, `type_of<amc::MapOperation>()` and `type_of<amc::CompatibilityRecord>()` resolve.
 
 ### Boundaries
 
@@ -414,7 +414,7 @@ The AMC verification shows that the compiled AMC stage can parse its own core IR
 
 1. `SKL/ABIX/self.abic.toml` covers the core type, registry, map, bootstrap and RCU/EBR types.
 2. AMC generates `build/abix_self.abix` from a clean build directory and emits `abix_self_metadata.hpp` for consumers.
-3. The generated `ModuleDescriptor` is attached through `runtime::Registry::register_module()`; only two bootstrap kernel wire records remain in `metadata::Registry::bootstrap_self()` as the TCB.
+3. The generated `ModuleDescriptor` is attached through `runtime::TypeRegistry::register_module()`; only two bootstrap kernel wire records remain in `metadata::TypeRegistry::bootstrap_self()` as the TCB.
 4. Closure consumers verify `type_of<TypeInfo>()`, `type_of<RegistryEntry>()`, lookup by `TypeId` and name, the canonical registry bridge, and that generated descriptor size/alignment match the native types.
 5. `ThreadState`, `RetiredNode`, `RetiredBatch`, `Epoch` and `rcu::Domain` are included in the artifact; runtime type metadata comes from the generated module rather than hand-written metadata, with the two bootstrap kernel wire records as the only intentional TCB.
 
@@ -430,7 +430,7 @@ The ABIX runtime bootstrap milestones are complete.
 | M1 — `.abix` v0        | header, type/field/function tables (initial inline sequential serialization); `write_abix` / `read_abix` round-trip; `amc inspect` / `amc validate`; Section Directory with String Table dedup, offset/index references, length, flags and optional sections; ABI Identity, Target, Hash Table and Symbol Table sections | Complete |
 | M2 — Bootstrap kernel  | `BootImage`, `BootRecord`, loader; no allocator, registry, RCU or ABIX API; wire format with explicit endianness and padding                                                                                                                                                                                             | Complete |
 | M3 — Runtime registry  | type registration, lookup and validation; `Bootstrap → Registry → Type lookup` closed loop; registry self-description (`RegistryEntry` / `metadata::Bootstrap`)                                                                                                                                                          | Complete |
-| M4 — Type self-hosting | formal `.abic` self-description configuration for ABIX core types; AMC-generated `.abix` metadata for core types, `RegistryEntry` and `TypeDescriptor`; static descriptors registered in `runtime::Registry`; verified `runtime::Registry::type_of<TypeDesc>()` returns its own metadata                                 | Complete |
+| M4 — Type self-hosting | formal `.abic` self-description configuration for ABIX core types; AMC-generated `.abix` metadata for core types, `RegistryEntry` and `TypeDescriptor`; static descriptors registered in `runtime::TypeRegistry`; verified `runtime::TypeRegistry::type_of<TypeDesc>()` returns its own metadata                         | Complete |
 | M5 — Compat            | hash descriptor, hash domain, algorithm version and runtime key layering; `TypeHash`, `LayoutHash`, `SignatureHash` and compatibility checks                                                                                                                                                                             | Complete |
 | M6 — Runtime Map       | `MapInfo` and dynamic map runtime conversion                                                                                                                                                                                                                                                                             | Complete |
 | M7 — RCU / EBR         | AMC extraction of `ThreadState`, `Epoch` and `RetiredNode` layout and membership; RCU/EBR types registered in the runtime registry; `ABIX Registry → ABIX RCU → ABIX Registry` initialization loop; lookup and retire proven not to depend on unregistered metadata                                                      | Complete |

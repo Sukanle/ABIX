@@ -1,6 +1,6 @@
 # Testing ABIX and AMC
 
-> **Repository split:** ABIX's root build tests the header-only runtime only. The AMC tiers below are owned and run by the standalone AMC repository (<https://github.com/Sukanle/AMC>); they are kept here as reference for the toolchain contract. AMC-relative paths below resolve inside that checkout. The monorepo-only `amc-integration-test` and `amc-cmdly-interop-test` tiers were retired; the standalone suite covers core/e2e/package/feature/provider/ interop/expose/cancellation/CMake integration.
+> **Repository split:** ABIX's root build tests the runtime (headers plus the `libabix-runtime-*` state-owner support libraries) only. The AMC tiers below are owned and run by the standalone AMC repository (<https://github.com/Sukanle/AMC>); they are kept here as reference for the toolchain contract. AMC-relative paths below resolve inside that checkout. The monorepo-only `amc-integration-test` and `amc-cmdly-interop-test` tiers were retired; the standalone suite covers core/e2e/package/feature/provider/ interop/expose/cancellation/CMake integration.
 
 <p align="center">
   <a href="testing_zh.md">中文</a> · English
@@ -90,7 +90,9 @@ Each tier names what it exercises (**Functionality**), why it exists (**Purpose*
 
 ### A. Runtime & unit (Catch2, `test/`)
 
-- **Functionality** — the header-only ABI runtime, exercised against real shared libraries:
+The suite sources are grouped by module (`test/model`, `test/dll`, `test/interface`, `test/rcu`, `test/error`, `test/logging`, `test/std`); `test_all` compiles the default-flag sources once, while compile-time variants keep their own small executables.
+
+- **Functionality** — the ABIX runtime, exercised against real shared libraries:
   - ABIX runtime targets compile with `-fno-exceptions -fno-rtti` by default (`ABIX_RUNTIME_NO_EXCEPTIONS`, `ABIX_RUNTIME_NO_RTTI`; AMC keeps both);
   - DLL load/resolve/call through the name+sig table;
   - hot reload; RCU unload/timeout/zombie lifecycle; logging;
@@ -98,13 +100,14 @@ Each tier names what it exercises (**Functionality**), why it exists (**Purpose*
   - cross-compiler and cross-CRT variants;
   - MICS integration;
   - the non-intrusive **Interface** layer;
-  - `atomic`, and the `BinaryImage` capability layer (ELF/Mach-O/PE region + export parsing).
+  - `atomic`, `mem::create_array` / `destroy_array`, and the `BinaryImage` capability layer (ELF/Mach-O/PE region + export parsing);
+  - the opt-in `abix-new-bridge` target through a standalone process-wide `operator new` / `delete` probe.
 - **Purpose** — prove the runtime keeps execution native (no dispatcher), that the lifetime rules hold (a lease/owner handle keeps its module mapped), and that layout/hash/dispatch never silently regress.
 - **Expected result** — every suite reports `All tests passed (N assertions in M test cases)`.
   - Notable suites:
     - `interface_dll_test` includes the lease-pinning case ("a lease keeps the module mapped across unload");
     - `interface_module_test` includes the multithreaded register/unregister and lease/unload stress;
-    - `logging_single_thread_test` builds with `ABIX_LOG_THREAD_SAFE=0` and verifies the fixed-sink policy.
+    - `logging_single_thread_test` uses the explicit `SingleThreadedLogState` and verifies the fixed-sink policy.
   - Optional backend integration: configure with `-DABIX_ENABLE_QUILL_TEST=ON -DABIX_QUILL_ROOT=/path/to/quill` to build `logging_quill_test`, which forwards ABIX diagnostics through a Quill file sink from multiple threads. The default build does not require Quill.
 
 ### B. AMC unit (`amc-core-test`)
@@ -290,7 +293,7 @@ The switch only reaches the suites registered in `ctest` (CMake injects `KEEP_AR
 
 ## Tool scripts (`tools/`)
 
-These scripts are **not registered in `ctest`** and are run by hand. `run_test.py` runs the full ABIX CTest suite; `--catch2` runs only the unity `test_all` smoke. The AMC toolchain suites live in the AMC repository.
+These scripts are **not registered in `ctest`** and are run by hand. `run_test.py` runs the full ABIX CTest suite; `--catch2` runs only the aggregate `test_all` smoke. The AMC toolchain suites live in the AMC repository.
 
 ### Build and code-generation helpers
 
@@ -314,7 +317,7 @@ python tools/build_variants.py --with-msvc   # rebuild the cross-compiler/MSVC v
 
 | Script         | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Purpose                                                                                                                                                                                                                                                | Expected                                                                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------ | --------- | ------- | ------- | --- | ---------------------------- |
-| `run_test.py`  | Runs `ctest --test-dir build/<type>`, the full ABIX suite (unity `test_all` plus the standalone lease, STD, owner, interface and metadata suites). `--catch2` runs only `test_all`. AMC's metadata, bootstrap, MCP and interop suites live in the AMC repository and are registered in its CTest suite                                                                                                                                                                                                                                                                                          | The ABIX-side test verdict with per-case reporting                                                                                                                                                                                                     | Green CTest run (`203/203` on the current tree); missing build prints `Build first: python tools/run_build.py` |
+| `run_test.py`  | Runs `ctest --test-dir build/<type>`, the full ABIX suite: the aggregate `test_all` binary (sources grouped by module under `test/`) plus the compile-time variants (`rcu_stats_test`, `logging_single_thread_test`, optional Quill). `--catch2` runs only `test_all`. AMC's metadata, bootstrap, MCP and interop suites live in the AMC repository and are registered in its CTest suite                                                                                                                                                                                                       | The ABIX-side test verdict with per-case reporting                                                                                                                                                                                                     | Green CTest run (`203/203` on the current tree); missing build prints `Build first: python tools/run_build.py` |
 | `run_bench.py` | Runs each benchmark **family in its own process** and summarises the results (`mean`/`stddev`); `--list` shows what would run. It discovers every family in `bench_all` via `--benchmark_list_tests` and every Google Benchmark suite is linked into `bench_all`, so no standalone executable is run by default; pass explicit filters to narrow it; reads the `cpu0` cpufreq governor up front and prints the fix command when CPU scaling is active, and `--pin` (default `auto`) restricts every child to the highest-frequency cores (`--pin off` disables it, `--pin 0-7` pins explicitly) | The EBR/RCU families share the process-wide `rcu::Domain`, so a family measured after the others reads several times slower (`BM_EBR_SyncPhase/1T` spans ~6 ns to ~1 us); isolating them is what makes numbers comparable across families and machines | Prints `N benchmarks -> <json>` per family, then a `                                                           | family | benchmark | threads | mean ns | sd  | ` table; one JSON per family |
 
 ```bash

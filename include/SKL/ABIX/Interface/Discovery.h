@@ -17,7 +17,12 @@
 #define SKL_ABIX_INTERFACE_DISCOVERY_H
 
 #include "SKL/ABIX/DLL/Object.h"
-#include "SKL/ABIX/Interface/ModuleRegistry.h"
+#include "SKL/ABIX/Interface/ModuleCatalog.h"
+#include "SKL/ABIX/Runtime/ModuleId.h"
+
+#if defined(__linux__)
+#  include <link.h>
+#endif
 
 namespace skl::abix::poly {
 
@@ -27,8 +32,8 @@ namespace skl::abix::poly {
 // no interface meaning is inferred from any other export.
 
 struct DiscoveryResult {
-    ManifestStatus manifest = ManifestStatus::null_manifest;
-    ModuleStatus registration = ModuleStatus::invalid_manifest;
+    Status manifest{ManifestStatus::null_manifest};
+    Status registration{ModuleStatus::invalid_manifest};
     const ModuleManifest *queried = nullptr;
 
     bool ok() const noexcept { return manifest == ManifestStatus::ok && registration == ModuleStatus::ok; }
@@ -38,10 +43,13 @@ namespace detail {
 
 // Take/remove one OS-level reference to the module so a held lease blocks
 // FreeLibrary/dlclose at the OS level. Windows resolves the base address with
-// GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS (which increments the reference count);
-// POSIX re-opens the object by path (which increments the count without
-// re-running initializers). A single reference is held across all leases: it is
-// taken when the first lease is acquired and dropped when the last is released.
+// GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS (which increments the reference count).
+// POSIX uses RTLD_NOLOAD on the recorded path: that resolves the already-loaded
+// object instead of opening whatever file now sits at the path. On Linux the
+// link_map bases are compared as well, so an atomic file replacement cannot
+// silently pin a different mapping. A single reference is held across all
+// leases: it is taken when the first lease is acquired and dropped when the last
+// is released.
 inline bool pin_module(ModuleControl &control) noexcept {
 #ifdef SKL_ABIX_WINDOWS
     if (control.module_handle == nullptr) return false;
@@ -51,8 +59,24 @@ inline bool pin_module(ModuleControl &control) noexcept {
         != 0;
 #else
     if (control.module_path == nullptr) return false;
-    control.pin_state = dlopen(control.module_path, RTLD_NOW | RTLD_LOCAL);
-    return control.pin_state != nullptr;
+#  if defined(RTLD_NOLOAD)
+    void *pinned = dlopen(control.module_path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+#  else
+    void *pinned = dlopen(control.module_path, RTLD_NOW | RTLD_LOCAL);
+#  endif
+    if (pinned == nullptr) return false;
+#  if defined(__linux__) && defined(RTLD_DI_LINKMAP)
+    link_map *loaded = nullptr;
+    link_map *candidate = nullptr;
+    if (dlinfo(control.module_handle, RTLD_DI_LINKMAP, &loaded) == 0
+        && dlinfo(pinned, RTLD_DI_LINKMAP, &candidate) == 0
+        && loaded != candidate) {
+        dlclose(pinned);
+        return false;
+    }
+#  endif
+    control.pin_state = pinned;
+    return true;
 #endif
 }
 
@@ -86,7 +110,7 @@ inline void bind_module_platform(ModuleControl &control, const dll::Object &modu
 // manifest or a duplicate declaration all fail explicitly.
 template<size_t ModuleCapacity = 16, size_t InterfaceCapacity = 128>
 inline DiscoveryResult discover_module(const dll::Object &module, ModuleControl &control,
-    ModuleRegistry<ModuleCapacity, InterfaceCapacity> &registry) noexcept {
+    ModuleCatalog<ModuleCapacity, InterfaceCapacity> &registry) noexcept {
     DiscoveryResult result;
     using QueryFn = const ModuleManifest *(*)(void);
     auto query = reinterpret_cast<QueryFn>(module.resolve(abix_module_query_symbol));
@@ -102,6 +126,9 @@ inline DiscoveryResult discover_module(const dll::Object &module, ModuleControl 
         return result;
     }
     bind_module_platform(control, module);
+    // Identity is assigned by the loader, not the catalog. Keep an existing id so
+    // a repeated discovery still reports `already_registered` for the same load.
+    if (control.id == invalid_module_instance) control.id = next_module_instance_id();
     result.registration = registry.register_module(control, *result.queried);
     return result;
 }

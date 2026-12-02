@@ -20,6 +20,8 @@ ABIX therefore does **not** standardise any private vtable. It defines an interf
 
 These are **contracts, not layout facts**: they never change `TypeID` / `LayoutHash` / `ABIHash`. Interfaces can also be carried in the metadata region (extension kinds 7–11) so a consumer discovers them at run time.
 
+**Signature trust model (SIG-02).** `InterfaceMethodEntry.signature` is a provider-supplied checksum that `bind()` compares against the consumer's expected hash. It catches accidental drift — stale generated code, the wrong adapter table, a version mix-up — but it is not an ABI proof: a malicious provider, a provider that lies about its table, or a hash collision is outside its scope. Stronger assurance needs signed artifacts/manifests and a process-local public-key check, which is a separate design.
+
 ## Compared with C++ virtual functions
 
 The same task — three shapes each computing an area, then one polymorphic call over a set of shapes — written two ways. The left column is a native C++ virtual function; the right column is ABIX Interface. Both programs print `area=9`, `area=12` and `area=10`, and both compile and run as shown.
@@ -126,7 +128,7 @@ constexpr TypeId square_id{0x11, 0x00};
 constexpr TypeId rectangle_id{0x12, 0x00};
 constexpr TypeId triangle_id{0x13, 0x00};
 
-InterfaceStatus register_shape(InterfaceRegistry<4> &registry, TypeId type, const InterfaceMethod *methods) {
+Status register_shape(InterfaceCatalog<4> &registry, TypeId type, const InterfaceMethod *methods) {
     return registry.add({ShapeTraits::id, type, methods, 1, ShapeTraits::version, 0});
 }
 
@@ -135,7 +137,7 @@ int main() {
     const InterfaceMethod rectangle_methods[] = {{area_sig, interface_entry(&rectangle_area), 0, 0}};
     const InterfaceMethod triangle_methods[] = {{area_sig, interface_entry(&triangle_area), 0, 0}};
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     if (register_shape(registry, square_id, square_methods) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, rectangle_id, rectangle_methods) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, triangle_id, triangle_methods) != InterfaceStatus::ok) return 1;
@@ -228,7 +230,7 @@ int main() {
             ShapeTraits, area, &Box::area),
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     registry.add({ShapeTraits::id, box_id, methods,
         1, ShapeTraits::version, 0});
 
@@ -280,7 +282,7 @@ The macro roles are different: ABIX's `SKL_ABIX_INTERFACE_DECLARE` generates the
 | Dimension                  | ABIX Interface                                                                           | ngcpp/proxy                                                                                      |
 | -------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Abstraction unit           | `InterfaceId` + version + ordered method signatures + typed slots                        | Facade type built from conventions, dispatches and overloads                                     |
-| Provider conformance       | Explicit `InterfaceRegistry` registration and a provider-owned adapter table             | Implicit at compile time: the pointer type must satisfy the facade                               |
+| Provider conformance       | Explicit `InterfaceCatalog` registration and a provider-owned adapter table              | Implicit at compile time: the pointer type must satisfy the facade                               |
 | Binding                    | Runtime lookup once (`bind` / `bind_methods`), then cached slot entries                  | No registry or resolve step; the proxy is constructed from a pointer                             |
 | Dispatch                   | Slot-indexed native indirect call through a cached adapter                               | Facade-generated dispatch/accessor over a type-erased pointer                                    |
 | Versioning                 | Explicit contract version; exact/newest selection; `version_mismatch`                    | Source-level facade definition; no runtime version negotiation                                   |
@@ -327,7 +329,7 @@ The non-intrusive proxies match a true vtable dispatch in this microbenchmark. A
 | ABIX `UniqueInterfaceProxy` |              `24 + 8N` | none                            |              64 |              72 |
 | ABIX `SharedInterfaceProxy` |                 **24** | `InterfaceSlotTable`: `8N + 8`  |         24 + 48 |         24 + 56 |
 | ABIX `InterfaceRef`         |             `32 + 24N` | none                            |             152 |             176 |
-| ABIX `InterfaceRegistry<8>` |                      — | 464                             |       bind-time |       bind-time |
+| ABIX `InterfaceCatalog<8>`  |                      — | 464                             |       bind-time |       bind-time |
 
 `pro::proxy_view` is 16–24 bytes. The ABIX registry and shared table are setup/implementation storage, not per-object storage. For many objects, `SharedInterfaceProxy` is the memory-density choice: one 24-byte handle per object plus one slot table per implementation. For one/few objects, `UniqueInterfaceProxy` is self-contained and avoids the table lifetime contract; it is also required when different objects of the same type need different adapter tables.
 
@@ -375,7 +377,7 @@ int main() {
     const InterfaceMethod methods[] = {
         {{0xa1, 0x0}, interface_entry(&vec2_axis), /*slot*/ 0, /*flags*/ 0},
     };
-    InterfaceRegistry<8> registry;
+    InterfaceCatalog<8> registry;
     if (registry.add({ivec, vec2_id, methods, 1, /*version*/ 1, 0}) != InterfaceStatus::ok) return 1;
 
     // (3) Resolve once; every call afterwards is a plain native indirect call.
@@ -392,7 +394,7 @@ int main() {
 
 ## Binding-time resolution, native call
 
-The runtime facility is deliberately a _binding-time_ one. `InterfaceRegistry` holds "this concrete type implements this interface" records. `InterfaceRef` resolves once and caches the adapter pointers by slot; every call afterwards is a plain native indirect call. The runtime never becomes a generic dispatch loop.
+The runtime facility is deliberately a _binding-time_ one. `InterfaceCatalog` holds "this concrete type implements this interface" records. `InterfaceRef` resolves once and caches the adapter pointers by slot; every call afterwards is a plain native indirect call. The runtime never becomes a generic dispatch loop.
 
 ```cpp
 #include "SKL/ABIX/Interface/Interface.h"
@@ -407,7 +409,7 @@ int vec2_axis(const void *self, int axis) { /* ... */ }
 const InterfaceMethod methods[] = {
     {{0xa1, 0x0}, interface_entry(&vec2_axis), /*slot*/ 0, /*flags*/ 0},
 };
-InterfaceRegistry<8> registry;
+InterfaceCatalog<8> registry;
 registry.add({ivec, vec2_id, methods, 1, /*version*/ 1, 0});
 
 // Query once, then call natively.
@@ -441,11 +443,12 @@ A consumer validates the manifest (`validate_manifest`), registers it, and queri
 ```cpp
 ModuleControl control;
 control.name = "renderer";
-ModuleRegistry registry;
+control.id = next_module_instance_id();   // loader assigns identity
+ModuleCatalog registry;
 registry.register_module(control, manifest);
 
 const auto *binding = registry.find_first(ivec, 1);
-auto bound = bind_interface(*binding, &object);   // acquires a module lease
+auto bound = bind_interface_raw(*binding, &object);   // acquires a module lease
 const auto axis = bound.ref.method<AxisFn>(0);
 int x = axis(bound.ref.object(), 0);
 
@@ -471,12 +474,14 @@ Interface ABI says how to call an object; the owner ABI says who owns it and who
 ABIX_OWNER handle = make_owned(new Renderer, &destroy_renderer, control.id);
 
 // The consumer adopts it, holding a module lease for the object's lifetime.
-skl::abix::owner::ref object = skl::abix::owner::ref::adopt(handle, &control);
+skl::abix::owner::guard object = skl::abix::owner::guard::adopt(handle, control);
 // ... use object.object() through an interface binding ...
 // release calls destroy_renderer exactly once, then drops the lease.
 ```
 
 An owner handle keeps its creating module loaded until released, so a long-lived object can never outlive the module that must destroy it. Moving the handle transfers ownership; releasing twice is a no-op.
+
+`owner::guard::adopt(handle, control)` is the only owning constructor and it requires a `ModuleControl` by reference. If the module is already draining (no lease can be acquired) the result is invalid and the destroy entry is never called; there is deliberately no overload that adopts an owned/copied handle without a lease. `adopt_borrowed()`/`borrow()` cover the non-owning case. Generated `OwnerOf*` wrappers must use the same rule: a raw handle that is dropped without a lease is not a supported shape.
 
 ## Examples
 
@@ -540,7 +545,7 @@ On the provider side, three plain implementations; each method has one adapter w
 using demo::ShapeTraits;
 using skl::abix::model::TypeId;
 using skl::abix::poly::InterfaceMethod;
-using skl::abix::poly::InterfaceRegistry;
+using skl::abix::poly::InterfaceCatalog;
 using skl::abix::poly::InterfaceStatus;
 using skl::abix::poly::interface_entry;
 
@@ -609,14 +614,14 @@ const InterfaceMethod triangle_methods[] = {
         ShapeTraits::slots.perimeter, 0},
 };
 
-InterfaceStatus register_shape(
-    InterfaceRegistry<8> &registry, TypeId type, const InterfaceMethod *methods, uint32_t count) {
+Status register_shape(
+    InterfaceCatalog<8> &registry, TypeId type, const InterfaceMethod *methods, uint32_t count) {
     return registry.add({ShapeTraits::id, type, methods, count, ShapeTraits::version, 0});
 }
 
 int main() {
     // Register: one record per "implementation class -> Shape" binding.
-    InterfaceRegistry<8> registry;
+    InterfaceCatalog<8> registry;
     if (register_shape(registry, square_id, square_methods, 2) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, rectangle_id, rectangle_methods, 2) != InterfaceStatus::ok) return 1;
     if (register_shape(registry, triangle_id, triangle_methods, 2) != InterfaceStatus::ok) return 1;
@@ -729,7 +734,7 @@ int main() {
     skl::abix::dll::Object lib;
     if (!lib.load("./libcanvas.so")) return 1;
 
-    ModuleRegistry<> registry;
+    ModuleCatalog<> registry;
     ModuleControl control;   // the loader-owned lifecycle token
     control.name = "canvas";
     if (!discover_module(lib, control, registry).ok()) return 1;   // validate + register
@@ -744,7 +749,7 @@ int main() {
     void *object = const_cast<void *>(instance());
 
     {
-        auto bound = bind_interface(*binding, object);   // acquires the module lease
+        auto bound = bind_interface_raw(*binding, object);   // acquires the module lease
         if (!bound.valid()) return 1;
         const auto width = bound.ref.method<canvas::WidthFn>(0);
         printf("width=%d\n", width(bound.ref.object(), 0));   // width=1920
@@ -769,7 +774,7 @@ using namespace skl::abix::poly;
 
 // manifest_v1 / manifest_v2 are each provider's manifest, both implementing
 // kInterface; each manifest owns its own method table (construction elided).
-ModuleRegistry<> registry;
+ModuleCatalog<> registry;
 ModuleControl a;
 ModuleControl b;
 a.name = "a";
@@ -818,10 +823,10 @@ if (!skl::abix::owner::valid(raw)) return 1;
 {
     // Adopt + lease: while the object lives, the module that must destroy it
     // cannot unload.
-    const skl::abix::owner::ref object = skl::abix::owner::ref::adopt(raw, &control);
+    const skl::abix::owner::guard object = skl::abix::owner::guard::adopt(raw, control);
     if (registry.unregister_module(control.id) == ModuleStatus::busy) { /* expected */ }
 
-    auto bound = bind_interface(*binding, object.object());
+    auto bound = bind_interface_raw(*binding, object.object());
     const auto add = bound.ref.method<AddFn>(0);
     printf("add(2)=%d\n", add(bound.ref.object(), 2));   // add(2)=42
 }   // object destructs: calls the creator's destroy, then drops the lease
@@ -833,18 +838,20 @@ registry.unregister_module(control.id);   // now it can unload
 
 The symbols below come from `SKL/ABIX/ABIX.h`. Everything lives in namespace `skl::abix::poly` except the owner ABI (`skl::abix::owner`). To pull in the whole layer on its own, `#include "SKL/ABIX/Interface/Interface.h"`.
 
-| Header                                | Contents                                                                                                                 |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `SKL/ABIX/Interface/Contract.h`       | Interface identity, `InterfaceMethod` / `InterfaceImplementation`, `InterfaceStatus`, `interface_entry`                  |
-| `SKL/ABIX/Interface/Registry.h`       | `InterfaceRegistry` — binding-time registration and resolution                                                           |
-| `SKL/ABIX/Interface/Ref.h`            | `InterfaceRef` — resolve once, call natively through a slot cache                                                        |
-| `SKL/ABIX/Interface/Module.h`         | The fixed entry `abix_module_query_v1`, `ModuleManifest`, `validate_manifest`                                            |
-| `SKL/ABIX/Interface/Lease.h`          | The `ModuleControl` state machine and the RAII `ModuleLease`                                                             |
-| `SKL/ABIX/Interface/ModuleRegistry.h` | `ModuleRegistry` — register and query discovered module interfaces                                                       |
-| `SKL/ABIX/Interface/Discovery.h`      | `discover_module` — load → validate → register                                                                           |
-| `SKL/ABIX/Interface/Owner.h`          | Owner ABI — borrow/own/copy semantics for `handle` / `ref`                                                               |
-| `SKL/ABIX/Interface/Proxy.h`          | C++ proxy API — `UniqueInterfaceProxy<Traits>`, `bind`/`call`, signature checks                                          |
-| `SKL/ABIX/Interface/Declaration.h`    | declaration sugar — `SKL_ABIX_INTERFACE_DECLARE`; version helpers `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT` |
+| Header                               | Contents                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `SKL/ABIX/Interface/Contract.h`      | Interface identity, `InterfaceMethod` / `InterfaceImplementation`, `InterfaceStatus`, `interface_entry`                               |
+| `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` — binding-time registration and resolution                                                                         |
+| `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` — resolve once, call natively through a slot cache                                                                     |
+| `SKL/ABIX/Interface/Module.h`        | The fixed entry `abix_module_query_v1`, `ModuleManifest`, `validate_manifest`                                                         |
+| `SKL/ABIX/Interface/Lease.h`         | The `ModuleControl` state machine and the RAII `ModuleLease`                                                                          |
+| `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` — register and query discovered module interfaces                                                                     |
+| `SKL/ABIX/Interface/ModuleTable.h`   | `ModuleTable` — host instance table whose lock never spans a pin/unpin hook; `Reservation` gates unregister                           |
+| `SKL/ABIX/Interface/Discovery.h`     | `discover_module` — load → validate → register                                                                                        |
+| `SKL/ABIX/Interface/Owner.h`         | Owner ABI — borrow/own/copy semantics for `handle` / `ref`                                                                            |
+| `SKL/ABIX/Interface/Proxy.h`         | C++ proxy API — `UniqueInterfaceProxy<Traits>`, `bind`/`call`, signature checks                                                       |
+| `SKL/ABIX/Interface/Declaration.h`   | declaration sugar — `SKL_ABIX_INTERFACE_DECLARE`; re-exports the version helpers                                                      |
+| `SKL/ABIX/Util/Version.h`            | single version system — `SKL_ABIX_VERSION_NUMBER` / `SKL_ABIX_VERSION_EXTRACT`, `SKL_ABIX_PROJECT_VERSION`, `SKL_ABIX_FORMAT_VERSION` |
 
 ### `Contract.h` — interface identity and methods
 
@@ -856,14 +863,17 @@ The symbols below come from `SKL/ABIX/ABIX.h`. Everything lives in namespace `sk
 | `InterfaceMethodKey`                                     | `{signature, slot}`    | A signature paired with its slot, for the `interface_id` `mics::util::array` overload to sort before hashing                                                                                                                                            |
 | `method_signature(name, return_type, parameters, count)` | `InterfaceMethodHash`  | Compile-time method signature from the method name and the return/parameter TypeIDs; reproduces `AMC::signature_hash` (the `[[interface]]` path; parameter names are not hashed). Get TypeIDs from `model::canonical_type_id` (`ABI.h`)                 |
 | `interface_entry<Fn>(fn)`                                | `uintptr_t`            | Copies a function pointer into the opaque `entry` slot; generated registrations and callers spell it the same way                                                                                                                                       |
-| `to_string(status)`                                      | `const char*`          | Readable name for an `InterfaceStatus`                                                                                                                                                                                                                  |
+| `to_string(status)`                                      | `const char*`          | Readable name for an `Status`                                                                                                                                                                                                                           |
 
 **Cross-tool identity contract.** `InterfaceId` is defined identically by `AMC::interface_identity` and `ABIX::poly::interface_id`:
 
 ```
-hash_text("ABIX-INTERFACE:" + canonical_name + ":" + version + slot-ordered signatures,
-          domain = 0x494E544552464143)
+"AMC-IFACE" + u16(2) + u32(name_length) + name bytes
+           + u32(interface_version) + u32(method_count)
+           + for each slot-ordered signature: u64(lo) + u64(hi)
 ```
+
+All integers are big-endian, and the bytes are hashed with domain `0x494E544552464143`. The length prefix and method count remove the separator ambiguity of the old `"ABIX-INTERFACE:" + name + ":" + version` form.
 
 The domain tag is the 8-byte ASCII `"INTERFAC"` — a big-endian truncation of `"INTERFACE"` (the 9th byte, `E`, does not fit a `uint64_t`) — i.e. bytes `49 4E 54 45 52 46 41 43`. It is **mixed into the hash's initial state as an integer** (`lo ^= domain`, `hi += domain`), **not** used as a byte prefix. There is therefore no endianness choice to make; another language must use the same integer and the same mixing, not `reinterpret_cast` the integer's memory.
 
@@ -891,17 +901,20 @@ The seeds are shared with ABIX's own `fnv1a`: `lo` starts from the standard **FN
 
 `InterfaceStatus`: `ok`, `invalid_table`, `duplicate_implementation`, `capacity_exceeded`, `interface_not_found`, `version_mismatch`, `method_not_found`, `method_capacity_exceeded`.
 
-### `Registry.h` — binding-time registry
+### `Catalog.h` — binding-time catalog
 
-`InterfaceRegistry<Capacity = 64>`: fixed capacity, allocation-free. Adding and resolving are setup work, so a linear scan is fine — it never runs on the call path. `add()` **registers**, `find()` **resolves**.
+`InterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY>`: fixed capacity, allocation-free, borrowing only. The default is 256 interfaces, and a host overrides the macro for a larger plugin set. Adding and resolving are setup work, so a linear scan is fine — it never runs on the call path. `add()` **registers** and `find()` **resolves**; the catalog stores the provider's method pointer and never copies it.
 
-On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the method pointer, `method_count`, `version`, the reserved `flags` and padding. `InterfaceRegistry<8>` is therefore 464 bytes (`8 * 56 + count/lookups`). This is bind-time memory; one shared registry is usually preferable to one per controller. A custom compact record can drop the unused `flags` field (48 bytes per entry) or use a smaller capacity, but that changes the public record layout.
+`OwningInterfaceCatalog<Capacity = SKL_ABIX_INTERFACE_REGISTRY_CAPACITY, MethodCapacity = Capacity * 4>` derives from the borrowing catalog and adds `add_owned()`, which copies the provider's method table into inline storage. Choose it only when the catalog must outlive the caller's table: it costs `MethodCapacity * sizeof(InterfaceMethod)` and is deliberately not the default.
 
-`InterfaceRegistry` is **not internally synchronized**. `add()` must be serialized by the caller and must not race a `find()`. Once the registry is populated and no longer mutated, concurrent `find()` / `find_newest()` / `available()` calls are safe: they only read the entry array, and the diagnostic lookup counter is a relaxed atomic. The atomic counter does not make concurrent `add()` safe; for runtime provider registration use `ModuleRegistry` (which adds module lifetime/lease management) and still serialize its registration calls.
+On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the method pointer, `method_count`, `version`, the reserved `flags` and padding. `InterfaceCatalog<8>` is therefore 464 bytes (`8 * 56 + count/lookups`). `OwningInterfaceCatalog<8>` adds the method slots only when the owning form is requested: 1496 bytes with the default `32` methods. This is bind-time memory; one shared registry is usually preferable to one per controller. A custom compact record can drop the unused `flags` field (48 bytes per entry) or use a smaller capacity, but that changes the public record layout.
+
+`InterfaceCatalog` is **not internally synchronized**. `add()` must be serialized by the caller and must not race a `find()`. Once the registry is populated and no longer mutated, concurrent `find()` / `find_newest()` / `available()` calls are safe: they only read the entry array, and the diagnostic lookup counter is a relaxed atomic. The atomic counter does not make concurrent `add()` safe; for runtime provider registration use `ModuleCatalog` (which adds module lifetime/lease management) and still serialize its registration calls.
 
 | Method                                            | Return                           | Description                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `add(impl)`                                       | `InterfaceStatus`                | Register one implementation. A repeated `(concrete_type, interface_id, version)` returns `duplicate_implementation` (a conflict, not a silent overwrite); a full registry returns `capacity_exceeded`; an empty id or a zero method table with a nonzero count returns `invalid_table` |
+| `add(impl)`                                       | `Status`                         | Register one implementation. A repeated `(concrete_type, interface_id, version)` returns `duplicate_implementation` (a conflict, not a silent overwrite); a full registry returns `capacity_exceeded`; an empty id or a zero method table with a nonzero count returns `invalid_table` |
+| `add_owned(impl, methods)` (owning form)          | `Status`                         | Copy the method table into the catalog's inline storage; the same conflict/capacity rules as `add()`, plus `capacity_exceeded` when the owning method arena is full                                                                                                                    |
 | `find(concrete_type, interface_id, version = 0)`  | `const InterfaceImplementation*` | `version == 0` selects the newest registered version, otherwise an exact match; `nullptr` when absent                                                                                                                                                                                  |
 | `find_newest(concrete_type, interface_id)`        | `const InterfaceImplementation*` | Newest version, or `nullptr`                                                                                                                                                                                                                                                           |
 | `available(concrete_type, interface_id, newest&)` | `bool`                           | Whether any version exists; `newest` receives the newest version — lets a caller distinguish "unknown interface" from "wrong version" without a second full scan                                                                                                                       |
@@ -911,20 +924,20 @@ On a 64-bit target `InterfaceImplementation` is 56 bytes: two 128-bit IDs, the m
 
 ### `Ref.h` — resolved handle
 
-`InterfaceRef<MaxMethods = 32>`: one resolve copies the bound adapter pointers into a slot-indexed cache; every call afterwards is a plain native indirect call — no per-call lookup, name comparison or type inspection.
+`InterfaceRef<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` (default 64): one resolve copies the bound adapter pointers into a slot-indexed cache; every call afterwards is a plain native indirect call — no per-call lookup, name comparison or type inspection.
 
-| Method                                                                        | Return            | Description                                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `resolve<RegCap>(registry, object, concrete_type, interface_id, version = 0)` | `InterfaceStatus` | Exactly one registry lookup; `object == nullptr` returns `invalid_table`; on failure distinguishes `version_mismatch` (interface exists, version does not) from `interface_not_found`                        |
-| `resolve_methods(interface_id, version, methods, method_count, object)`       | `InterfaceStatus` | Resolve directly from a provider-owned table — the path a dynamically discovered module uses (table from its manifest, caller holds the lease); a slot above `MaxMethods` returns `method_capacity_exceeded` |
-| `method<Fn>(slot)`                                                            | `Fn`              | The cached entry point, or `nullptr` when the slot is unbound or out of range. `Fn` takes the object handle as its first argument; pass `object()`                                                           |
-| `bound(slot)`                                                                 | `bool`            | Whether the slot is bound                                                                                                                                                                                    |
-| `valid()`                                                                     | `bool`            | Resolved and the object is non-null                                                                                                                                                                          |
-| `object()`                                                                    | `void*`           | The provider's object handle (the first argument of a call)                                                                                                                                                  |
-| `interface_id()` / `version()`                                                |                   | Resolved interface identity / version                                                                                                                                                                        |
-| `method_count()`                                                              | `uint32_t`        | Slots spanned by the implementation (highest bound slot + 1)                                                                                                                                                 |
+| Method                                                                        | Return     | Description                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `resolve<RegCap>(registry, object, concrete_type, interface_id, version = 0)` | `Status`   | Exactly one registry lookup; `object == nullptr` returns `invalid_table`; on failure distinguishes `version_mismatch` (interface exists, version does not) from `interface_not_found`                        |
+| `resolve_methods(interface_id, version, methods, method_count, object)`       | `Status`   | Resolve directly from a provider-owned table — the path a dynamically discovered module uses (table from its manifest, caller holds the lease); a slot above `MaxMethods` returns `method_capacity_exceeded` |
+| `method<Fn>(slot)`                                                            | `Fn`       | The cached entry point, or `nullptr` when the slot is unbound or out of range. `Fn` takes the object handle as its first argument; pass `object()`                                                           |
+| `bound(slot)`                                                                 | `bool`     | Whether the slot is bound                                                                                                                                                                                    |
+| `valid()`                                                                     | `bool`     | Resolved and the object is non-null                                                                                                                                                                          |
+| `object()`                                                                    | `void*`    | The provider's object handle (the first argument of a call)                                                                                                                                                  |
+| `interface_id()` / `version()`                                                |            | Resolved interface identity / version                                                                                                                                                                        |
+| `method_count()`                                                              | `uint32_t` | Slots spanned by the implementation (highest bound slot + 1)                                                                                                                                                 |
 
-`query_interface<MaxMethods = 32, RegCap>(registry, object, concrete_type, interface_id, version = 0)` — convenience that returns an `InterfaceRef` by value; check `valid()`.
+`query_interface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS, RegCap>(registry, object, concrete_type, interface_id, version = 0)` — convenience that returns an `InterfaceRef` by value; check `valid()`.
 
 `InterfaceSlotCache<MaxMethods>` is the compact storage used by `UniqueInterfaceProxy`. It keeps only the object handle, the highest bound slot and the adapter entries; expected signatures are verified during resolve and then discarded. Its size is roughly `16 + 8 * MaxMethods` bytes instead of `InterfaceRef`'s `32 + 24 * MaxMethods`. Use `InterfaceRef` when you need `interface_id()` / `version()` / `signature()` diagnostics or a standalone raw handle; use a proxy for the per-object path.
 
@@ -943,8 +956,8 @@ The provider's object must outlive the handle and must be the object the adapter
 | `abix_max_manifest_interfaces` / `abix_max_manifest_methods` | constants                         | Sanity bounds so a malformed manifest cannot drive an unbounded loop                                         |
 | `ModuleQueryFn`                                              | `const ModuleManifest* (*)(void)` | The fixed entry signature                                                                                    |
 | `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | macro                             | Defines the `extern "C"` `abix_module_query_v1`                                                              |
-| `ManifestStatus`                                             | enum                              | Result of `validate_manifest`; `to_string` gives the name                                                    |
-| `validate_manifest(const ModuleManifest*)`                   | `ManifestStatus`                  | Validates a manifest                                                                                         |
+| `ManifestStatus`                                             | diagnostics enum                  | Detail values behind a failed `validate_manifest`; `to_string` gives the name                                |
+| `validate_manifest(const ModuleManifest*)`                   | `Status`                          | Validates a manifest                                                                                         |
 
 `InterfaceManifestEntry` (fixed 40-byte wire layout):
 
@@ -965,59 +978,63 @@ The provider's object must outlive the handle and must be the object the adapter
 
 ### `Lease.h` — module lifecycle and leases
 
+The contract headers (`Contract.h`, `Catalog.h`, `Ref.h`, `Proxy.h`, `Module.h`, `Declaration.h`) are header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. `Lease.h` / `Owner.h` / `ModuleCatalog.h` are also free of those headers, but their manual allocations go through `Util/Allocator.h`, so the lifecycle layer links the allocator ABI. `Runtime/ModuleId.h` and `Discovery.h` are the loader layer: they allocate the module instance id and drive the platform module handle, so only that layer depends on Runtime and DLL.
+
 The lifecycle is a small state machine with a lease count:
 
 ```text
 loading ──activate──▶ active ──begin_unload──▶ draining ──idle──▶ unloaded
 ```
 
-| Symbol                                        | Type               | Description                                                                                                                                                                                                        |
-| --------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ModuleState`                                 | enum               | `loading` / `active` / `draining` / `unloaded`; `to_string` gives the name                                                                                                                                         |
-| `ModuleControl`                               | struct             | The loader-owned lifecycle token: `id`, `name`, `state`, `leases`, plus the platform `module_handle` and the `pin`/`unpin` hooks. Kept outside the registry so the loader can tie it to the platform module handle |
-| `next_module_instance_id()`                   | `ModuleInstanceId` | Monotonic; never reused                                                                                                                                                                                            |
-| `module_state(control)`                       | `ModuleState`      | Reads the current state                                                                                                                                                                                            |
-| `activate_module(control)`                    | `bool`             | `loading → active` (CAS); `false` when not loading                                                                                                                                                                 |
-| `try_acquire_lease(control)`                  | `bool`             | Acquires only while `active`; the state is re-checked after the increment so a concurrent `begin_unload` cannot be missed. Takes an OS-level reference (`pin`) so the module stays mapped while the lease is held  |
-| `release_lease(control)`                      | `void`             | Releases one lease                                                                                                                                                                                                 |
-| `begin_unload(control)`                       | `bool`             | Stops admitting new leases (enters `draining`); `true` if already draining/unloaded, `false` if never activated                                                                                                    |
-| `wait_for_idle(control, max_spins = 1000000)` | `bool`             | Waits until every lease is released; bounded so a leaked lease cannot hang a caller forever                                                                                                                        |
-| `mark_unloaded(control)`                      | `void`             | Sets `unloaded`                                                                                                                                                                                                    |
-| `ModuleLease`                                 | RAII class         | Movable, non-copyable; `valid()`, `release()`; the destructor releases; releasing an unheld lease is a no-op                                                                                                       |
-| `acquire_lease(control)`                      | `ModuleLease`      | An invalid lease (never a partial one) when the module is not `active`                                                                                                                                             |
+| Symbol                            | Type               | Description                                                                                                                                                                                                                                                        |
+| --------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ModuleState`                     | enum               | `loading` / `active` / `draining` / `unloaded`; `to_string` gives the name                                                                                                                                                                                         |
+| `ModuleControl`                   | struct             | Loader-owned lifecycle token: `id`, `name`, platform `module_handle` and `pin`/`unpin` hooks. State, lease count, mutex and condition variable are behind a private runtime pointer; read them with `module_state()` / `module_lease_count()` / `module_is_idle()` |
+| `next_module_instance_id()`       | `ModuleInstanceId` | `Runtime/ModuleId.h`; monotonic, never reused. Loader-layer helper: the catalog never allocates an id                                                                                                                                                              |
+| `module_state(control)`           | `ModuleState`      | Reads the current state                                                                                                                                                                                                                                            |
+| `activate_module(control)`        | `bool`             | `loading → active` (CAS); `false` when not loading                                                                                                                                                                                                                 |
+| `try_acquire_lease(control)`      | `bool`             | Acquires only while `active`. The 0→1 transition reserves `pinning`, runs `pin` **outside** the control mutex and commits the lease on success; a failure rolls back. A concurrent or re-entrant acquire during `pinning`/`unpinning` fails closed                 |
+| `release_lease(control)`          | `bool`             | Releases one lease; `false` on underflow (duplicate release) with the count left unchanged. The last release unpins and wakes `wait_for_idle`                                                                                                                      |
+| `module_lease_count(control)`     | `uint32_t`         | Current lease count. Not sufficient to decide an unload: a running `pin` holds zero leases                                                                                                                                                                         |
+| `module_is_idle(control)`         | `bool`             | No lease is held **and** no pin/unpin hook is running. This is the predicate an unload path must gate on                                                                                                                                                           |
+| `begin_unload(control)`           | `bool`             | Stops admitting new leases (enters `draining`); `true` if already draining/unloaded, `false` if never activated                                                                                                                                                    |
+| `wait_for_idle(control, timeout)` | `bool`             | Waits on the control's condition variable until no lease is held **and** no pin/unpin hook is running; bounded by `timeout` (default 100 ms). The `max_spins` overload applies the same predicate as an embedded fallback                                          |
+| `mark_unloaded(control)`          | `void`             | Sets `unloaded`                                                                                                                                                                                                                                                    |
+| `ModuleLease`                     | RAII class         | Movable, non-copyable; `valid()`, `release()`; the destructor releases; releasing an unheld lease is a no-op                                                                                                                                                       |
+| `acquire_lease(control)`          | `ModuleLease`      | An invalid lease (never a partial one) when the module is not `active`                                                                                                                                                                                             |
 
 A lease is held for the duration of an active call or a live object handle. This is what makes a cached method binding safe: the binding stays valid exactly as long as the caller holds a lease.
 
-**OS-level pinning.** When the loader binds the platform identity (`Discovery.h` → `bind_module_platform`), the first lease calls `pin` and the last calls `unpin`: on Windows `pin` resolves the module base address with `GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)` and `unpin` calls `FreeLibrary`; on POSIX `pin` re-opens the module by its load path (`dlopen(path)`, which increments the reference count without re-running initializers) and `unpin` calls `dlclose`. A held lease therefore **directly blocks** `FreeLibrary`/`dlclose` at the OS level, not only through the state machine — an owner that unloads while a lease is held cannot map the module out. The reference is taken once across all leases and needs the loader-owned `module_path`, so the loader must keep the `Object` (and its path) alive while leases are held.
+**OS-level pinning.** When the loader binds the platform identity (`Discovery.h` → `bind_module_platform`), the first lease calls `pin` and the last calls `unpin`: on Windows `pin` resolves the module base address with `GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)` and `unpin` calls `FreeLibrary`; on POSIX `pin` uses `RTLD_NOLOAD` on the recorded load path (and compares `link_map` bases on Linux), so an atomically replaced file cannot make it pin a different mapping; `unpin` calls `dlclose`. A held lease therefore **directly blocks** `FreeLibrary`/`dlclose` at the OS level, not only through the state machine — an owner that unloads while a lease is held cannot map the module out. The reference is taken once across all leases and needs the loader-owned `module_path`, so the loader must keep the `Object` (and its path) alive while leases are held.
 
-### `ModuleRegistry.h` — dynamically discovered module interfaces
+### `ModuleCatalog.h` — dynamically discovered module interfaces
 
 `ModuleInterface` — one discovered module interface: `module`, `interface_id`, `version`, `methods`, `method_count`, `control` (the lifetime token a caller must lease before calling).
 
-`ModuleStatus`: `ok`, `already_registered`, `invalid_manifest`, `invalid_state`, `capacity_exceeded`, `interface_capacity_exceeded`, `duplicate_interface`, `not_registered`, `busy`.
+`ModuleStatus`: `ok`, `already_registered`, `invalid_manifest`, `invalid_state`, `capacity_exceeded`, `interface_capacity_exceeded`, `duplicate_interface`, `not_registered`, `busy`, `invalid_id`.
 
-`ModuleRegistry<ModuleCapacity = 16, InterfaceCapacity = 128>`:
+`ModuleCatalog<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>`:
 
-| Method                                  | Return                   | Description                                                                                                                                                                                                                                |
-| --------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `register_module(control, manifest)`    | `ModuleStatus`           | Validates the manifest, rejects a duplicate `(id, version)` within the module, activates and registers; re-registering the same control is idempotent (`already_registered`); a `control` not in the loading state returns `invalid_state` |
-| `unregister_module(id)`                 | `ModuleStatus`           | Begins unloading: `begin_unload`, then removes only once every lease is released; otherwise the module is draining (no new leases) and the caller retries after in-flight calls — reported as `busy`                                       |
-| `registered(id)`                        | `bool`                   |                                                                                                                                                                                                                                            |
-| `module_count()` / `interface_count()`  | `size_t`                 |                                                                                                                                                                                                                                            |
-| `interface_at(index)`                   | `const ModuleInterface*` | Indexed access                                                                                                                                                                                                                             |
-| `find_interface(id, version, out, max)` | `size_t`                 | Writes **all** implementations in registration order (`version == 0` matches any); returns the count written (up to `max`)                                                                                                                 |
-| `find_first(id, version = 0)`           | `const ModuleInterface*` | The newest implementation, or `nullptr`                                                                                                                                                                                                    |
+| Method                                  | Return                   | Description                                                                                                                                                                                                                                                                                                                |
+| --------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register_module(control, manifest)`    | `Status`                 | Validates the manifest, rejects a duplicate `(id, version)` within the module, activates and registers; the control must already carry a loader-assigned `id` (`invalid_id` otherwise); re-registering the same control is idempotent (`already_registered`); a `control` not in the loading state returns `invalid_state` |
+| `unregister_module(id)`                 | `Status`                 | Begins unloading: `begin_unload`, then removes only once every lease is released; otherwise the module is draining (no new leases) and the caller retries after in-flight calls — reported as `busy`                                                                                                                       |
+| `registered(id)`                        | `bool`                   |                                                                                                                                                                                                                                                                                                                            |
+| `module_count()` / `interface_count()`  | `size_t`                 |                                                                                                                                                                                                                                                                                                                            |
+| `interface_at(index)`                   | `const ModuleInterface*` | Indexed access                                                                                                                                                                                                                                                                                                             |
+| `find_interface(id, version, out, max)` | `size_t`                 | Writes **all** implementations in registration order (`version == 0` matches any); returns the count written (up to `max`)                                                                                                                                                                                                 |
+| `find_first(id, version = 0)`           | `const ModuleInterface*` | The newest implementation, or `nullptr`                                                                                                                                                                                                                                                                                    |
 
 Several modules may implement one interface; queries return all of them and never overwrite one with another; a version is exact when requested and "newest" when `0` is requested.
 
-`BoundInterface<MaxMethods = 32>` — a resolved binding plus the lease that keeps its module loaded; `valid()` requires both `ref.valid()` and `lease.valid()`. Calling through `ref` is only valid while this object is alive. `bind_interface<MaxMethods = 32>(binding, object)` — acquires the lease and resolves; returns an invalid binding (no lease, unresolved ref) when the module is no longer active.
+`BoundInterface<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>` — a resolved binding plus the lease that keeps its module loaded; `valid()` requires `status == ok`, `ref.valid()` and `lease.valid()`, and a failed bind releases its lease. Calling through `ref` is only valid while this object is alive. `bind_interface_raw<MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` — acquires the lease and resolves the provider table **without** comparing it to a caller contract. `bind_interface<Traits, MaxMethods = SKL_ABIX_INTERFACE_REF_METHODS>(binding, object)` — additionally verifies `Traits::id`, `Traits::version` and every non-zero `Traits::signatures` entry, then resolves; a mismatch reports `interface_not_found`, `version_mismatch` or `signature_mismatch` and returns an invalid binding. Use the typed form (or `UniqueInterfaceProxy::bind_methods`) when the contract must be verified; the raw form is for callers that have already established it.
 
 ### `Discovery.h` — load and discover
 
-| Symbol                                                                                     | Type              | Description                                                                                                         |
-| ------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `DiscoveryResult`                                                                          | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`            |
-| `discover_module<ModuleCapacity = 16, InterfaceCapacity = 128>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query_v1` from a loaded module, validates it with `validate_manifest`, then `register_module` |
+| Symbol                                                                                                                                                   | Type              | Description                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `DiscoveryResult`                                                                                                                                        | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`            |
+| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query_v1` from a loaded module, validates it with `validate_manifest`, then `register_module` |
 
 The platform export table is consulted for **that one symbol only**: no other export is decoded and no interface meaning is inferred from a symbol. A missing entry, an unknown manifest version, a malformed manifest or a duplicate declaration all fail explicitly. On success `control` becomes `active`.
 
@@ -1025,16 +1042,17 @@ The platform export table is consulted for **that one symbol only**: no other ex
 
 Namespace `skl::abix::owner`. Interface ABI says how to call an object; the owner ABI says who owns it, who releases it, and where the releasing code lives.
 
-| Symbol                                                    | Type              | Description                                                         |
-| --------------------------------------------------------- | ----------------- | ------------------------------------------------------------------- |
-| `abix_owner_abi_version`                                  | `uint32_t`        | Owner ABI version                                                   |
-| `mode`                                                    | enum              | `borrowed` / `owned` / `copied`; `to_string` gives the name         |
-| `destroy_fn`                                              | `void (*)(void*)` | The creator's destroy entry, with a fixed C ABI                     |
-| `handle`                                                  | struct (32 bytes) | POD handle: `object`, `mode`, `flags`, `destroy`, `module_instance` |
-| `valid(handle)`                                           | `bool`            | `object != nullptr`                                                 |
-| `make_borrowed(object)`                                   | `handle`          | Non-owning reference                                                |
-| `make_owned(object, destroy, module_instance = invalid)`  | `handle`          | Exclusive ownership, released through `destroy`                     |
-| `make_copied(object, destroy, module_instance = invalid)` | `handle`          | Independent copy, released through `destroy`                        |
+| Symbol                                                    | Type                          | Description                                                         |
+| --------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------- |
+| `abix_owner_abi_version`                                  | `uint32_t`                    | Owner ABI version                                                   |
+| `mode`                                                    | enum                          | `borrowed` / `owned` / `copied`; `to_string` gives the name         |
+| `destroy_fn`                                              | `void (*)(void*)`             | The creator's destroy entry, with a fixed C ABI                     |
+| `abix_owner_handle`                                       | C struct (32 bytes on 64-bit) | Canonical C-visible owner handle                                    |
+| `handle`                                                  | alias of `abix_owner_handle`  | POD handle: `object`, `mode`, `flags`, `destroy`, `module_instance` |
+| `valid(handle)`                                           | `bool`                        | `object != nullptr`                                                 |
+| `make_borrowed(object)`                                   | `handle`                      | Non-owning reference                                                |
+| `make_owned(object, destroy, module_instance = invalid)`  | `handle`                      | Exclusive ownership, released through `destroy`                     |
+| `make_copied(object, destroy, module_instance = invalid)` | `handle`                      | Independent copy, released through `destroy`                        |
 
 `handle` fields: `object` (opaque to the consumer), `mode`, `flags`, `destroy` (required for owned, optional for copied), `module_instance` (diagnostic: which load created it).
 
@@ -1067,15 +1085,15 @@ An interface proxy is a lightweight handle over "an object handle plus resolved 
 
 `UniqueInterfaceProxy<Traits>`:
 
-| Method                                                             | Return            | Description                                                                                                                                       |
-| ------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bind(registry, object, concrete_type, version = Traits::version)` | `InterfaceStatus` | Binds, verifies provider signatures against `Traits::signatures`, then discards the signatures; failure is **explicit** and retained in the proxy |
-| `bind_methods(interface_id, version, methods, count, object)`      | `InterfaceStatus` | Binds directly to a provider-owned table (dynamic discovery); the caller keeps the module lease and the id/version must match the `Traits`        |
-| `status()` / `valid()`                                             |                   | Binding status / usable (`ok` and resolved)                                                                                                       |
-| `object()` / `interface_id()` / `version()` / `method_count()`     |                   | Object handle and contract facts (invalid proxy reports an empty id / zero version)                                                               |
-| `verify(slot)`                                                     | `InterfaceStatus` | After binding, checks that the slot is bound; the signature comparison already happened in `bind()`                                               |
-| `call<Fn>(slot, args...)` (protected)                              | the `Fn` result   | Directly call a cached entry (the object handle is supplied first); precondition: `valid()` and the slot is bound                                 |
-| `call_checked<Fn>(out, slot, args...)` (protected)                 | `InterfaceStatus` | Status and result are separate: an unbound slot is `method_not_found`, so a legitimate result is never read as a failure                          |
+| Method                                                             | Return          | Description                                                                                                                                       |
+| ------------------------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bind(registry, object, concrete_type, version = Traits::version)` | `Status`        | Binds, verifies provider signatures against `Traits::signatures`, then discards the signatures; failure is **explicit** and retained in the proxy |
+| `bind_methods(interface_id, version, methods, count, object)`      | `Status`        | Binds directly to a provider-owned table (dynamic discovery); the caller keeps the module lease and the id/version must match the `Traits`        |
+| `status()` / `valid()`                                             |                 | Binding status / usable (`ok` and resolved)                                                                                                       |
+| `object()` / `interface_id()` / `version()` / `method_count()`     |                 | Object handle and contract facts (invalid proxy reports an empty id / zero version)                                                               |
+| `verify(slot)`                                                     | `Status`        | After binding, checks that the slot is bound; the signature comparison already happened in `bind()`                                               |
+| `call<Fn>(slot, args...)` (protected)                              | the `Fn` result | Directly call a cached entry (the object handle is supplied first); precondition: `valid()` and the slot is bound                                 |
+| `call_checked<Fn>(out, slot, args...)` (protected)                 | `Status`        | Status and result are separate: an unbound slot is `method_not_found`, so a legitimate result is never read as a failure                          |
 
 The proxy stores only the compact `InterfaceSlotCache`: object handle, highest bound slot and one pointer per slot. Provider signatures, interface id and version are not duplicated per proxy; they remain in `Traits` and are checked during binding.
 
@@ -1162,14 +1180,15 @@ struct ShapeTraits {
 
 `signatures` is indexed by slot, so write the entries in slot order. Each entry is compared with the provider's `InterfaceMethod.signature`, and `interface_id` hashes the same values; a mismatch is reported as `signature_mismatch`, never called silently.
 
-`method_signature(name, return_type, parameters, count)` reproduces `AMC::signature_hash`:
+`method_signature(name, return_type, parameters, count)` reproduces `AMC::signature_hash`. The canonical input is versioned and length-prefixed:
 
 ```
-name + decimal(return_type.lo) + decimal(return_type.hi)
-     + for each parameter: decimal(type.lo) + decimal(type.hi)
+"AMC-SIG" + u16(2) + u32(name_length) + name bytes + u32(parameter_count)
+          + u64(return_type.lo) + u64(return_type.hi)
+          + for each parameter: u64(type.lo) + u64(type.hi)
 ```
 
-with domain `0x5349474E41545552` (`"SIGNATUR"`). Parameter names are not hashed. `name` and `parameters` are those of the **contract function** AMC recorded, not an arbitrary label. If that function takes the object handle first (the usual adapter convention), the handle is parameter 0 and belongs in `parameters`; a free function has no handle. AMC already emits the exact `signatures` array in the generated header — copy it when in doubt.
+All integers are big-endian, with domain `0x5349474E41545552` (`"SIGNATUR"`). Parameter names are not hashed. `name` and `parameters` are those of the **contract function** AMC recorded, not an arbitrary label. If that function takes the object handle first (the usual adapter convention), the handle is parameter 0 and belongs in `parameters`; a free function has no handle. AMC already emits the exact `signatures` array in the generated header — copy it when in doubt.
 
 The parameter list can be passed in three equivalent, allocation-free forms:
 
@@ -1267,7 +1286,7 @@ amc-dump module.abix                       # full section dump
 
 The same task — measure three shapes' areas and call them polymorphically — written three ways, all printing `area=25`, `area=24` and `area=12`.
 
-Left: C++ virtual functions; middle: ABIX manual registration (a hand-written adapter + `InterfaceRegistry` + `InterfaceRef`); right: an ABIX proxy (`Traits` + `UniqueInterfaceProxy`).
+Left: C++ virtual functions; middle: ABIX manual registration (a hand-written adapter + `InterfaceCatalog` + `InterfaceRef`); right: an ABIX proxy (`Traits` + `UniqueInterfaceProxy`).
 
 <table>
 <tr>
@@ -1358,7 +1377,7 @@ int main() {
     const InterfaceMethod rectangle_methods[] = {{area_sig, interface_entry(&rectangle_area), 0, 0}};
     const InterfaceMethod triangle_methods[] = {{area_sig, interface_entry(&triangle_area), 0, 0}};
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     if (registry.add({kShape, square_id, square_methods, 1, 1, 0}) != InterfaceStatus::ok) return 1;
     if (registry.add({kShape, rectangle_id, rectangle_methods, 1, 1, 0}) != InterfaceStatus::ok) return 1;
     if (registry.add({kShape, triangle_id, triangle_methods, 1, 1, 0}) != InterfaceStatus::ok) return 1;
@@ -1401,7 +1420,7 @@ class Shape : public UniqueInterfaceProxy<ShapeTraits> {
 public:
     using Base::Base;
     int area() const noexcept { return this->template call<int (*)(const void *)>(ShapeTraits::slots.area); }
-    InterfaceStatus area(int &out) const noexcept {
+    Status area(int &out) const noexcept {
         return this->template call_checked<int (*)(const void *)>(out, ShapeTraits::slots.area);
     }
 };
@@ -1440,7 +1459,7 @@ Comparing the three:
 - the `Traits` struct
 - the `UniqueInterfaceProxy<Traits>`-derived proxy class and its typed forwarding methods
 
-The generated `Traits::id` / `signatures` / `slots` are registered and bound through the ordinary `InterfaceRegistry` (or `ModuleRegistry` + `bind_methods`), exactly like a hand-written `Traits`. The macro only removes declaration boilerplate; it does not perform runtime registration.
+The generated `Traits::id` / `signatures` / `slots` are registered and bound through the ordinary `InterfaceCatalog` (or `ModuleCatalog` + `bind_methods`), exactly like a hand-written `Traits`. The macro only removes declaration boilerplate; it does not perform runtime registration.
 
 > The macro sees the method name, the C++ return type, the return TypeID and the parameter TypeIDs, but not the C++ parameter types. It is intended for simple value-parameter contracts. Complex signatures, overloads, reference/record parameters and `void` returns should still be generated by `amc generate -l cpp` or written as a hand-written proxy.
 
@@ -1602,7 +1621,7 @@ auto resize(Args&&... args) const noexcept -> int32_t;
 // 2) Explicit status: an unbound slot returns method_not_found; success writes out
 template<typename... Args>
 auto resize(int32_t& out, Args&&... args) const noexcept
-    -> skl::abix::poly::InterfaceStatus;
+    -> skl::abix::Status;
 ```
 
 Usage:
@@ -1667,7 +1686,7 @@ const InterfaceMethod methods[] = {
     SKL_ABIX_INTERFACE_MEMBER_ENTRY(ShapeTraits, resize, &Box::resize),
 };
 
-InterfaceRegistry<4> registry;
+InterfaceCatalog<4> registry;
 if (registry.add({ShapeTraits::id, box_id, methods, 2, ShapeTraits::version, 0})
     != InterfaceStatus::ok)
     return 1;
@@ -1727,7 +1746,7 @@ If the static function itself already takes the object handle as its first param
 
 #### 4. Registration and binding: complete example
 
-The macro only declares. The provider still supplies adapters and registers the generated `id` / `signatures` / `slots` with `InterfaceRegistry`:
+The macro only declares. The provider still supplies adapters and registers the generated `id` / `signatures` / `slots` with `InterfaceCatalog`:
 
 ```cpp
 #include "SKL/ABIX/Interface/Declaration.h"
@@ -1775,7 +1794,7 @@ int run() {
             interface_entry(&box_resize), ShapeTraits::slots.resize, 0},
     };
 
-    InterfaceRegistry<4> registry;
+    InterfaceCatalog<4> registry;
     if (registry.add({ShapeTraits::id, box_id, methods, 2, ShapeTraits::version, 0})
         != InterfaceStatus::ok)
         return 1;
@@ -1804,7 +1823,7 @@ int run() {
 }   // namespace demo
 ```
 
-For a dynamically discovered module whose adapter table comes from a manifest, bypass `InterfaceRegistry`:
+For a dynamically discovered module whose adapter table comes from a manifest, bypass `InterfaceCatalog`:
 
 ```cpp
 Shape shape;
@@ -1823,7 +1842,7 @@ The third argument of `SKL_ABIX_INTERFACE_DECLARE` / `SKL_ABIX_INTERFACE_TRAITS`
 - the identity calculation `interface_id(#type, version, signatures)`
 - version matching when the binding is registered
 
-A plain integer is fine for small iterations. For semantic versions use:
+A plain integer is fine for small iterations. For semantic versions use the package-wide packing from `SKL/ABIX/Util/Version.h`: `SKL_ABIX_VERSION_NUMBER` produces the packed token and `SKL_ABIX_VERSION_EXTRACT` is its inverse.
 
 ```cpp
 constexpr unsigned int version = SKL_ABIX_VERSION_NUMBER(1, 2, 3);
@@ -1841,6 +1860,8 @@ major * 10'000'000 + minor * 100'000 + patch
 ```
 
 `major` / `minor` are reduced to two decimal digits and `patch` to five. `SKL_ABIX_VERSION_EXTRACT` is the inverse and needs three assignable variables; the caller supplies the trailing semicolon.
+
+The same packing also versions ABIX itself (`SKL_ABIX_PROJECT_VERSION`) and the `.abix` container (`SKL_ABIX_FORMAT_VERSION`); see [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h).
 
 Identity rules:
 

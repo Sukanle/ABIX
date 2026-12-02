@@ -47,7 +47,7 @@ cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
 cmake --build build/Release --parallel
 ```
 
-ABIX builds the header-only runtime and its tests. AMC is a separate repository; its artifacts land in the AMC build's `bin/` directory:
+ABIX builds the runtime headers, the `libabix-runtime-*` state-owner support libraries, and the tests. AMC is a separate repository; its artifacts land in the AMC build's `bin/` directory:
 
 | Tool               | Purpose                                                                                         |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
@@ -146,7 +146,7 @@ amc verify v1.abix v2.abix --format diagnostics
 ## 6. Generate
 
 ```bash
-# native C++17 projection (descriptors for runtime::Registry)
+# native C++17 projection (descriptors for runtime::TypeRegistry)
 amc generate build/build/math_api.abix -l cpp -o generated.hpp
 
 # Aue (Lua) boundary contract

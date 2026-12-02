@@ -2,6 +2,85 @@
 
 All notable changes to ABIX are recorded here. Older releases are available in the GitHub release history.
 
+## Unreleased
+
+### Documentation
+
+- `docs/abix/abix.md` and `docs/abix/without_amc.md` now describe the packed `format_version`, CLE v2, the full section-id map, `TYPE_ELEMENTS`, `CALL_ABI` and `FUNCTION_SYMBOLS`, and the current record layouts. The v4/v5 migration rules were removed with the old numbering.
+
+### Added
+
+- `test/cross_compiler/` and `run_matrix.py`: a cross-compiler C ABI acceptance matrix. The fixture builds a provider, a host and a pure C consumer, then runs every `(host, runtime, provider)` combination with GCC, Clang and `clang -stdlib=libc++`, so one toolchain's `libabix-runtime` is driven by another toolchain's code. The C consumer reads the module manifest through the C header and calls the raw adapter. `ABIX_BUILD_CROSS_COMPILER_FIXTURE` builds the targets and `abix-cross-compiler-matrix` runs the matrix (27 host/runtime/provider combinations and 9 C-consumer/provider combinations). The Linux CI job runs it after the behaviour suite and installs libc++.
+- `Runtime/RuntimeABI.h` gains `abix_domain_api`, `abix_runtime_domain_handle()` and `abix_runtime_domain_api()`: an opt-in C operation table for `rcu::Domain` enter/exit. `ABIX_PORTABLE_DOMAIN` routes `rcu::LockGuard` through it; measured on Linux x86-64 it moves `BM_ABIX_Call` from 5.11 ns to 8.96 ns, so it stays off by default while the inline path remains the fast path.
+- `Interface/ModuleABI.h` is the C spelling of `ModuleManifest`, `InterfaceManifestEntry` and `InterfaceMethod`, plus `ABIX_DEFINE_MODULE_QUERY` for C providers. `Module.h` and `Contract.h` assert that the C and C++ sizes and offsets match, and `abix-module-abi-c` compiles a C target in the normal test build.
+- `SKL/ABIX/CAPI.h` is the C ABI umbrella (`ABIX_C_API_VERSION`): runtime, allocator, owner/lease, `ModuleABI.h`, callback and owned-string records. It is valid C11 and deliberately excludes the C++ loader/proxy/STD templates.
+- `ABIX::c` is the C consumer target: C11, the public include root, and both runtime libraries. The runtime package test now builds and runs a C executable against the installed target.
+- The runtime shared libraries carry `SOVERSION` from `ABIX_RUNTIME_ABI_VERSION` (currently `2`), so `libabix-runtime-rcu.so.2` is the stable soname.
+- `abix-c-api-symbols` freezes the exported C surface: `libabix-runtime-rcu` and `libabix-runtime-pool` must export exactly the allowlisted `abix_*` symbols.
+- `SKL/ABIX/Util/Version.h` is the single version system: `SKL_ABIX_VERSION_NUMBER(major, minor, patch)` packs `major * 10'000'000 + minor * 100'000 + patch`, `SKL_ABIX_VERSION_EXTRACT` unpacks it, and `SKL_ABIX_PROJECT_VERSION`, `SKL_ABIX_PROJECT_VERSION_STRING` and `SKL_ABIX_FORMAT_VERSION` are derived from it. The release macros avoid the existing `SKL_ABIX_VERSION(x)` DLL-token macro. `CMakeLists.txt` reads the triple from this header, so `project(... VERSION ...)`, `ABIX_VERSION` and the macros cannot drift; `ABIXConfig.cmake` additionally exports `ABIX_VERSION_NUMBER`.
+
+### Breaking
+
+- `.abix` format 0.4.0 (400000) adds the optional `35 Validation` section (`0` none, `1` boundary, `2` debug) for the AMC code-generation boundary policy, and the optional `34 TypeStrings` table (`type_index`, `encoding`, `flags`). The table carries the ABIX-STD encoding of a typed text view; unknown encodings and unknown flag bits fail closed. Encoding participates in `TypeID` and is excluded from `LayoutHash`/`CALL_ABI`. The container layout changed, so 0.4.0 artifacts must be regenerated.
+- ABIX-STD string encoding is frozen. `abix_encoding` is `0..12` with exact code-page names (`cp1252`, `cp932` = Windows-31J, `cp949` = UHC; `gbk` = cp936, `big5` = cp950). `abix_str8/16/32` are the dynamic width views, `abix_text_<enc>` the typed C views, `abix_std::text<E>` the checked C++ view, and `abix_owned_str8/16/32` / `abix_owned_text_<enc>` the owned forms. `len` is measured in code units; the canonical empty is `{ NULL, 0, encoding, 0 }`; `flags` replaces `reserved` and bit 0 is `nul_terminated`. Unknown encodings and unknown flag bits fail closed. `abix_str_utf8` and `abix_owned_str_utf8` remain transitional aliases for 0.4.0 and are removed in 0.5.0.
+- `.abix` container versioning moved to the packed numeric scheme and restarts at `0.4.0` (`SKL_ABIX_FORMAT_VERSION == 400000`). The header field widened from `u16` to `u32` and the header grew from 20 to 24 bytes (`hash_algorithm` moved to `0x08`, a reserved `u16` at `0x0A`, directory at `0x14`). Artifacts written with the previous `1`–`5` counter are no longer readable, and `format_version = 4` compatibility is gone.
+- Removed the legacy `log_sink_t` callback and the `set_log_sink` / `get_log_sink` accessors. `LogState` now carries one `log_record_sink_t`; use `LogRecord::length` / `truncated` for what the old callback could not report.
+- Removed the historical `model::TypeInfo` alias; use `model::TypeDesc`.
+- Removed the backward-compatible `SKL_ABIX_INTERFACE_DATA` macro; use `SKL_ABIX_INTERFACE_UNIQUE_DATA` or `SKL_ABIX_INTERFACE_DECLARE(UNIQUE, ...)`.
+- Removed `RawFunction::operator FnPtr`; take `.fn` after `valid()`.
+- Renamed the untyped discovery binding to `bind_interface_raw`; it no longer claims to verify a contract. The checked form is `bind_interface<Traits>`, which rejects `interface_not_found`, `version_mismatch` and `signature_mismatch` and releases its lease on failure. `BoundInterface::valid()` now also requires `status == ok`.
+- The package version is now `0.4.0` with `SameMinorVersion` compatibility: `find_package(ABIX 0.4.0)` succeeds, while `0.3.x` and `0.4.1` requests fail.
+
+### Added
+
+- `dll::Function::call(LockGuard&, ...)` and `try_call(LockGuard&, ...)` let one read-side section cover a batch of calls while keeping the per-call image/entry validation.
+- `rcu::LockGuard::domain()` / `valid()` and a Debug-only thread-ownership check for guarded calls.
+- `rcu::Domain::shared_layout_ok()` and the `abix_rcu_layout` C ABI record: `SKL_ABIX_RCU_MAX_READERS`, the cache-line size and the reader/epoch layouts are validated against `libabix-runtime` before any reader/writer operation. A full reader table or a layout mismatch makes `enter()` return false and `dll::Function::call()` report `CallError::runtime_unavailable` instead of aborting.
+- Variadic function types are part of `dll::FnSig` identity, so `int(int)` and `int(int, ...)` cannot share one resolved entry.
+- The `Function::call` fast path now revalidates the entry name with `strcmp` in addition to the 32-bit name hash. The hash is a filter/checksum, not the identity; a collision or a reused index cannot dispatch the wrong function.
+- Lease `pin`/`unpin` loader hooks now run outside the control mutex. A re-entrant lease acquire from a module initializer/destructor fails closed instead of deadlocking; a dedicated reentrancy test covers the pin and unpin transitions.
+
+### Changed
+
+- `rcu::Domain::instance()` caches the process-wide pointer once per image, and `rcu::Domain::exit()` publishes quiescence with a release store. On the reference host `BM_ABIX_Call` moves from 9.09 ns to 4.16 ns (5.10 ns after the name `strcmp`) and `BM_EBR_EnterExit` from 6.42 ns to 4.73 ns.
+- `dll::Function` now holds its read-side section in a `rcu::LockGuard` internally; the public call semantics are unchanged.
+- README, roadmap, competitors and API docs now describe the fixed/reusable reader table, the 0.4.0 version and the checked/raw interface binding split instead of the pre-0.4 reader model.
+
+## v0.4.0 — Breaking ABIX-STD layouts and advanced cross-language contracts (2026-11-09)
+
+### Breaking
+
+- Replaced `abix_optional<T>` with the explicit `{ uint32_t discriminant; uint32_t reserved; alignas(T) T value; }` layout. Only `0` and `1` are valid discriminants; a non-zero `reserved` fails closed; `value` is not read for None.
+- Replaced `abix_result<T>` with the explicit `{ int32_t status; uint32_t reserved; alignas(T) T value; }` layout. `status` is a transport status, not the 16-byte `ErrorCode`.
+- Replaced `abix_str<CodeUnit>` with `{ const CodeUnit *data; uint64_t len; uint32_t encoding; uint32_t reserved; }`; the former implicit trailing padding is now an explicit validity sentinel.
+- Removed the v0.3.x layouts without a compatibility layer or `_v1`/`_v2` aliases. Old `.abix` artifacts and generated bindings must be regenerated with AMC v0.4.0+.
+- The package version is now `0.4.0` with `SameMinorVersion` compatibility: `find_package(ABIX 0.4.0)` succeeds, while `0.3.x` and `0.5.x` requests fail.
+
+### Added
+
+- `SKL/ABIX/Interface/OwnerABI.h`: the C-visible canonical `abix_owner_handle` (`object`, `mode`, `flags`, `destroy`, `module_instance`) with 64-bit layout assertions; `skl::abix::owner::handle` is now its C++ alias.
+- `SKL/ABIX/STD/OwnedString.h` / `OwnedSpan.h`: `abix_owned_str` and `abix_owned_span<T>` as an existing borrowed view plus an owner, so the view stays zero-copy and the owner is the only release path.
+- `cmake/owner_handle.json` and the installed `ABIX_OWNER_HANDLE_JSON`: the canonical 64-bit owner-handle layout for AMC and language adapters.
+- `test/conformance/`: one native library consumed by C, C++, Rust and Zig consumers with explicit `#[repr(C)]` / `extern struct` adapters, including 32-bit/64-bit C/C++ layout checks, invalid-discriminant and non-zero-`reserved` rejection, and owned-string/owned-span release.
+- `test/std_contract_test.cpp`: explicit v0.4.0 layout assertions for `int32_t`, `int64_t` and pointer instances, the owner handle and owned views, plus v0.3.x optional/result byte-layout negative cases.
+- Advanced-contract decisions recorded in the local `memory/` notes: A4-0 gap audit, A4-1 Variant/Range/MapView decision, A4-2 Interface/trait-object mapping, A4-3 tagged union, A4-4 lifetime boundary, A4-5 compatibility and A4-6 conformance.
+- `ABIXConfigVersion.cmake` negative tests in `test/cmake_runtime_package_test.py`.
+
+### Changed
+
+- `docs/abix/std.md` / `std_zh.md` now document the v0.4.0 explicit layouts, the owner handle, owned views, the layout matrix and the conformance fixture.
+- `ABI-SPEC.md` §9.1 records the explicit ABIX-STD layouts, the canonical owner handle and owned views, §14.2 records the STD layout revision and lockstep matrix, and §16 documents the ABIX-STD validity-sentinel exception to ordinary reserved fields.
+- The migration and advanced-contract notes moved out of the published `docs/` tree into the local `memory/` working notes until the 1.0.0 documentation freeze; [`docs/abix/std.md`](docs/abix/std.md) keeps the normative layout summary.
+- Bumped the MICS submodule to include the consteval fallback and qualified `enum_traits` fixes required by the v0.4.0 headers.
+
+### Compatibility
+
+- Breaking for ABIX-STD consumers, generated bindings and `.abix` artifacts. Regenerate all artifacts with AMC v0.4.0+.
+- No `.abix` format version change and no change to `TypeID`, `LayoutHash` or `ABIHash` rules.
+- `abix_span`, `abix_callback` and `abix_callback_owned` keep their v0.3.x layouts.
+- The owner handle keeps its 32-byte 64-bit layout; only its canonical C spelling (`abix_owner_handle`) and the owned-view containers are new. `skl::abix::owner::handle` remains source-compatible and is now an alias of the C type.
+- `Model::Target` / `BinaryImage::Target` are unchanged; AMC `TargetFacts` remains the layout authority.
+
 ## v0.3.4 — v0.4 lockstep documentation fix (2026-11-08)
 
 ### Fixed
@@ -17,7 +96,7 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 
 ### Added
 
-- `docs/abix/v0.4-migration.md` and `v0.4-migration_zh.md`: the breaking STD layout changes, the AMC/ABIX lockstep matrix and the regeneration checklist.
+- `v0.4-migration.md` and `v0.4-migration_zh.md` (since moved to `memory/`): the breaking STD layout changes, the AMC/ABIX lockstep matrix and the regeneration checklist.
 - Deprecation notes in `docs/abix/std.md` and `std_zh.md` for `abix_optional`, `abix_result` and `abix_str`.
 
 ### Compatibility
@@ -128,7 +207,7 @@ Packaging and diagnostics release: the header-only runtime and its CMake package
 - `ABIX::ABIX` is always available: it is runtime-only in a runtime-only package and gains the optional libraries in a full build.
 - Subproject defaults for tests, benchmarks, AMC, DLL variants and bundled MICS installation are now OFF. `MICS_INSTALL` is no longer forced.
 - Global build-type, compiler-option and compile-command settings are limited to top-level builds.
-- The logging default threshold is `Warning`; callers that need `Info`/`Debug` must lower it. The legacy `log_sink_t` callback remains source-compatible.
+- The logging default threshold is `Warning`; callers that need `Info`/`Debug` must lower it. The legacy `log_sink_t` callback was retained in v0.4.0.
 - Log macros no longer rely on the GNU `##__VA_ARGS__` extension.
 
 ### Compatibility

@@ -36,17 +36,17 @@ inline bool is_pe(const uint8_t *data, size_t size) noexcept {
 
 namespace detail {
 
-inline std::string read_pe_name(const uint8_t *data, size_t offset) {
-    std::string name;
+inline Text read_pe_name(const uint8_t *data, size_t offset) {
+    mics::util::vector_builder<char> builder;
     for (size_t i = 0; i < 8; ++i) {
         const char c = static_cast<char>(data[offset + i]);
         if (c == '\0') break;
-        name.push_back(c);
+        builder.push_back(c);
     }
-    return name;
+    return Text::from_owned(std::move(builder).build());
 }
 
-inline bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, std::string &error) {
+inline bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, Text &error) {
     error.clear();
     if (!is_pe(data, size)) {
         error = "not a PE image";
@@ -131,10 +131,13 @@ inline bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, std:
         uint32_t raw_size;
         uint32_t raw_offset;
     };
-    std::vector<SectionRange> ranges;
-    ranges.reserve(section_count);
+    mics::util::vector_builder<SectionRange> ranges;
+    mics::util::vector_builder<Section> sections;
+    if (!ranges.reserve(section_count) || !sections.reserve(section_count)) {
+        error = "out of memory while parsing PE sections";
+        return false;
+    }
 
-    result.sections.reserve(section_count);
     for (uint16_t i = 0; i < section_count; ++i) {
         const size_t header = section_table + static_cast<size_t>(i) * kSectionHeaderSize;
         const uint32_t virtual_size = read_u32(data, header + 8);
@@ -149,12 +152,17 @@ inline bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, std:
         section.file_offset = raw_offset;
         section.file_size = raw_size;
         section.flags = read_u32(data, header + 36);
-        result.sections.push_back(std::move(section));
-        ranges.push_back({virtual_address, virtual_size, raw_size, raw_offset});
+        if (!sections.push_back(std::move(section))
+            || !ranges.push_back(SectionRange{virtual_address, virtual_size, raw_size, raw_offset})) {
+            error = "out of memory while parsing PE sections";
+            return false;
+        }
     }
+    result.sections = std::move(sections).build();
+    const mics::util::vector<SectionRange> range_view = std::move(ranges).build();
 
     const auto rva_to_offset = [&](uint32_t rva, size_t &offset) -> bool {
-        for (const auto &range : ranges) {
+        for (const auto &range : range_view) {
             const uint32_t span = range.virtual_size > range.raw_size ? range.virtual_size : range.raw_size;
             if (rva < range.rva || rva >= range.rva + span) continue;
             const uint32_t delta = rva - range.rva;
@@ -169,6 +177,7 @@ inline bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, std:
     const uint32_t export_rva = read_u32(data, data_directory + 0);
     const uint32_t export_size = read_u32(data, data_directory + 4);
     size_t export_offset = 0;
+    mics::util::vector_builder<Export> exports;
     if (export_rva != 0
         && export_size >= 40
         && rva_to_offset(export_rva, export_offset)
@@ -191,15 +200,23 @@ inline bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, std:
                 const uint16_t ordinal = read_u16(data, ordinals_offset + static_cast<size_t>(i) * 2);
                 if (!in_bounds(functions_offset + static_cast<size_t>(ordinal) * 4, 4, size)) break;
                 const uint32_t function_rva = read_u32(data, functions_offset + static_cast<size_t>(ordinal) * 4);
-                std::string name;
+                mics::util::vector_builder<char> name_builder;
                 size_t cursor = name_offset;
                 while (cursor < size && data[cursor] != 0)
-                    name.push_back(static_cast<char>(data[cursor++]));
-                if (name.empty()) continue;
-                result.exports.push_back({std::move(name), image_base + function_rva, ordinal_base + ordinal});
+                    name_builder.push_back(static_cast<char>(data[cursor++]));
+                if (name_builder.empty()) continue;
+                Export record;
+                record.name = Text::from_owned(std::move(name_builder).build());
+                record.address = image_base + function_rva;
+                record.ordinal = ordinal_base + ordinal;
+                if (!exports.push_back(std::move(record))) {
+                    error = "out of memory while parsing PE exports";
+                    return false;
+                }
             }
         }
     }
+    result.exports = std::move(exports).build();
     return true;
 }
 

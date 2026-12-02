@@ -78,7 +78,7 @@ The diff result classifies each type into one of the compatibility kinds below.
 
 ## Load-time cross-module validation
 
-When a `runtime::Registry` registers modules, the same TypeID must resolve to the same LayoutHash:
+When a `runtime::TypeRegistry` registers modules, the same TypeID must resolve to the same LayoutHash:
 
 ```mermaid
 graph TD

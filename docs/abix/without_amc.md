@@ -6,7 +6,7 @@
 
 ABIX and AMC have different jobs:
 
-- **ABIX** (`SKL/ABIX/`) is a header-only runtime layer. It contains no `.cpp` files and never includes `AMC/...`. `libabix-runtime` is a CMake `INTERFACE` target that only adds the include root.
+- **ABIX** (`SKL/ABIX/`) is a runtime layer whose algorithms and types are header-based and which never includes `AMC/...`. Since v0.4.0 `ABIX::runtime` is an umbrella over two small shared libraries, split by state ownership: `libabix-runtime-rcu` (RCU domain, reader registry, module ids) and `libabix-runtime-pool` (hash-index buffer pool). The C ABI is in `Runtime/RuntimeABI.h`, because a header-local static would give every hidden DSO its own copy. Consumers link `ABIX::runtime`; the headers still provide all types and the inline fast paths.
 - **AMC** is a build-time toolchain (Clang/LLVM + `toml++`) that extracts C++ semantics, computes canonical ABI identities, writes `.abix` artifacts and generates thunks, adapters and C++ projections.
 
 A C++-only project can therefore depend on ABIX alone. AMC is never a runtime dependency — even when it is used, the produced binaries do not link it — and a hand-written C++ contract does not need it at build time either.
@@ -15,15 +15,17 @@ The trade-off is that the contract becomes manual: you write the adapter tables 
 
 ## What works with ABIX alone
 
-| Capability                               | Header                                                                                   | AMC required?                                                                   |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Interface identity and method signatures | `SKL/ABIX/Interface/Contract.h`                                                          | No — `interface_id`, `method_signature` and `canonical_type_id` are `constexpr` |
-| Hand-written `Traits` and proxies        | `SKL/ABIX/Interface/Proxy.h`                                                             | No — `UniqueInterfaceProxy<Traits>` is header-only                              |
-| In-process register / resolve / call     | `Registry.h`, `Ref.h`, `Proxy.h`                                                         | No                                                                              |
-| Dynamic-library discovery and leases     | `Module.h`, `ModuleRegistry.h`, `Discovery.h`, `Lease.h`                                 | No — write the `ModuleManifest` by hand and use `SKL_ABIX_DEFINE_MODULE_QUERY`  |
-| Owner ABI                                | `Owner.h`                                                                                | No                                                                              |
-| Runtime table / descriptors              | `SKL/ABIX/Runtime/Registry.h`, `SKL/ABIX/Metadata/Descriptor.h`, `SKL_ABIX_DEFINE_TABLE` | No — the structures are public and can be written by hand                       |
-| ABIX's own type/layout digests           | `SKL/ABIX/Model/ABI.h`, `SKL/ABIX/Model/Compat.h`                                        | No — `canonical_type_id`, `canonical_layout_hash`, `abi_signature_hash`         |
+| Capability                               | Header                                                                                       | AMC required?                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Interface identity and method signatures | `SKL/ABIX/Interface/Contract.h`                                                              | No — `interface_id`, `method_signature` and `canonical_type_id` are `constexpr` |
+| Hand-written `Traits` and proxies        | `SKL/ABIX/Interface/Proxy.h`                                                                 | No — `UniqueInterfaceProxy<Traits>` is header-only                              |
+| In-process register / resolve / call     | `Catalog.h`, `Ref.h`, `Proxy.h`                                                              | No                                                                              |
+| Dynamic-library discovery and leases     | `Module.h`, `ModuleCatalog.h`, `Discovery.h`, `Lease.h`                                      | No — write the `ModuleManifest` by hand and use `SKL_ABIX_DEFINE_MODULE_QUERY`  |
+| Owner ABI                                | `Owner.h`                                                                                    | No                                                                              |
+| Runtime table / descriptors              | `SKL/ABIX/Runtime/TypeRegistry.h`, `SKL/ABIX/Metadata/Descriptor.h`, `SKL_ABIX_DEFINE_TABLE` | No — the structures are public and can be written by hand                       |
+| ABIX's own type/layout digests           | `SKL/ABIX/Model/ABI.h`, `SKL/ABIX/Model/Compat.h`                                            | No — `canonical_type_id`, `canonical_layout_hash`, `abi_signature_hash`         |
+
+The contract headers (`Contract.h` through `Owner.h`) stay header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. Only the loader-facing `Discovery.h` and `Runtime/ModuleId.h` drive the platform module handle and the process-wide instance counter.
 
 A minimal C++-only declaration:
 
@@ -58,11 +60,11 @@ int square_area(const void *self);
 const InterfaceMethod square_methods[] = {
     {ShapeTraits::signatures[0], interface_entry(&square_area), 0, 0},
 };
-InterfaceRegistry<4> registry;
+InterfaceCatalog<4> registry;
 registry.add({ShapeTraits::id, square_id, square_methods, 1, 1, 0});
 ```
 
-No AMC-generated file is involved. For a shared library, expose the same information through a hand-written `ModuleManifest` and `SKL_ABIX_DEFINE_MODULE_QUERY`; consumers use `discover_module` and `ModuleRegistry` as usual.
+No AMC-generated file is involved. For a shared library, expose the same information through a hand-written `ModuleManifest` and `SKL_ABIX_DEFINE_MODULE_QUERY`; consumers use `discover_module` and `ModuleCatalog` as usual.
 
 ## STL types: allowed inside one C++ toolchain, forbidden at a foreign boundary
 
@@ -110,12 +112,12 @@ All identity and digest functions share `util::canonical_hash` (the same engine 
 | `model::canonical_type_id`     | type identity                                             | yes — `TypeID`                                     |
 | `poly::method_signature`       | method identity                                           | yes — `Function.signature`                         |
 | `poly::interface_id`           | interface identity                                        | yes — `InterfaceRecord.id`                         |
-| `model::canonical_layout_hash` | Canonical Layout Encoding v1 (cross-tool layout contract) | yes — `LayoutHash`                                 |
+| `model::canonical_layout_hash` | Canonical Layout Encoding v2 (cross-tool layout contract) | yes — `LayoutHash`                                 |
 | `model::abi_signature_hash`    | call ABI (return/params + calling convention/qualifiers)  | not `method_signature`; method identity ≠ call ABI |
 
 Do not collapse these into one value. The same type can keep its `TypeID` while its layout changes across targets; a method's logical identity does not prove that two calling conventions are interchangeable.
 
-`canonical_layout_hash` implements the versioned Canonical Layout Encoding v1 from `ABI-SPEC.md` §11.2: the encoding is name-independent, target-ABI-aware and byte-identical between AMC and ABIX. Every artifact carries the `layout_encoding` section and a reader recomputes each `LayoutHash`; there is no legacy layout rule.
+`canonical_layout_hash` implements the versioned Canonical Layout Encoding v2 from `ABI-SPEC.md` §11.2: the encoding is name-independent, target-ABI-aware and byte-identical between AMC and ABIX. Every artifact carries the `layout_encoding` section and a reader recomputes each `LayoutHash`; there is no legacy layout rule.
 
 `model::type_hash` and `model::signature_hash` were removed: use `canonical_type_id` for type identity and `abi_signature_hash` for the call ABI. The legacy `util::fnv1a` / `Value` / `Descriptor` / `ValueSet` family was also removed; it was a second engine and was not used for identity.
 

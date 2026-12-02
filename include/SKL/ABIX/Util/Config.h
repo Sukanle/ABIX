@@ -72,8 +72,8 @@
 // #define ABIX_DISABLE_LOG_LEVEL_ERROR      // Disable Error-level logs
 //
 // Runtime threshold and sink: skl::abix::util::set_log_level() /
-// set_log_sink(). Logging is diagnostic only; errors are returned independently.
-// ABIX_LOG_THREAD_SAFE (default 1) selects atomic configuration; 0 selects
-// plain storage for a fixed sink / single-threaded configuration.
+// set_log_record_sink(). Logging is diagnostic only; errors are returned independently.
+// The convenience LogState is always thread-safe. A fixed-sink/single-threaded
+// host uses the explicit SingleThreadedLogState type instead of a global macro.
 
 #endif

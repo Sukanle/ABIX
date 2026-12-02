@@ -36,6 +36,13 @@ struct ErrorCode final {
     uint32_t reserved;   // v1: must be 0; not part of error identity
 };
 
+// Identity comparison: domain, value and the reserved field all participate, so
+// a non-canonical record never silently equals a canonical one.
+[[nodiscard]] constexpr bool operator==(ErrorCode lhs, ErrorCode rhs) noexcept {
+    return lhs.domain == rhs.domain && lhs.value == rhs.value && lhs.reserved == rhs.reserved;
+}
+[[nodiscard]] constexpr bool operator!=(ErrorCode lhs, ErrorCode rhs) noexcept { return !(lhs == rhs); }
+
 // Canonical success: no domain and no value.
 [[nodiscard]] constexpr ErrorCode success() noexcept { return ErrorCode{invalid_domain, 0, 0}; }
 

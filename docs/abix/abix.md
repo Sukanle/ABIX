@@ -79,7 +79,7 @@ graph TD
     R --> C["ABI Identity"]
     R --> D["String Table"]
     R --> E["Type Table"]
-    R --> F["Layout Table"]
+    R --> F["Type Table: LayoutHash + field range"]
     R --> G["Field Table"]
     R --> H["Function Table"]
     R --> I["Parameter Table"]
@@ -87,9 +87,10 @@ graph TD
     R --> K["Compat Table"]
     R --> L["Map Table"]
     R --> M["Map Operation Table"]
-    R --> N["Dependency Table"]
-    R --> O["Hash Cache (optional)"]
-    R --> P["Extensions"]
+    R --> N["Hash Records"]
+    R --> O["Type Elements"]
+    R --> P["Call ABI"]
+    R --> Q["Function Symbols"]
 ```
 
 Changes from the initial design:
@@ -97,9 +98,9 @@ Changes from the initial design:
 | Removed/Changed                            | Reason                                                                                                         |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `Target` section                           | Merged into `ABI Identity`, unified responsibility as "compilation environment of this artifact"               |
-| `Hash Table`                               | Current AMC v4 required section, stores HashDescriptor and canonical hash records                              |
-| `Compat Table` `source/target_layout_hash` | Derived from source/target TypeId → Type Table → Layout Table                                                  |
-| Type Table `field_begin` / `field_count`   | Obtained from `layout_index` via Layout Table                                                                  |
+| `Hash Records`                             | Required section, stores HashDescriptor and canonical hash records                                             |
+| `Compat Table` `source/target_layout_hash` | Derived from source/target TypeId → Type Table → LayoutHash                                                    |
+| Type Table `field_begin` / `field_count`   | Kept in the Type record; there is no standalone Layout Table                                                   |
 | Symbol Table `target_hash`                 | Changed to `(target_kind, target_index)` typed index                                                           |
 | Parameter Table `position`                 | Derived from array order                                                                                       |
 | Field Table `size`                         | Default derived from Layout corresponding to field TypeId (only retained for special cases like arrays/opaque) |
@@ -111,40 +112,68 @@ Changes from the initial design:
 ```
 Offset  Size  Field
 0x00    u32   magic              = 0x58494241  ("ABIX")
-0x04    u16   format_version     = 3
-0x06    u16   hash_algorithm     = 0 (AMC Core development Hash128)
+0x04    u32   format_version     = SKL_ABIX_FORMAT_VERSION (400 000 for 0.4.0)
+0x08    u16   hash_algorithm     = 0 (AMC Core development Hash128)
                                       | 1 (xxh3) | 2 (blake3)
-0x08    u32   flags
-0x0C    u32   section_count      ← Number of Section Directory entries
-0x10    u32   section_dir_offset ← Section Directory offset
+0x0A    u16   reserved           = 0
+0x0C    u32   flags
+0x10    u32   section_count      ← Number of Section Directory entries
+0x14    u32   section_dir_offset ← Section Directory offset
 ```
+
+`format_version` is the packed numeric version described in [`SKL/ABIX/Util/Version.h`](../../include/SKL/ABIX/Util/Version.h): `major * 10'000'000 + minor * 100'000 + patch`. The `.abix` container restarts its numbering at 0.4.0 (400 000) and moves only when the wire layout changes, independently of the project version. The previous `u16` counter (1–5) is not read or written any more: a reader accepts exactly `SKL_ABIX_FORMAT_VERSION` and rejects everything else.
 
 The hash algorithm is explicitly recorded in the Header rather than being implicit in the implementation, which keeps `.abix` a stable ABI artifact.
 
 A Section Directory replaces fixed `*_offset` fields, avoiding Header layout changes when adding new sections.
 
-### Current AMC v4 Implementation Profile
+### Current Implementation Profile
 
-The current development version of `amc-core` implements and only reads `format_version = 4`. Earlier v1/v2/v3 artifacts are actively deprecated during devel and no compatibility reads are provided. v4 uses the Header and Section Directory described in this section. The current required section IDs are: `1 Strings`, `2 Identity`, `13 Target`, `3 Types`, `4 Fields`, `5 Functions`, `6 Parameters`, `7 Symbols`, `8 HashDescriptor`, `9 HashTable`.
+The Header is 24 bytes and every Section Directory entry is 24 bytes. The required sections are:
 
-`layout_encoding` (section id 28) carries a single big-endian `u32`, currently `1` (Canonical Layout Encoding v1). Every artifact written by this toolchain includes it, and a reader must reject an artifact without it and recompute each `LayoutHash` from the layout records before accepting the artifact.
+`1 Strings`, `2 Identity`, `13 Target`, `3 Types`, `4 Fields`, `5 Functions`, `6 Parameters`, `7 Symbols`, `8 HashDescriptor`, `9 HashRecords`.
 
-All implemented string references use `(offset, length)`; Identity records also carry package name and package version as such references. Readers will reject incorrect directory ranges, incorrect required entry sizes, out-of-bounds string references, invalid TypeKind/SymbolKind, and artifacts that violate Core layout/type reference invariants. The Hash Table is implemented as part of the current required profile. Compat, Map IR, Dependency, and optional sections remain for future expansion.
+`layout_encoding` (section id 28) is required by readers and carries a little-endian `u32` equal to `2` (Canonical Layout Encoding v2). An artifact without a supported layout encoding is rejected; a reader must recompute each `LayoutHash` from the type/field records before accepting it.
 
-Directory entries use `{section_id, offset, byte_length, count, entry_size, flags}`. `flags.required` requires the reader to understand that section; unknown optional sections can be safely skipped. Compat, Map, and MapOperation are currently optional sections. Hash Cache sections remain a future extension.
+The optional sections are `31 TypeElements` (sparse array element TypeIDs), `32 CallAbi` (call-ABI digests keyed by the full function identity), `33 FunctionSymbols` (per-function linker symbols), `34 TypeStrings` (type-level ABIX-STD string encodings) and `35 Validation` (one `u32`: `0` none, `1` boundary, `2` debug), plus the contract and projection tables described below (`10`–`12`, `14`–`27`, `29`–`30`).
+
+`Validation` is a code-generation policy, not an ABI fact: it is excluded from `TypeID`, `LayoutHash`, `CALL_ABI` and `ABIHash`. An artifact without it defaults to `boundary` (1).
+
+`TypeStrings` is an additive table of `{ u32 type_index; u32 encoding; u32 flags; }` (12 bytes per entry). `encoding` is the ABIX-STD value (0..12); `flags` must be zero in the current format. An unknown encoding or flag bit fails closed. The encoding is part of `TypeID` and is excluded from `LayoutHash` and `CALL_ABI`, so changing it is binary-compatible but contract-incompatible. `abix_str8/16/32` are dynamic views and carry no `TypeStrings` entry; `abix_text_<enc>` and `abix_owned_text_<enc>` do.
+
+All implemented string references use `(offset, length)`; Identity records also carry package name and package version as such references. Readers reject incorrect directory ranges, incorrect required entry sizes, out-of-bounds string references, invalid TypeKind/SymbolKind, duplicate function identities/symbols, and artifacts that violate Core layout/type reference invariants.
+
+Directory entries use `{section_id, offset, byte_length, count, entry_size, flags}`. `flags.required` requires the reader to understand that section; unknown optional sections can be safely skipped.
+
+### Previous format
+
+Artifacts written before the numeric version system stored a 16-bit counter `1`–`5` at `0x04` followed by the hash algorithm at `0x06`. They are not read: the header layout changed (the version field became `u32` and the header grew from 20 to 24 bytes), so old artifacts fail the magic/version check instead of being decoded with guessed offsets. The `v4`/`v5` compatibility rules and the legacy signature-keyed `CallAbi` migration are gone; a `CallAbi` record is always keyed by the full `function_identity` and a logical-signature key is rejected.
+
+Optional sections keep their independent semantics, which are not version migrations:
+
+- a missing `FunctionSymbols` section (or an empty record) means "use the function's source name";
+- a missing `CallAbi` section means the artifact carries no call-ABI digest;
+- a missing `TypeElements` section means no array carries an element identity, so an array type without one is unsupported rather than guessed.
 
 Runtime integration uses the fixed-layout descriptors from `SKL/ABIX/Metadata/Descriptor.h`. MICS Runtime's `TypeId` and ABIX `model::TypeId` are both full Hash128; cross-namespace conversion must go through explicit `SKL/ABIX/Bridge/MICS.h` functions; truncating ABI identity to a single `uint64_t` is forbidden.
 
-`SKL/ABIX/Runtime/Registry.h` provides a `runtime::Registry<Capacity>` bridge. It receives the generated `ModuleDescriptor`, performs module-level integrity checks, duplicate TypeId checks, and field/function type reference checks before writing; failure leaves no partial registration results. On success, it retains both runtime descriptor pointers and canonical `metadata::Registry` entries, queryable by either Hash128 or name.
+`SKL/ABIX/Runtime/TypeRegistry.h` provides a `runtime::TypeRegistry<Capacity>` bridge. It receives the generated `ModuleDescriptor`, performs module-level integrity checks, duplicate TypeId checks, and field/function type reference checks before writing; failure leaves no partial registration results. On success, it retains both runtime descriptor pointers and canonical `metadata::TypeRegistry` entries, queryable by either Hash128 or name.
 
 ### Section Directory
 
 ```
 Offset  Size  Field             (per entry)
-0x00    u32   section_id        = 1 (string_table) | 2 (abi_identity) | 3 (type_table)
-                            | 4 (field_table) | 5 (function_table) | 6 (parameter_table)
-                            | 7 (symbol_table) | 8 (map_table) | 9 (map_op_table)
-                            | 10 (dependency_table) | 11 (hash_cache) | ...
+0x00    u32   section_id        = 1 Strings | 2 Identity | 3 Types | 4 Fields
+                            | 5 Functions | 6 Parameters | 7 Symbols
+                            | 8 HashDescriptor | 9 HashRecords | 10 Compatibility
+                            | 11 Maps | 12 MapOperations | 13 Target | 14 Sources
+                            | 15 Owned | 16 Contracts | 17 Errors | 18 Platform
+                            | 19 Lowering | 20 Pointees | 21 ViewAdapters
+                            | 22 RangeAdapters | 23 Instantiations | 24 Interfaces
+                            | 25 InterfaceMethods | 26 Implementations
+                            | 27 MethodBindings | 28 LayoutEncoding
+                            | 29 ErrorSets | 30 ErrorCodes | 31 TypeElements
+                            | 32 CallAbi | 33 FunctionSymbols
 0x04    u32   offset            ← Section offset within the file
 0x08    u32   byte_length       ← Total byte length of the section
 0x0C    u32   count             ← Number of records in this section
@@ -163,15 +192,14 @@ Offset  Size  Field
 0x08    u32   compiler           = 0 (gcc) | 1 (clang) | 2 (msvc) | ...
 0x0C    u32   calling_convention = 0 (sysv_abi) | 1 (ms_abi) | 2 (aapcs) | ...
 0x10    u32   abi_flags
-0x14    u64   artifact_identity_hash_lo  ← Currently package identity hash; Canonical ABIHash to be implemented later
-0x1C    u64   artifact_identity_hash_hi
+0x14    Hash128 artifact_identity_hash   ← Canonical ABIHash of the artifact
 0x24    u32   package_name_offset
 0x28    u32   package_name_length
 0x2C    u32   package_version_offset
 0x30    u32   package_version_length
 ```
 
-The future Canonical ABIHash will be defined as `hash(all ABI Identity fields + all Type/Layout/Function/Symbol)`, using Hash128. The current v2 profile stores the full canonical ABIHash in this field.
+The field stores the canonical `ABIHash`: `hash(all ABI Identity fields + all Type/Layout/Function/Symbol)`, with the package name/version excluded.
 
 ### String Table
 
@@ -184,215 +212,286 @@ Offset  Size  Field
 
 All names reference substrings in the String Table via `(offset, length)`, avoiding duplicate storage.
 
-### Type Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   type_hash_lo      ← TypeId low 64 bits
-0x08    u64   type_hash_hi      ← TypeId high 64 bits
-0x10    u64   layout_hash_lo    ← LayoutHash low 64 bits
-0x18    u64   layout_hash_hi    ← LayoutHash high 64 bits
-0x20    u32   name_offset       ← String Table offset
-0x24    u32   name_length
-0x28    u32   kind
-0x2C    u32   flags
-0x30    u32   size
-0x34    u32   align
-0x38    u32   field_begin
-0x3C    u32   field_count
-0x40    u32   array_count
-```
-
-The current AMC v2 profile Type record is 68 bytes, carrying LayoutHash, layout size, and field range directly. A standalone Layout Table and multi-inheritance Base Table are reserved for future schema expansion.
-
-The current AMC devel profile adds a Hash128 `owner_type` before Field records for member-level projection, making Field records 48 bytes; similarly adds Hash128 `owner_type` before Function records, making Function records 72 bytes. Free functions use a zero-value owner.
-
-**Multi-inheritance support**: `base_type_index` becomes `base_begin` + `base_count`, pointing to a Base Table (or a base class index array inlined at the end of the Type Table).
-
-### Layout Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   layout_hash_lo    ← LayoutHash low 64 bits
-0x08    u64   layout_hash_hi    ← LayoutHash high 64 bits
-0x10    u32   size              ← sizeof
-0x14    u32   alignment         ← alignof
-0x18    u32   field_begin       ← Starting index into Field Table
-0x1C    u32   field_count
-0x20    u32   padding           ← Number of internal padding bytes
-0x24    u32   vtable_offset     ← vtable offset (UINT32_MAX = no vtable)
-0x28    u64   base_layout_hash_lo ← Primary base class LayoutHash low 64 bits (0 = no base class)
-0x30    u64   base_layout_hash_hi ← Primary base class LayoutHash high 64 bits
-```
-
-Field range information **is stored only once in the Layout Table**; Type Table references it via `layout_index`.
-
-### Field Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset
-0x04    u32   name_length
-0x08    u64   type_hash_lo      ← Field type TypeId low 64 bits
-0x10    u64   type_hash_hi      ← Field type TypeId high 64 bits
-0x18    u32   offset            ← offsetof
-0x1C    u32   flags             ← static / mutable / bitfield / array / opaque / ...
-0x20    u32   bitfield_width    ← Bitfield width (0 = non-bitfield)
-0x24    u32   bitfield_offset   ← Bitfield offset
-0x28    u32   array_count       ← Array element count (0 = non-array)
-0x2C    u32   explicit_size     ← Only valid when flags contain opaque/array, otherwise 0
-```
-
-**Streamlined**: Removed `size` field. Regular field size is derived from TypeId → Layout Table. Only special cases like `opaque` / `array` store size via `explicit_size`.
-
-AMC's `owner_type` enables `Foo::field` selection without relying on member name guessing.
-
-### Function Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset
-0x04    u32   name_length
-0x08    u64   signature_hash_lo ← SignatureHash low 64 bits
-0x10    u64   signature_hash_hi ← SignatureHash high 64 bits
-0x18    u64   return_type_hash_lo ← Return type TypeId low 64 bits
-0x20    u64   return_type_hash_hi ← Return type TypeId high 64 bits
-0x28    u32   param_begin       ← Starting index into Parameter Table
-0x2C    u32   param_count
-0x30    u32   calling_convention
-0x34    u32   flags             ← static / virtual / const / noexcept / ...
-0x38    u32   vtable_index      ← vtable index (UINT32_MAX = non-virtual)
-```
-
-The current AMC profile adds a Hash128 `owner_type` before the above fields. A zero value indicates a namespace/free function; selecting `Foo` retains all members; selecting `Foo::method` retains only the specified method.
-
-The AMC-M8 frontend currently stores namespaces and typedefs/aliases as standalone Type records (kind `namespace` / `alias`). Field flags use `field_bitfield`, `field_base`, visibility bitfields, and bit offset/width bitfields to record bitfield, inheritance, and access levels; concrete template specializations are recorded by their instantiated type; dependent template bodies are not emitted as layoutable ABI outputs. Function flags record access levels; `calling_convention` uses stable AMC numbering (C, stdcall, fastcall, thiscall, aarch64 SVE).
-
-### Parameter Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset
-0x04    u32   name_length
-0x08    u64   type_hash_lo      ← Parameter type TypeId low 64 bits
-0x10    u64   type_hash_hi      ← Parameter type TypeId high 64 bits
-0x18    u32   flags             ← in / out / inout / default / ...
-```
-
-**Streamlined**: Removed `position`; parameter position is derived from array order.
-
-### Symbol Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u32   name_offset       ← Linker symbol name
-0x04    u32   name_length
-0x08    u32   mangled_offset    ← Mangled name offset
-0x0C    u32   mangled_length
-0x10    u32   target_kind       = 0 (type) | 1 (field) | 2 (function)
-0x14    u32   target_index      ← Index into the corresponding table
-0x18    u32   visibility        = 0 (public) | 1 (protected) | 2 (private)
-0x1C    u32   binding           = 0 (local) | 1 (global) | 2 (weak)
-```
-
-**Streamlined**: `target_hash` changed to `(target_kind, target_index)` typed index. Storing both hash and index is redundant — index is faster and collision-free.
-
-### Compat Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   source_type_hash_lo
-0x08    u64   source_type_hash_hi
-0x10    u64   target_type_hash_lo
-0x18    u64   target_type_hash_hi
-0x20    u32   compatibility     = 0 (identical) | 1 (layout_compatible)
-                            | 2 (map_compatible) | 3 (incompatible)
-0x24    u32   map_index         ← Index into Map Table (UINT32_MAX = no mapping)
-0x28    u32   flags
-```
-
-**Streamlined**: Removed `source_layout_hash` / `target_layout_hash`. LayoutHash is derived from source/target TypeId → Type Table → Layout Table, no redundant storage needed.
-
-### Map Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   source_type_hash_lo
-0x08    u64   source_type_hash_hi
-0x10    u64   target_type_hash_lo
-0x18    u64   target_type_hash_hi
-0x20    u32   source_name_offset
-0x24    u32   source_name_length
-0x28    u32   target_name_offset
-0x2C    u32   target_name_length
-0x30    u32   operation_begin   ← Starting index into Map Operation Table
-0x34    u32   operation_count
-0x38    u32   flags             ← bidirectional / lossy / ...
-```
-
-The current AMC v2 Map record is 60 bytes. Compat reports can be stored across two artifacts, so Map records store stable names for both source and target, avoiding the requirement that the source TypeId must exist in the target artifact's Type Table.
-
-### Map Operation Table (ABI IR)
-
-`.abix` stores **Map IR** (language-agnostic opcodes), not C++ code:
-
-| Opcode | Name              | source_idx | target_idx | auxiliary | Description                                            |
-| ------ | ----------------- | :--------: | :--------: | :-------: | ------------------------------------------------------ |
-| 0x00   | `COPY_FIELD`      |     ✓      |     ✓      |     —     | Copy field by offset                                   |
-| 0x01   | `CONVERT_INT`     |     ✓      |     ✓      |     ✓     | Integer type conversion, aux = target type TypeId      |
-| 0x02   | `CONVERT_FLOAT`   |     ✓      |     ✓      |     ✓     | Float type conversion, aux = target type TypeId        |
-| 0x03   | `DEFAULT_FIELD`   |     —      |     ✓      |     ✓     | Fill with default value, aux = default value encoding  |
-| 0x04   | `RENAME_FIELD`    |     ✓      |     ✓      |     —     | Field rename                                           |
-| 0x05   | `PTR_REINTERPRET` |     ✓      |     ✓      |     ✓     | Pointer reinterpretation, aux = target TypeId          |
-| 0x06   | `CALL_CONVERTER`  |     ✓      |     ✓      |     ✓     | Call converter, aux = converter function SignatureHash |
-| 0x07   | `SKIP_FIELD`      |     ✓      |     —      |     —     | Skip field (source has it, target doesn't)             |
-| 0x08   | `ADD_DEFAULT`     |     —      |     ✓      |     ✓     | Add default field, aux = default value encoding        |
-| 0x09   | `NESTED_MAP`      |     ✓      |     ✓      |     ✓     | Recursive mapping, aux = nested Map Table index        |
-
-**Opcode-specific payload**: Different opcodes actually require different fields. Invalid fields are set to `UINT32_MAX` (sentinel), rather than wasting space storing useless data.
-
-Each Map Operation encoding:
+### Type Table (id 3, required, 72 bytes)
 
 ```
 Offset  Size  Field
-0x00    u8    opcode
-0x01    u8    flags             ← Reserved
-0x02    u16   reserved
-0x04    u32   source_field_index ← UINT32_MAX = not used
-0x08    u32   target_field_index ← UINT32_MAX = not used
-0x0C    u64   auxiliary_lo      ← Auxiliary data low 64 bits
-0x14    u64   auxiliary_hi      ← Auxiliary data high 64 bits
+0x00    16    type_id            ← TypeID (Hash128)
+0x10    16    layout_hash        ← CLE v2 LayoutHash (Hash128)
+0x20    4     name_offset
+0x24    4     name_length
+0x28    4     kind               ← TypeKind
+0x2C    4     flags              ← template/opaque/polymorphic/non-standard-layout
+0x30    4     size
+0x34    4     align
+0x38    4     field_begin
+0x3C    4     field_count
+0x40    4     array_count
+0x44    4     primitive_abi      ← primitive ABI kind/width/format, 0 = none
 ```
 
-The Runtime must verify source/target Layout, field indices, and `offset + copy_size <= layout.size` before executing a Map; partial writes must not be performed on verification failure. The current core executor supports `COPY_FIELD`, `RENAME_FIELD`, `DEFAULT_FIELD`, `ADD_DEFAULT`, and `SKIP_FIELD`; `CONVERT_INT`, `CONVERT_FLOAT`, and `CALL_CONVERTER` are executed via registered noexcept Converter callbacks. RuntimeKey or any standalone hash cannot replace these bounds and type checks.
+`layout_hash` is the Canonical Layout Encoding v2 value. Field range/size/align are carried directly; there is no standalone Layout Table. An array's element TypeID is stored sparsely in `TypeElements`.
 
-### Dependency Table
-
-```
-Offset  Size  Field             (per record)
-0x00    u64   dependency_hash_lo ← ABIHash of the dependency .abix low 64 bits
-0x08    u64   dependency_hash_hi ← ABIHash of the dependency .abix high 64 bits
-0x10    u32   name_offset
-0x14    u32   name_length
-0x18    u32   version_min
-0x1C    u32   version_max
-```
-
-### Hash Cache (optional)
+### Type Elements (id 31, optional, 20 bytes)
 
 ```
-Offset  Size  Field             (per record)
-0x00    u64   hash_lo           ← TypeId / SignatureHash low 64 bits
-0x08    u64   hash_hi           ← TypeId / SignatureHash high 64 bits
-0x10    u32   table_kind        = 0 (type) | 1 (function) | 2 (symbol)
-0x14    u32   index             ← Index into the corresponding table
+Offset  Size  Field
+0x00    4     type_index         ← index into the Type Table
+0x04    16    element_type       ← element TypeID (Hash128)
 ```
 
-**Non-canonical data**. This is a rebuildable index of the main tables, used for fast Runtime lookup. It can be built on demand by the Runtime, or pre-generated as an optional cache section in .abix.
+Only array types with a non-zero element identity are written. An array without an element identity remains unsupported rather than being guessed from the source spelling.
+
+### Field Table (id 4, required, 48 bytes)
+
+```
+Offset  Size  Field
+0x00    16    owner_type
+0x10    4     name_offset
+0x14    4     name_length
+0x18    16    type_id
+0x28    4     offset             ← byte offset (bit offset lives in flags)
+0x2C    4     flags              ← field_bitfield / field_base / visibility / bit offset+width
+```
+
+`owner_type` is zero for a non-member field. Bitfield bit offset and width are packed into the high bytes of `flags`, so a bitfield remains one fixed-size record.
+
+### Function Table (id 5, required, 72 bytes)
+
+```
+Offset  Size  Field
+0x00    16    owner_type         ← zero for a namespace/free function
+0x10    4     name_offset
+0x14    4     name_length
+0x18    16    signature          ← logical ABI signature (Hash128)
+0x28    16    return_type
+0x38    4     parameter_begin
+0x3C    4     parameter_count
+0x40    4     calling_convention
+0x44    4     flags              ← variadic / has_this / visibility
+```
+
+`signature` is the logical identity and matches ABIX `poly::method_signature`. Call-shape facts (`variadic`, `this`, calling convention) and the linker symbol are separate: they are combined by `function_identity` and recorded in `CallAbi` / `FunctionSymbols`.
+
+### Function Symbols (id 33, optional, 8 bytes)
+
+```
+Offset  Size  Field
+0x00    4     name_offset
+0x04    4     name_length
+```
+
+One record per Function Table entry, in the same order. It is the linker symbol the projection must bind (for example `_Z1fi`); an empty record means "use the function name". A reader that projects C++ overloads must reject duplicate effective symbols rather than pick one.
+
+### Parameter Table (id 6, required, 28 bytes)
+
+```
+Offset  Size  Field
+0x00    4     name_offset
+0x04    4     name_length
+0x08    16    type_id
+0x18    4     flags
+```
+
+Function and interface-method parameters share this table; each function/method stores a `parameter_begin` + `parameter_count` range. Parameter position is derived from array order.
+
+### Symbol Table (id 7, required, 16 bytes)
+
+```
+Offset  Size  Field
+0x00    4     name_offset
+0x04    4     name_length
+0x08    4     kind               ← 0 type | 1 field | 2 function
+0x0C    4     target_index       ← index into the corresponding table
+```
+
+The Symbol Table is the query/projection index, not the linker symbol table; `FunctionSymbols` carries the actual link name.
+
+### Hash Descriptor (id 8, required, 16 bytes)
+
+```
+Offset  Size  Field
+0x00    2     algorithm          ← 0 = AMC Hash128
+0x02    2     algorithm_version  ← 1
+0x04    4     canonical_version  ← 1
+0x08    4     flags
+0x0C    4     reserved
+```
+
+### Hash Records (id 9, required, 32 bytes)
+
+```
+Offset  Size  Field
+0x00    4     kind               ← 0 artifact | 1 type_id | 2 layout | 3 signature
+0x04    4     target_kind        ← 0 module | 1 type | 2 function
+0x08    4     target_index
+0x0C    4     flags
+0x10    16    value              ← Hash128
+```
+
+The hash table is a rebuildable index of the main tables. Iteration order is not part of the wire contract; consumers must not derive identity from record ordering.
+
+### Compatibility (id 10, optional, 44 bytes)
+
+```
+0x00 Hash128 source_type
+0x10 Hash128 target_type
+0x20 u32 kind                 ← identical/layout_compatible/map_compatible/incompatible
+0x24 u32 map_index            ← UINT32_MAX = none
+0x28 u32 flags
+```
+
+### Maps (id 11, optional, 60 bytes) and Map Operations (id 12, optional, 40 bytes)
+
+```
+Map:
+0x00 Hash128 source_type
+0x10 Hash128 target_type
+0x20 u32 source_name_offset
+0x24 u32 source_name_length
+0x28 u32 target_name_offset
+0x2C u32 target_name_length
+0x30 u32 operation_begin
+0x34 u32 operation_count
+0x38 u32 flags
+
+Map operation:
+0x00 u8  opcode
+0x01 u8  flags
+0x02 u16 reserved
+0x04 u32 source_field
+0x08 u32 target_field
+0x0C u32 source_offset
+0x10 u32 target_offset
+0x14 u32 byte_count
+0x18 Hash128 auxiliary
+```
+
+### Target (id 13, required, 12 bytes)
+
+```
+0x00 u32 arch
+0x04 u32 os
+0x08 u32 target_abi
+```
+
+### Sources (id 14, optional, 32 bytes)
+
+```
+0x00 Hash128 type_id
+0x10 u32 file_offset
+0x14 u32 file_length
+0x18 u32 line
+0x1C u32 column
+```
+
+Debug-only source origins; excluded from ABIHash.
+
+### Ownership and error contracts (ids 15–17)
+
+```
+Owned (52):
+0x00 Hash128 type_id
+0x10 Hash128 create
+0x20 Hash128 destroy
+0x30 u32 flags
+
+Contract (32):
+0x00 u32 target             ← parameter/return
+0x04 u32 target_index
+0x08 u32 mode
+0x0C u32 flags
+0x10 Hash128 release
+
+Error (56):
+0x00 u32 function_index
+0x04 u32 status_source
+0x08 u32 status_parameter
+0x0C u32 value_parameter
+0x10 s64 success_value
+0x18 u32 flags
+0x1C u32 reserved
+0x20 u64 domain
+0x28 u32 condition
+0x2C u32 reserved2
+0x30 Hash128 error_set
+```
+
+These are contracts, not layout facts; they are excluded from ABIHash.
+
+### Platform (id 18), Lowering (19), Pointees (20), View/Range adapters (21/22), Instantiations (23)
+
+```
+Platform (8):       u32 pointer_bits; u32 endianness
+Lowering (52):      Hash128 type_id; Hash128 contract_type; u32 kind; u32 status;
+                    u32 reason; u32 pointer_field; u32 length_field
+Pointee (36):       Hash128 pointer; Hash128 pointee; u32 flags
+ViewAdapter (64):   Hash128 source_type; Hash128 target_type;
+                    Hash128 data_accessor; Hash128 size_accessor
+RangeAdapter (48):  Hash128 source_type; Hash128 size_accessor; Hash128 at_accessor
+Instantiation (32): Hash128 request; Hash128 type
+```
+
+### Interfaces (ids 24–27)
+
+```
+Interface (40):          Hash128 id; u32 name_offset; u32 name_length; u32 version;
+                         u32 method_begin; u32 method_count; u32 flags
+InterfaceMethod (72):    Hash128 interface_id; u32 name_offset; u32 name_length;
+                         Hash128 signature; Hash128 return_type; u32 parameter_begin;
+                         u32 parameter_count; u32 slot; u32 flags
+Implementation (44):     Hash128 interface_id; Hash128 concrete_type;
+                         u32 binding_begin; u32 binding_count; u32 flags
+MethodBinding (56):      Hash128 interface_id; Hash128 method_signature;
+                         Hash128 native_function; u32 slot; u32 flags
+```
+
+Interface method parameters are ranges in the shared Parameter Table.
+
+### Layout Encoding (id 28, required by readers, 4 bytes)
+
+```
+0x00 u32 version            ← 2 (CLE v2), little-endian
+```
+
+Every artifact written by the current toolchain carries this section. A reader rejects a missing/unsupported version and recomputes each `LayoutHash` from the type/field records before accepting the artifact.
+
+### Error Sets (id 29, 48 bytes) and Error Codes (id 30, 36 bytes)
+
+```
+ErrorSet (48):
+0x00 Hash128 id
+0x10 u32 name_offset
+0x14 u32 name_length
+0x18 u64 domain
+0x20 u32 condition
+0x24 u32 flags
+0x28 u32 code_begin
+0x2C u32 code_count
+
+ErrorCode (36):
+0x00 Hash128 set_id
+0x10 u32 name_offset
+0x14 u32 name_length
+0x18 u32 value
+0x1C u32 condition
+0x20 u32 flags
+```
+
+### Call ABI (id 32, optional, 40 bytes)
+
+```
+0x00 Hash128 function_identity  ← logical signature + variadic/this/CC
+0x10 u32 target                 ← 0 SysV x86-64 | 1 Win64 x64
+0x14 u32 reserved               ← record version
+0x18 Hash128 call_abi
+```
+
+`function_identity` is not `Function.signature`: two functions that share a logical signature but differ in call shape have distinct identities and distinct records. The record is always keyed by the full `function_identity`; there is no legacy signature key to migrate.
 
 ### Extensions
 
-Reserved area for future extension. Section Directory `section_id = 255` points to this area.
+Optional tables use their own section IDs; there is no reserved `section_id = 255` extension block in the current profile. An unknown optional section is skipped only when its directory bounds are valid. A section marked required must be understood or the artifact is rejected.
 
 ## Type / Layout / Function / Symbol Separation
 
@@ -439,7 +538,7 @@ Hashes are only used for fast identity location, not as proof of content correct
 
 ### HashDescriptor and Hash Domain
 
-The current AMC v2 uses a fixed HashDescriptor section (ID `8`, 16 bytes):
+The current profile uses a fixed HashDescriptor section (ID `8`, 16 bytes):
 
 ```text
 u16 algorithm              = 0 (AMC Hash128)
@@ -449,7 +548,7 @@ u32 flags
 u32 reserved
 ```
 
-The Hash Table section (ID `9`) uses 32-byte records:
+The Hash Records section (ID `9`) uses 32-byte records:
 
 ```text
 u32 hash_kind               = 0 artifact | 1 type_id | 2 layout | 3 signature

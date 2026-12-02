@@ -16,17 +16,10 @@
 #ifndef SKL_ABIX_LOG_H
 #define SKL_ABIX_LOG_H
 
-// 1 = atomic configuration storage (default); 0 = plain storage for a fixed
-// sink / single-threaded configuration. The policy is a compile-time contract,
-// not a per-call switch. Modules that share a LogState must use the same policy.
-#ifndef ABIX_LOG_THREAD_SAFE
-#  define ABIX_LOG_THREAD_SAFE 1
-#endif
-
-#if ABIX_LOG_THREAD_SAFE != 0 && ABIX_LOG_THREAD_SAFE != 1
-#  error "ABIX_LOG_THREAD_SAFE must be 0 or 1"
-#endif
-
+// The convenience `LogState` is always the thread-safe policy. A host that
+// needs a fixed-sink/single-threaded configuration chooses the explicit
+// `SingleThreadedLogState` type; there is no compile-time policy that would make
+// two DSOs interpret the same object differently.
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -48,14 +41,9 @@ enum class LogLevel : uint8_t {
     Off = 4,
 };
 
-// Legacy C callback. `message` is a NUL-terminated stack buffer that is valid
-// only for the duration of this call. It carries no explicit truncation flag;
-// use log_record_sink_t when the consumer needs that information.
-using log_sink_t = void (*)(LogLevel level, const char *message);
-
-// Extended C callback. `record` and `record->message` are valid only for the
-// duration of this call. `length` excludes the terminating NUL; `truncated`
-// is true when the formatted message did not fit in the fixed buffer.
+// Callback. `record` and `record->message` are valid only for the duration of
+// this call. `length` excludes the terminating NUL; `truncated` is true when the
+// formatted message did not fit in the fixed buffer.
 struct LogRecord {
     LogLevel level;
     const char *message;
@@ -121,7 +109,6 @@ struct LevelStorage<false> {
 // singleton.
 template<bool ThreadSafe>
 struct LogStateT {
-    detail::SinkStorage<log_sink_t, ThreadSafe> sink;
     detail::SinkStorage<log_record_sink_t, ThreadSafe> record_sink;
     detail::LevelStorage<ThreadSafe> level;
 
@@ -138,11 +125,7 @@ static_assert(std::is_standard_layout_v<SingleThreadedLogState>, "LogState must 
 static_assert(sizeof(ThreadSafeLogState) == sizeof(SingleThreadedLogState),
     "the dispatch policy must not change LogState layout");
 
-#if ABIX_LOG_THREAD_SAFE
 using LogState = ThreadSafeLogState;
-#else
-using LogState = SingleThreadedLogState;
-#endif
 
 // Header-only ABIX cannot promise that this state is process-global: a DSO
 // that compiles ABIX gets its own inline copy. Use an explicit LogState when
@@ -158,17 +141,7 @@ constexpr LogLevel normalize_log_level(LogLevel level) noexcept {
 }
 
 template<bool ThreadSafe>
-inline void set_log_sink(LogStateT<ThreadSafe> &state, log_sink_t sink) noexcept {
-    // Only one callback kind is active at a time.
-    state.record_sink.set(nullptr);
-    state.sink.set(sink);
-}
-
-inline void set_log_sink(log_sink_t sink) noexcept { set_log_sink(default_log_state(), sink); }
-
-template<bool ThreadSafe>
 inline void set_log_record_sink(LogStateT<ThreadSafe> &state, log_record_sink_t sink) noexcept {
-    state.sink.set(nullptr);
     state.record_sink.set(sink);
 }
 
@@ -180,13 +153,6 @@ inline void set_log_level(LogStateT<ThreadSafe> &state, LogLevel level) noexcept
 }
 
 inline void set_log_level(LogLevel level) noexcept { set_log_level(default_log_state(), level); }
-
-template<bool ThreadSafe>
-inline log_sink_t get_log_sink(const LogStateT<ThreadSafe> &state) noexcept {
-    return state.sink.get();
-}
-
-inline log_sink_t get_log_sink() noexcept { return get_log_sink(default_log_state()); }
 
 template<bool ThreadSafe>
 inline log_record_sink_t get_log_record_sink(const LogStateT<ThreadSafe> &state) noexcept {
@@ -221,8 +187,7 @@ inline void log_v(LogStateT<ThreadSafe> &state, LogLevel level, const char *fmt,
     if (fmt == nullptr || !log_level_enabled(state, level)) return;
 
     const auto record_sink = state.record_sink.get();
-    const auto sink = record_sink ? nullptr : state.sink.get();
-    if (record_sink == nullptr && sink == nullptr) return;
+    if (record_sink == nullptr) return;
 
     char buf[log_buffer_size];
     const int written = vsnprintf(buf, sizeof(buf), fmt, args);
@@ -231,14 +196,8 @@ inline void log_v(LogStateT<ThreadSafe> &state, LogLevel level, const char *fmt,
     const bool truncated = static_cast<size_t>(written) >= log_buffer_size;
     const auto length = truncated ? static_cast<uint32_t>(log_buffer_size - 1) : static_cast<uint32_t>(written);
 
-    if (record_sink != nullptr) {
-        const LogRecord record{level, buf, length, truncated};
-        record_sink(&record);
-    } else {
-        // The legacy callback has no length/truncated fields; the message is
-        // always NUL-terminated and remains valid for the duration of the call.
-        sink(level, buf);
-    }
+    const LogRecord record{level, buf, length, truncated};
+    record_sink(&record);
 }
 
 }   // namespace detail

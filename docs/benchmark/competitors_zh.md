@@ -44,33 +44,33 @@
 
 这些是「调用进插件」可能落到的实测档位；任何框架的热路径都由其中若干组合而成。
 
-| 层级                                                     | ABIX 基准                                           |                 ns/次 |
-| -------------------------------------------------------- | --------------------------------------------------- | --------------------: |
-| 直接调用(内联)                                           | `BM_DirectCall`                                     |                 0.093 |
-| 经函数指针调用                                           | `BM_FunctionPointerCall`                            |                 0.092 |
-| `std::function`                                          | `BM_StdFunctionCall`                                |                 0.757 |
-| ABIX Interface，路径已缓存                               | `BM_Interface_CachedCall`                           |                 0.946 |
-| ABIX Interface，每次查表                                 | `BM_Interface_ResolvePerCall`                       |                 1.680 |
-| ABIX 调用，RCU 括号 + 直接调用(不复核)                   | `BM_ABIX_Call_Raw`                                  |                 1.551 |
-| ABIX 读侧括号本身                                        | `BM_Domain_EnterExit_Instance` / `BM_EBR_EnterExit` |         0.539 / 0.527 |
-| **ABIX `Function::operator()`(每次调用复核名字 + 签名)** | `BM_ABIX_Call`                                      |             **2.763** |
-| 名字哈希(6 / 16 字符)                                    | `BM_Hash_Name_6ch` / `_16ch`                        |         1.959 / 5.218 |
-| 符号查找：哈希索引 / 线性扫描(16K 项、uniform)           | `abix_lookup_cross_bench`                           |     14.753 / 1569.475 |
-| 经索引解析(16K、RCU 括号开)                              | `abix_resolve_bench rcu_on`                         |                 6.473 |
-| 同路径热重载                                             | `BM_Reload_SamePath`                                |               3,545.6 |
-| a/b 交替重载                                             | `BM_Reload_AlternatingPaths`                        |              18,492.0 |
-| 仅 `LoadLibrary` / 仅 `FreeLibrary`                      | `BM_Reload_LoadOnly` / `FreeOnly`                   |    36,829.7 / 6,194.2 |
-| retire + synchronize(unload 的 RCU 部分)                 | `BM_Reload_RetireSync`                              |                  48.0 |
-| 空域上的 EBR `synchronize()`                             | `BM_EBR_Synchronize`                                |                 6.390 |
-| EBR 同步相位，1T → 20T                                   | `BM_EBR_SyncPhase`                                  |         6.4 → 2,831.3 |
-| 回收 1 → 10,000 个退休节点                               | `BM_EBR_ReclaimBatch`                               |        77.0 → 322,323 |
-| 10 → 100 万待处理节点时的宽限期                          | `BM_EBR_GracePeriod`                                |       100.4 → 125,000 |
-| 原子 load / store / inc                                  | `BM_Atomic_*`                                       | 0.183 / 0.187 / 3.390 |
+| 层级                                                 | ABIX 基准                                           |                 ns/次 |
+| ---------------------------------------------------- | --------------------------------------------------- | --------------------: |
+| 直接调用(内联)                                       | `BM_DirectCall`                                     |                 0.093 |
+| 经函数指针调用                                       | `BM_FunctionPointerCall`                            |                 0.092 |
+| `std::function`                                      | `BM_StdFunctionCall`                                |                 0.757 |
+| ABIX Interface，路径已缓存                           | `BM_Interface_CachedCall`                           |                 0.946 |
+| ABIX Interface，每次查表                             | `BM_Interface_ResolvePerCall`                       |                 1.680 |
+| ABIX 调用，RCU 括号 + 直接调用(不复核)               | `BM_ABIX_Call_Raw`                                  |                  1.14 |
+| ABIX 读侧括号本身                                    | `BM_Domain_EnterExit_Instance` / `BM_EBR_EnterExit` |         0.539 / 0.527 |
+| **ABIX `Function::call()`(每次调用复核名字 + 签名)** | `BM_ABIX_Call`                                      |              **5.10** |
+| 名字哈希(6 / 16 字符)                                | `BM_Hash_Name_6ch` / `_16ch`                        |         1.959 / 5.218 |
+| 符号查找：哈希索引 / 线性扫描(16K 项、uniform)       | `BM_ABIX_LookupCross`                               |     14.753 / 1569.475 |
+| 经索引解析(16K、RCU 括号开)                          | `BM_ABIX_Resolve/rcu_on`                            |                 6.473 |
+| 同路径热重载                                         | `BM_Reload_SamePath`                                |               3,545.6 |
+| a/b 交替重载                                         | `BM_Reload_AlternatingPaths`                        |              18,492.0 |
+| 仅 `LoadLibrary` / 仅 `FreeLibrary`                  | `BM_Reload_LoadOnly` / `FreeOnly`                   |    36,829.7 / 6,194.2 |
+| retire + synchronize(unload 的 RCU 部分)             | `BM_Reload_RetireSync`                              |                  48.0 |
+| 空域上的 EBR `synchronize()`                         | `BM_EBR_Synchronize`                                |                 6.390 |
+| EBR 同步相位，1T → 20T                               | `BM_EBR_SyncPhase`                                  |         6.4 → 2,831.3 |
+| 回收 1 → 10,000 个退休节点                           | `BM_EBR_ReclaimBatch`                               |        77.0 → 322,323 |
+| 10 → 100 万待处理节点时的宽限期                      | `BM_EBR_GracePeriod`                                |       100.4 → 125,000 |
+| 原子 load / store / inc                              | `BM_Atomic_*`                                       | 0.183 / 0.187 / 3.390 |
 
 两个事实立刻成立，并框定其余全部讨论：
 
 1. **间接调用的地板到处都是同一水平。** 指针调用 0.09 ns；ABIX 自己的 Interface 快路径(0.95 ns)与 `std::function`(0.76 ns)同档。没有哪个框架在「间接调用有多快」上赢或输。
-2. **ABIX 的全部溢价是 2.67 ns/次** —— 完全复核的 `Function::operator()` 2.763 ns 对直接调用 0.093 ns，对自身的 `Call_Raw` 则是 +1.21 ns。这笔溢价正是热重载的代价：句柄每次调用都重新校验缓存的 image、名字哈希与签名，因此被换出的旧模块**永远不可能**被跳到。
+2. **ABIX 的全部溢价是 5.01 ns/次** —— 完全复核的 `Function::call()` 5.10 ns 对直接调用 0.093 ns，对自身的 `Call_Raw` 则是 +3.96 ns。这笔溢价正是热重载的代价：句柄每次调用都重新校验缓存的 image、名字哈希与签名，因此被换出的旧模块**永远不可能**被跳到。
 
 ## 3. 逐项对比
 
@@ -97,7 +97,7 @@
 |                        |                                                                                                                                                                                   |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 每次调用做什么(架构性) | 按索引派发进元对象表 + QObject 记账；经元对象系统调用时还要 `QMetaType` 转换                                                                                                      |
-| ABIX 的对应档(实测)    | ABIX 的表探测是 `abix_lookup_cross_bench`(16K 时 14.8 ns，zipf 6.3 ns)——两者唯一共享的步骤是「找到条目、再调用」                                                                  |
+| ABIX 的对应档(实测)    | ABIX 的表探测是 `BM_ABIX_LookupCross`(16K 时 14.8 ns，zipf 6.3 ns)——两者唯一共享的步骤是「找到条目、再调用」                                                                      |
 | 优点                   | 一整套应用框架(控件、事件循环、网络、model/view);源码级跨平台；工具链成熟(designer、翻译);插件的 ABI 在**同一 Qt 版本内**稳定                                                     |
 | 缺点                   | **它不是 ABI 层**：Qt 的二进制兼容按 Qt 大版本 + 编译器/编译选项划分，升级 Qt 就要重建插件；信号/槽是源码级机制而非跨编译器契约；没有热重载；只为一条插件边界而引入整个运行时偏重 |
 | ABIX 的差距            | ABIX 是边界，Qt 是应用。Qt 给你整个 App；ABIX 给你「在 App 内部换掉一个模块」的能力                                                                                               |
@@ -111,7 +111,7 @@
 |                        |                                                                                                                                                                                        |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 每次调用做什么(架构性) | 托管 ↔ 原生切换、可选的参数/字符串封送，外加托管侧记账(GC、`MonoBehaviour` 反射/序列化)。IL2CPP 去掉了解释器，但没去掉封送与 GC                                                        |
-| ABIX 的对应档(实测)    | 无——ABIX 没有托管边界。最接近的是 `BM_ABIX_Call` 2.763 ns，而那是**一次完整校验调用的全部成本**                                                                                        |
+| ABIX 的对应档(实测)    | 无——ABIX 没有托管边界。最接近的是 `BM_ABIX_Call` 5.10 ns，而那是**一次完整校验调用的全部成本**                                                                                         |
 | 优点                   | 玩法代码迭代极快；资产/编辑器生态庞大；跨平台构建；GC 消除了大部分手工生命周期 bug；Burst/Jobs 做数据并行                                                                              |
 | 缺点                   | **进入原生代码的方向很贵**(封送 + 切换，比 vtable 调用高若干数量级);GC 停顿；暴露给 C# 侧的 ABI 由运行时决定，不是 C++ 的；不提供原生热重载(脚本重载要么重载 domain，要么 IL2CPP 重编) |
 | ABIX 的差距            | ABIX 不跑托管代码、不提供封送。换来的是：一次调用是纳秒而非一次切换，且卸载安全是显式的(`unload()` 在句柄存活时拒绝)，而不是交给 GC                                                    |
@@ -127,7 +127,7 @@
 |                        |                                                                                                                                                                                                         |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 每次调用做什么(架构性) | 原生对原生的 `UFunction` 调用接近普通 C++ 调用；凡是从 Blueprint 或经反射到达，就多一次反射派发与参数封送                                                                                               |
-| ABIX 的对应档(实测)    | 原生对原生那一端：`BM_DirectCall` 0.093 ns / `BM_ABIX_Call` 2.763 ns。反射那一端 ABIX 没有对应物                                                                                                        |
+| ABIX 的对应档(实测)    | 原生对原生那一端：`BM_DirectCall` 0.093 ns / `BM_ABIX_Call` 5.10 ns。反射那一端 ABIX 没有对应物                                                                                                         |
 | 优点                   | 完整引擎(渲染、物理、网络、编辑器);反射让编辑器能通用地驱动 C++ 类型；Live Coding 提供不重启的短迭代                                                                                                    |
 | 缺点                   | `UObject` 布局与模块 ABI **不跨引擎版本稳定**——插件要随引擎重建；Live Coding 只补代码、不改布局，而 UE 的 "hot reload" 局限众所周知；反射/GC 层对对象模型是强制的，即你只想要一个函数指针也得付这层成本 |
 | ABIX 的差距            | ABIX 的边界由**元数据内容**定版本并在加载/verify 时校验，句柄能熬过一次模块替换；UE 的边界是「同一引擎构建」                                                                                            |
@@ -141,16 +141,16 @@
 | **WebAssembly Component Model**   | 沙箱模块 + 接口类型化边界 + 生成绑定 | 隔离性与语言中立更强；付出边界/序列化成本并需要 wasm 运行时；ABIX 在进程内且零拷贝                                                 |
 | **FlatBuffers / Protobuf / gRPC** | 经缓冲/管道/socket 传序列化消息      | 语言中立、可解耦版本；但每消息编解码成本远高于一次函数调用——这是**数据交换**问题，不是函数绑定                                     |
 | **P/Invoke、ctypes、CFFI、JNI**   | 各语言自己的外部函数机制             | 与 ABIX 目标相同(调用原生代码)，但一次只覆盖一种绑定且需封送；ABIX 额外提供元数据校验、名字+签名表、哈希索引查找与可安全重载的句柄 |
-| **libffi / 手写 vtable**          | 自己搭边界                           | 控制力最大，但没有元数据、没有校验、没有重载方案；ABIX 那 2.67 ns 溢价正是你本来要自己写的东西                                     |
+| **libffi / 手写 vtable**          | 自己搭边界                           | 控制力最大，但没有元数据、没有校验、没有重载方案；ABIX 那 5.01 ns 溢价正是你本来要自己写的东西                                     |
 
 ## 4. 性能差距究竟在哪里
 
 1. **每次调用的间接层：没有实质差距。** 指针调用 0.09 ns、缓存 Interface 0.95 ns、`std::function` 0.76 ns。在这个层面宣称热路径胜利的，量到的是自己的记账而不是调用。
-2. **每次调用的校验：ABIX 是刻意付的。** 比裸调用多 2.67 ns。COM/Qt 不按次付这笔(它们校验一次，或从不校验)，因此它们也无法像 ABIX 那样熬过一次模块替换。
-3. **托管/VM 边界：真正的数量级台阶。** P/Invoke、Blueprint 反射与封送是**切换**而非调用——最快也要几十到几百纳秒，一旦涉及反射或序列化就是微秒级，而 ABIX 是 2.76 ns。托管引擎插件与ABIX 的差距就在这里(一到三个数量级)，这是为 GC 与创作效率做的**自觉取舍**，不是缺陷。
+2. **每次调用的校验：ABIX 是刻意付的。** 比裸调用多 5.01 ns。COM/Qt 不按次付这笔(它们校验一次，或从不校验)，因此它们也无法像 ABIX 那样熬过一次模块替换。
+3. **托管/VM 边界：真正的数量级台阶。** P/Invoke、Blueprint 反射与封送是**切换**而非调用——最快也要几十到几百纳秒，一旦涉及反射或序列化就是微秒级，而 ABIX 是 5.10 ns。托管引擎插件与ABIX 的差距就在这里(一到三个数量级)，这是为 GC 与创作效率做的**自觉取舍**，不是缺陷。
 4. **加载/卸载受 OS 支配，另加一笔很小的 RCU 税。** `LoadLibrary` 36.8 µs、`FreeLibrary` 6.2 µs，而 unload 的 RCU 部分(retire + synchronize)只有 **48 ns**——不到加载器成本的 1%。所有框架都要付加载器成本；ABIX 的宽限期安全并不是卸载昂贵的原因。
 5. **热重载是各模型的分水岭。** ABIX：同路径 **3.5 µs**、a/b 交替 **18.5 µs**。Qt：按 Qt 版本重建插件。COM：新 IID、重建消费者。UE Live Coding：打补丁、不改布局、秒级循环。Unity：domain 重载或 IL2CPP 重编。
-6. **并发记账是扩展性代价，而且看得见。** 空域 `synchronize()` 6.4 ns，但 `BM_EBR_SyncPhase` 在 20 线程时 2,831 ns(≈440×)：EBR 必须等所有活跃 epoch，因此「高频 + 多线程写侧」是 ABIX 最弱的轴。`ReclaimBatch`(1 → 10,000 节点：77 ns → 322 µs)同理。读者注册表条目也**永不删除**——曾经进入过的线程会带着 `epoch == 0` 一直留在扫描链表里，而**每一次**宽限期轮询都要遍历全部节点：约 3.4 ns/节点，即 10 线程时 12 ns，但 10,000 线程时**单次轮询 34 µs**，且该轮询位于自旋循环内。
+6. **并发记账是扩展性代价，而且看得见。** 空域 `synchronize()` 6.4 ns，但 `BM_EBR_SyncPhase` 在 20 线程时 2,831 ns(≈440×)：EBR 必须等所有活跃 epoch，因此「高频 + 多线程写侧」是 ABIX 最弱的轴。`ReclaimBatch`(1 → 10,000 节点：77 ns → 322 µs)同理。读者表固定且可复用：`SKL_ABIX_RCU_MAX_READERS` 个槽位在首次 `enter()` 时认领、线程退出时释放，因此线程 churn 不会增长扫描表。写侧仍随**同时活跃**的读者数增长；需要超过配置容量的宿主必须在所有 DSO 中同步提高该宏，运行时布局校验会拒绝不匹配。
 7. **查找按设计是 O(1)。** 16K 项时：哈希索引 **14.8 ns** 对线性扫描 **1,569 ns**(106×,uniform)，zipf 下 6.3 对 36.7 ns(5.8×)。超过 `SKL_ABIX_HASH_THRESHOLD` 会在加载时建索引(64 项 77.8 ns → 16K 项 49.5 µs)，这也说明 16K 项模块的加载由**建索引**而非加载器支配。
 
 ## 5. 场景矩阵
@@ -176,12 +176,12 @@
 - **推进权没有公平性保证。** 一直抢不到的写者会无界重试(F0)。可取消 FIFO 的方案存在但**刻意未实现**——100+ 个独立进程的压测未发现持续饥饿。
 - **存在无保护的逃生通道，且已如实标注** `Function::raw()`、`Object::resolve()` 与闭包都不带读侧保护；被调方**不得让异常逃出调用**(括号在调用返回后才释放)。
 - **`ForceLeak` 与逐入口 `reload_until()`/`unload_until()` 未实现。** 超时只会延迟退休 image(Safe)，不会泄漏。
-- **读者注册表只增不减**，写侧成本随线程数增长(见 §4.6)。曾经调用过 `enter()` 的线程会在进程生命周期内保留一个节点，而每次宽限期轮询都要遍历全部节点：约 3.4 ns/节点，10 线程时 12 ns，10,000 线程时**单次轮询 34 µs**，另有每线程一次永不归还的分配。要把它变成有界需要固定容量槽位数组(见 [路线图「研究 / 实验」](../development/roadmap_zh.md#研究--实验))；目前 `stats().registered_threads` 让这一增长可观测。
+- **读者表固定且可复用**，写侧成本随同时活跃的读者数增长(见 §4.6)。槽位在首次 `enter()` 时认领、线程退出时释放，因此线程 churn 既不增长扫描表也不产生每线程分配。`stats().registered_threads` 报告当前认领的槽位数；容量是 `SKL_ABIX_RCU_MAX_READERS`，所有 DSO 必须一致，并由运行时布局校验强制执行。
 - **没有跨进程/沙箱模式** 一切都在进程内，恶意插件不被隔离。
 
 ## 7. 参考
 
 - [`benchmark_zh.md`](benchmark_zh.md) —— 上文引用的 ABIX 数字、方法与环境。
 - [`docs/development/competitors_zh.md`](../development/competitors_zh.md) —— 工具链视角的竞品 (libabigail、ABI Compliance Checker、Conan、vcpkg、Wasm CM、bindgen/SWIG、gRPC、CMake/Bazel) 与 ABIX 的定位。
-- [`docs/abix/api_zh.md`](../abix/api_zh.md) —— 真实契约：`Domain`、`Deadline`、`Function::operator()`、`Object`、`ReclaimOutcome`。
+- [`docs/abix/api_zh.md`](../abix/api_zh.md) —— 真实契约：`Domain`、`Deadline`、`Function::call()`、`Object`、`ReclaimOutcome`。
 - `tools/run_bench.py` —— 复现 §2 任一行为：`python tools/run_bench.py <family> --no-extra --repetitions 5`。
