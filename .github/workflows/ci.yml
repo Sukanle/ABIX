@@ -367,6 +367,7 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-python
+            git
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -439,6 +440,37 @@ jobs:
       - name: Test
         shell: msys2 {0}
         run: ctest --test-dir build/Release --output-on-failure --timeout 120
+
+      - name: Install and verify the ABIX runtime package
+        shell: msys2 {0}
+        run: |
+          PREFIX="$(cygpath -m "$RUNNER_TEMP")/abix-install"
+          cmake --install build/Release --prefix "$PREFIX"
+          test -f "$PREFIX/lib/cmake/ABIX/ABIXConfig.cmake"
+
+      - name: Build AMC and run the cross-language example
+        shell: msys2 {0}
+        run: |
+          PREFIX="$(cygpath -m "$RUNNER_TEMP")"
+          export PATH="$(cygpath -u "$PREFIX/abix-install/bin"):$PATH"
+          AMC_SRC="$PREFIX/amc-src"
+          AMC_BUILD="$PREFIX/amc-build"
+          git clone --depth 1 https://github.com/Sukanle/AMC.git "$AMC_SRC"
+          cmake -S "$AMC_SRC" -B "$AMC_BUILD" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DABIX_DIR="$PREFIX/abix-install/lib/cmake/ABIX" \
+            -DCMAKE_PREFIX_PATH="$(cygpath -m "$MINGW_PREFIX")" \
+            -DAMC_BUILD_TESTS=OFF \
+            -DAMC_BUILD_BENCHMARKS=OFF \
+            -DAMC_INSTALL=OFF \
+            -DAMC_ENABLE_LLDB_PLUGIN=OFF \
+            -DAMC_BUILD_AUE=OFF
+          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel 2
+          AMC_EXE="$AMC_BUILD/bin/amc.exe"
+          test -f "$AMC_EXE"
+          python example/cross_language/run_example.py \
+            --amc "$(cygpath -w "$AMC_EXE")" \
+            --cxx clang++
 
       - name: Upload test logs
         if: failure()
