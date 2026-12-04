@@ -30,6 +30,7 @@
 #include "SKL/ABIX/Util/Tsan.h"
 #include <new>
 #ifdef SKL_ABIX_WINDOWS
+#  include <errhandlingapi.h>
 #  include <libloaderapi.h>
 #  include <stringapiset.h>
 #  include <winnls.h>
