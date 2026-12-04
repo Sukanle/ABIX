@@ -113,7 +113,7 @@ inline DiscoveryResult discover_module(const dll::Object &module, ModuleControl 
     ModuleCatalog<ModuleCapacity, InterfaceCapacity> &registry) noexcept {
     DiscoveryResult result;
     using QueryFn = const ModuleManifest *(*)(void);
-    auto query = reinterpret_cast<QueryFn>(module.resolve(abix_module_query_symbol));
+    auto query = reinterpret_cast<QueryFn>(module.find_symbol(abix_module_query_symbol));
     if (query == nullptr) {
         result.manifest = ManifestStatus::null_manifest;
         result.registration = ModuleStatus::invalid_manifest;

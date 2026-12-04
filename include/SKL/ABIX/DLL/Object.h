@@ -18,6 +18,7 @@
 #include "SKL/ABIX/Runtime/Type.h"
 #include "SKL/ABIX/Error/Diagnostics.h"
 #include "SKL/ABIX/Error/Status.h"
+#include "SKL/ABIX/Error/StatusOr.h"
 #include "SKL/ABIX/DLL/Export.h"
 #include "SKL/ABIX/DLL/SharedPtr.h"
 #include "SKL/ABIX/Runtime/Search.h"
@@ -47,6 +48,32 @@ using ModuleHandle = HMODULE;
 using ModuleHandle = void *;
 #endif
 
+// How a module is loaded. `contract` requires a valid ABIX name+sig table;
+// `raw` skips the table entirely and only makes C-linkage symbols resolvable
+// through `resolve_raw`; `automatic` uses the contract when a valid table is
+// present and otherwise falls back to raw, recording that degradation.
+enum class LoadMode : uint8_t {
+    contract = 0,
+    raw = 1,
+    automatic = 2,
+};
+
+// Platform loading options. The defaults are the historical `RTLD_NOW |
+// RTLD_LOCAL` / `LoadLibraryW` behaviour, so callers that do not opt in see no
+// change.
+struct LoadOptions {
+    LoadMode mode = LoadMode::contract;
+    bool lazy = false;       // POSIX: RTLD_LAZY; Windows: no-op (/DELAYLOAD is link-time)
+    bool global = false;     // POSIX: RTLD_GLOBAL; Windows: no-op
+    bool nodelete = false;   // POSIX: RTLD_NODELETE; Windows: pin the module
+};
+
+class Object;
+
+// Defined in Function.h; declared here because Object::resolve_raw returns it.
+template<typename Sig>
+class RawFunction;
+
 // What happened to the image retired by the most recent load/reload/unload. Kept
 // separate from the operation's own success: swapping in a new module can succeed
 // while the previous one is still on its way out.
@@ -59,16 +86,39 @@ enum class ReclaimOutcome : uint8_t {
                             // not proven in time; the image stays retired and mapped
 };
 
-class Object;
-
 struct Image {
     ModuleHandle module;
     const runtime::Table *export_table;
     runtime::HashIndex index;
+    // Immutable snapshot for lock-free diagnostics. `mode` is the mode that was
+    // actually used (automatic resolves to contract or raw); `degraded` is true
+    // only when automatic fell back to raw because no table was present.
+    LoadMode mode = LoadMode::contract;
+    bool degraded = false;
+    bool nodelete = false;
 };
 
 namespace detail {
-inline ModuleHandle load_module(const char *path) noexcept {
+// `LoadOptions` is four small fields. Packing it into one word lets the
+// canonical value live on `Control` without adding a second lock: reload()
+// inherits the options with a single acquire load.
+inline uint32_t encode_options(const LoadOptions &options) noexcept {
+    uint32_t bits = static_cast<uint32_t>(options.mode) & 0x3U;
+    if (options.lazy) bits |= 1U << 2;
+    if (options.global) bits |= 1U << 3;
+    if (options.nodelete) bits |= 1U << 4;
+    return bits;
+}
+inline LoadOptions decode_options(uint32_t bits) noexcept {
+    LoadOptions options;
+    options.mode = static_cast<LoadMode>(bits & 0x3U);
+    options.lazy = (bits & (1U << 2)) != 0;
+    options.global = (bits & (1U << 3)) != 0;
+    options.nodelete = (bits & (1U << 4)) != 0;
+    return options;
+}
+
+inline ModuleHandle load_module(const char *path, const LoadOptions &options = {}) noexcept {
 #ifdef SKL_ABIX_WINDOWS
     // The public path contract is UTF-8. LoadLibraryA reinterprets those bytes in
     // the process ANSI code page, so a non-ASCII install directory fails to load.
@@ -112,9 +162,27 @@ inline ModuleHandle load_module(const char *path) noexcept {
         return nullptr;
     }
     if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
+    if (options.nodelete) {
+        // Pin the module for the life of the process. FreeLibrary still drops the
+        // reference, but the address space stays mapped; this is the Windows
+        // equivalent of RTLD_NODELETE.
+        HMODULE pinned = nullptr;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                reinterpret_cast<LPCWSTR>(module), &pinned)) {
+            ABIX_LOG_ERROR("GetModuleHandleExW(PIN, '%s') failed (GetLastError()=%lu)", path,
+                static_cast<unsigned long>(GetLastError()));
+            FreeLibrary(module);
+            return nullptr;
+        }
+    }
     return module;
 #else
-    ModuleHandle m = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    int flags = options.lazy ? RTLD_LAZY : RTLD_NOW;
+    flags |= options.global ? RTLD_GLOBAL : RTLD_LOCAL;
+#  if defined(RTLD_NODELETE)
+    if (options.nodelete) flags |= RTLD_NODELETE;
+#  endif
+    ModuleHandle m = dlopen(path, flags);
     if (!m) {
         const char *err = dlerror();
         ABIX_LOG_ERROR("dlopen('%s') failed: %s", path, err ? err : "unknown error");
@@ -169,6 +237,9 @@ struct Control {
     // behaviour described in docs/abix/api.md.
     uint64_t reclaim_timeout_ms = 0;
     uint32_t last_reclaim = static_cast<uint32_t>(ReclaimOutcome::not_attempted);
+    // Canonical options for reload(); packed by detail::encode_options(). Kept
+    // on Control so a handle that outlives the Object still carries the mode.
+    uint32_t options = 0;
 };
 
 namespace detail {
@@ -231,58 +302,44 @@ public:
         : _c(make_control()) {}
     // The destructor must complete, so it waits for the writer lock unconditionally
     // (unload() itself honours a configured reclaim timeout).
-    ~Object() { unload_impl(/*bounded=*/false, nullptr); }
+    ~Object() { (void)unload_impl(/*bounded=*/false); }
     Object(const Object &) = delete;
     Object &operator=(const Object &) = delete;
 
     SharedPtr<Control> control() const noexcept { return _c; }
 
-    // Convenience form: the result is the boolean; use the Status overload when
-    // the reason matters.
-    bool load(const char *path) noexcept {
-        Status error;
-        return load(path, error);
-    }
-
-    // Explicit form: reports the result through `error`. Prefer this at a module
-    // boundary; `error` is the public `Status` facade.
-    bool load(const char *path, Status &error) noexcept {
-        error = Status{};
-        if (!_c) {
-            error = CallError::load_failed;
-            return false;
-        }
+    // Load a module. The default options are the historical contract-only load;
+    // raw mode must be requested explicitly. A failed load leaves the previous
+    // image in place, which is what reload() already did.
+    Status load(const char *path, const LoadOptions &options = {}) noexcept {
+        if (!_c) return CallError::load_failed;
         // The new module is loaded and indexed with no lock held, and the writer lock
         // is taken only for the swap (publish_image). Holding it across LoadLibrary +
         // the index build was the long critical section that made every other
-        // operation's lock acquisition unbounded. A failed load now leaves the
-        // previous image in place, which is what reload() already did.
-        Image *new_img = load_image(path);
+        // operation's lock acquisition unbounded.
+        Image *new_img = load_image(path, options);
         if (!new_img) {
             ABIX_LOG_ERROR("Object::load: failed to load module '%s'", path);
-            error = CallError::load_failed;
-            return false;
+            return CallError::load_failed;
         }
-        // Read the entry count before publishing: once published, another operation
+        // Read diagnostics before publishing: once published, another operation
         // may retire the image and free it.
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
-        if (!publish_image(new_img, rcu::State::active, path)) {
+        const bool raw = new_img->mode == LoadMode::raw;
+        const bool degraded = new_img->degraded;
+        if (!publish_image(new_img, rcu::State::active, path, options)) {
             discard_image(new_img);
-            error = CallError::lock_timeout;
-            return false;
+            return CallError::lock_timeout;
         }
-        ABIX_LOG_INFO("Object::load: loaded '%s' (%u entries)", path, entries);
-        return true;
+        ABIX_LOG_INFO("Object::load: loaded '%s' (%u entries, mode=%s%s)", path, entries, raw ? "raw" : "contract",
+            degraded ? ", degraded" : "");
+        return Status{};
     }
 
-    bool unload() noexcept {
-        Status error;
-        return unload_impl(/*bounded=*/true, &error);
-    }
-
-    // Explicit unload. On failure `error` names the reason and the object is
-    // unchanged; on success it is a default (success) Status.
-    bool unload(Status &error) noexcept { return unload_impl(/*bounded=*/true, &error); }
+    // Unload the current image. Fails with `stale_handle` while any live handle
+    // pins the Control, and with `lock_timeout` when a configured reclaim bound
+    // expires before the writer lock can be taken.
+    Status unload() noexcept { return unload_impl(/*bounded=*/true); }
 
     void force_unload() noexcept {
         if (!_c) return;
@@ -300,36 +357,36 @@ public:
         }
     }
 
-    bool reload(const char *path) noexcept {
-        Status error;
-        return reload(path, error);
+    // Reload while inheriting the options of the current load. A raw object
+    // therefore stays raw instead of silently returning to contract mode.
+    Status reload(const char *path) noexcept {
+        if (!_c) return CallError::load_failed;
+        return reload(path, detail::decode_options(util::load_acquire(&_c->options)));
     }
 
-    // Explicit reload; reports the reason through `error`.
-    bool reload(const char *path, Status &error) noexcept {
-        error = Status{};
-        if (!_c) {
-            error = CallError::load_failed;
-            return false;
-        }
+    // Reload with explicit options; the new options become the inherited value
+    // once the image is published.
+    Status reload(const char *path, const LoadOptions &options) noexcept {
+        if (!_c) return CallError::load_failed;
         ABIX_LOG_INFO("Object::reload: loading new module, then swap and retire old");
 
-        Image *new_img = load_image(path);
+        Image *new_img = load_image(path, options);
         if (!new_img) {
             ABIX_LOG_ERROR("Object::reload: failed to load module '%s'", path);
-            error = CallError::load_failed;
-            return false;
+            return CallError::load_failed;
         }
-        // Read the entry count before publishing: once published, another operation
+        // Read diagnostics before publishing: once published, another operation
         // may retire the image and free it.
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
-        if (!publish_image(new_img, rcu::State::active, path)) {
+        const bool raw = new_img->mode == LoadMode::raw;
+        const bool degraded = new_img->degraded;
+        if (!publish_image(new_img, rcu::State::active, path, options)) {
             discard_image(new_img);
-            error = CallError::lock_timeout;
-            return false;
+            return CallError::lock_timeout;
         }
-        ABIX_LOG_INFO("Object::reload: reloaded '%s' (%u entries)", path, entries);
-        return true;
+        ABIX_LOG_INFO("Object::reload: reloaded '%s' (%u entries, mode=%s%s)", path, entries, raw ? "raw" : "contract",
+            degraded ? ", degraded" : "");
+        return Status{};
     }
 
     bool is_loaded() const noexcept {
@@ -337,6 +394,20 @@ public:
             && util::load_acquire(&_c->state) == static_cast<uint32_t>(rcu::State::active)
             && util::load_acquire(&_c->image) != nullptr;
     }
+
+    // Actual mode of the current image. `automatic` is resolved to the mode that
+    // was used, so it never reports `automatic`; when nothing is loaded this
+    // reports the default (contract).
+    LoadMode load_mode() const noexcept {
+        auto *img = _c ? util::load_acquire(&_c->image) : nullptr;
+        return img ? img->mode : LoadMode::contract;
+    }
+    // True only when an `automatic` load found no table and fell back to raw.
+    bool is_degraded() const noexcept {
+        auto *img = _c ? util::load_acquire(&_c->image) : nullptr;
+        return img != nullptr && img->degraded;
+    }
+
     const runtime::Table *get_table() const noexcept {
         if (!_c) return nullptr;
         auto *img = util::load_acquire(&_c->image);
@@ -355,13 +426,21 @@ public:
     // backed by the Object's string.
     const char *module_path() const noexcept { return _path.empty() ? nullptr : _path.c_str(); }
 
-    // Resolve a raw exported symbol from the loaded module. This is the fixed
-    // entry point path (for example the ABIX Interface discovery entry); it does
-    // not go through the name+sig table, and it takes no protection: the symbol is
-    // valid only for as long as the module stays loaded. `unload()` is refused
-    // while a handle is alive, but `reload()` swaps the image whenever it is
-    // asked to, so re-resolve after a reload instead of caching the result.
-    void *resolve(const char *name) const noexcept { return detail::resolve_symbol(module(), name); }
+    // Untyped, unprotected OS symbol lookup. This is the fixed entry point path
+    // (for example the ABIX Interface discovery entry); it does not go through
+    // the name+sig table, and it takes no protection: the symbol is valid only
+    // for as long as the module stays loaded. `unload()` is refused while a
+    // handle is alive, but `reload()` swaps the image whenever it is asked to,
+    // so re-resolve after a reload instead of caching the result.
+    void *find_symbol(const char *name) const noexcept { return detail::resolve_symbol(module(), name); }
+
+    // Typed, lifetime-checked raw resolution. The lookup happens inside an RCU
+    // read-side section and the returned handle pins the Control; its calls fail
+    // with `table_changed` after a reload and `not_found` when the symbol is
+    // missing. It performs no signature, version or layout validation: the
+    // caller owns that contract. Defined in Function.h.
+    template<typename Sig>
+    StatusOr<RawFunction<Sig>> resolve_raw(const char *name) noexcept;
 
     Image *image_acquire() const noexcept { return _c ? util::load_acquire(&_c->image) : nullptr; }
 
@@ -440,12 +519,14 @@ private:
     // previous image so the caller can tell whether anything was retired. The
     // load path is also stored under the same lock: concurrent reloads from
     // several writer threads must not race the `std::string`.
-    bool publish_image(Image *new_img, rcu::State state, const char *path, Image **retired_out = nullptr) noexcept {
+    bool publish_image(Image *new_img, rcu::State state, const char *path, const LoadOptions &options,
+        Image **retired_out = nullptr) noexcept {
         OwnedText next_path;
         if (path != nullptr && !next_path.assign(path)) return false;
         if (!lock_writer(/*bounded=*/true)) return false;
         Image *previous = util::exchange_acq_rel(&_c->image, new_img);
         util::store_release(&_c->state, static_cast<uint32_t>(state));
+        util::store_release(&_c->options, detail::encode_options(options));
         if (path != nullptr) _path = static_cast<OwnedText &&>(next_path);
         unlock_writer();
         if (retired_out) *retired_out = previous;
@@ -454,17 +535,49 @@ private:
     }
 
     // Loads and indexes a module without touching the writer lock. Returns nullptr
-    // on any failure; nothing is published in that case.
-    Image *load_image(const char *path) noexcept {
-        ModuleHandle m = detail::load_module(path);
-        if (!m) return nullptr;
-        auto getter =
-            reinterpret_cast<const runtime::Table *(*)(void)>(detail::resolve_symbol(m, SKL_ABIX_TABLE_GETTER));
-        const runtime::Table *t = getter ? getter() : nullptr;
-        if (t && (t->magic != SKL_ABIX_TABLE_MAGIC || t->format_version != SKL_ABIX_TABLE_FORMAT_VERSION)) {
-            detail::unload_module(m);
+    // on any failure; nothing is published in that case. The mode only controls
+    // whether the ABIX table is required, skipped, or allowed to fall back; the
+    // module and index mechanics are identical for every mode.
+    Image *load_image(const char *path, const LoadOptions &options) noexcept {
+        if (static_cast<uint8_t>(options.mode) > static_cast<uint8_t>(LoadMode::automatic)) {
+            ABIX_LOG_ERROR("Object::load: invalid load mode %u", static_cast<unsigned>(options.mode));
             return nullptr;
         }
+        ModuleHandle m = detail::load_module(path, options);
+        if (!m) return nullptr;
+
+        const runtime::Table *t = nullptr;
+        LoadMode actual_mode = options.mode;
+        bool degraded = false;
+        if (options.mode != LoadMode::raw) {
+            auto getter =
+                reinterpret_cast<const runtime::Table *(*)(void)>(detail::resolve_symbol(m, SKL_ABIX_TABLE_GETTER));
+            if (getter) t = getter();
+            // A present but malformed table is always a hard failure, including
+            // under automatic: a broken contract must not be mistaken for "no
+            // contract".
+            if (t && (t->magic != SKL_ABIX_TABLE_MAGIC || t->format_version != SKL_ABIX_TABLE_FORMAT_VERSION)) {
+                detail::unload_module(m);
+                return nullptr;
+            }
+            if (options.mode == LoadMode::contract && t == nullptr) {
+                detail::unload_module(m);
+                return nullptr;
+            }
+            if (options.mode == LoadMode::automatic) {
+                if (t == nullptr) {
+                    actual_mode = LoadMode::raw;
+                    degraded = true;
+                    ABIX_LOG_WARNING("Object::load: '%s' has no ABIX table; automatic mode degraded to raw", path);
+                } else {
+                    actual_mode = LoadMode::contract;
+                }
+            }
+        } else {
+            // raw never consults the getter, even if the module exports one.
+            actual_mode = LoadMode::raw;
+        }
+
         auto *img = ::skl::abix::mem::create<Image>();
         if (!img) {
             detail::unload_module(m);
@@ -473,6 +586,9 @@ private:
         img->module = m;
         img->export_table = t;
         img->index = {};
+        img->mode = actual_mode;
+        img->degraded = degraded;
+        img->nodelete = options.nodelete;
         if (t && t->count >= SKL_ABIX_HASH_THRESHOLD) img->index.build(*t);
         return img;
     }
@@ -489,26 +605,24 @@ private:
     // Detaches the image under the writer lock and retires it outside. `bounded`
     // selects whether a configured reclaim timeout also bounds the lock wait; the
     // destructor passes false because it must complete.
-    bool unload_impl(bool bounded, Status *error) noexcept {
-        if (error) *error = Status{};
-        if (!_c) return false;
+    Status unload_impl(bool bounded) noexcept {
+        if (!_c) return CallError::not_loaded;
         if (_c.use_count() > 1) {
             ABIX_LOG_WARNING("Object::unload: %u live handles, cannot unload", _c.use_count() - 1);
-            if (error) *error = CallError::stale_handle;
-            return false;
+            return CallError::stale_handle;
         }
-        if (!lock_writer(bounded)) {
-            if (error) *error = CallError::lock_timeout;
-            return false;
-        }
+        if (!lock_writer(bounded)) return CallError::lock_timeout;
         Image *old = util::exchange_acq_rel(&_c->image, nullptr);
         util::store_release(&_c->state, static_cast<uint32_t>(rcu::State::zombie));
         unlock_writer();
         if (old) {
+            if (old->nodelete) {
+                ABIX_LOG_INFO("Object::unload: released the reference; nodelete keeps the image mapped");
+            }
             detail::retire_image(_c.get(), old);
             ABIX_LOG_INFO("Object::unload: unloaded");
         }
-        return true;
+        return Status{};
     }
 
     SharedPtr<Control> _c;

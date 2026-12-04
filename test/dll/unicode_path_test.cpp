@@ -49,9 +49,8 @@ TEST_CASE("DLL-UTF8.loads a module from a non-ASCII path", "[dll][unicode]") {
     REQUIRE_FALSE(utf8.empty());
 
     skl::abix::dll::Object lib;
-    skl::abix::Status failure;
     CAPTURE(utf8);
-    REQUIRE(lib.load(utf8.c_str(), failure));
+    REQUIRE(lib.load(utf8.c_str()));
     REQUIRE(lib.is_loaded());
 
     skl::abix::dll::Function<int(int, int)> add(lib, "add");
@@ -61,9 +60,8 @@ TEST_CASE("DLL-UTF8.loads a module from a non-ASCII path", "[dll][unicode]") {
 
 TEST_CASE("DLL-UTF8.rejects an invalid UTF-8 path without crashing", "[dll][unicode][error]") {
     skl::abix::dll::Object lib;
-    skl::abix::Status failure;
     // 0xC3 must be followed by a continuation byte; '(' is not one. The loader
     // must fail closed instead of reinterpreting the bytes in the ANSI code page.
-    CHECK_FALSE(lib.load("\xC3\x28", failure));
+    CHECK_FALSE(lib.load("\xC3\x28"));
     CHECK_FALSE(lib.is_loaded());
 }

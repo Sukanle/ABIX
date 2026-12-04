@@ -33,7 +33,7 @@ TEST_CASE("10.edge_handling", "[edge][prompt10]") {
         REQUIRE(lib.load(dll_path("edge_dll").c_str()));
         auto fn = skl::abix::dll::Function<int(int, int)>(lib, "compute");
         REQUIRE(fn.valid());
-        REQUIRE(lib.unload() == false);
+        REQUIRE_FALSE(lib.unload());
         REQUIRE(lib.is_loaded());
         REQUIRE(*fn.call(10, 4) == 6);
         log_info("b2) ref-count token: unload() rejected while live handles exist, compute=6");

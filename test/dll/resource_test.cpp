@@ -43,16 +43,16 @@ TEST_CASE("4.unique_resource_takeover", "[resource][prompt4]") {
         {
             skl::abix::dll::UniquePtr<Resource> h(*create.call(1), destroy.raw().fn);
             REQUIRE(lib.ref_count() >= 1);
-            skl::abix::Status error;
-            REQUIRE(lib.unload(error) == false);
-            REQUIRE(error == skl::abix::dll::CallError::stale_handle);
+            const skl::abix::Status status = lib.unload();
+            REQUIRE_FALSE(status);
+            REQUIRE(status == skl::abix::dll::CallError::stale_handle);
             REQUIRE(lib.is_loaded());
             log_info("ref-count token: unload() rejected while live handles exist (stale_handle)");
             h.reset();
         }
     }
 
-    REQUIRE(lib.unload() == true);
+    REQUIRE(lib.unload());
     REQUIRE(!lib.is_loaded());
     log_info("after all handles were destroyed, unload() succeeded and the module is unloaded");
 }
