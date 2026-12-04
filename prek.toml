@@ -1,0 +1,112 @@
+#:schema https://www.schemastore.org/prek.json
+
+# Format staged files before every commit.
+#
+# Install the hook once per checkout:
+#   prek install
+#
+# Run every hook against the whole repository:
+#   prek run --all-files
+#
+# The hooks are local because the tools are already part of the development
+# environment; `language = "system"` keeps them on the same versions used by
+# hand.
+#
+# prek runs hooks with the same priority concurrently, so `priority` preserves
+# the order the old pre-commit config relied on: reflow must join hard-wrapped
+# prose before prettier normalizes the result. The remaining formatters touch
+# disjoint file types and can share a priority.
+
+minimum_prek_version = "0.6.0"
+
+# Vendored third-party sources are checked in verbatim; never reformat them.
+exclude = '(^|/)third_party/'
+
+[[repos]]
+repo = "local"
+
+# 1. Markdown. Join hard-wrapped prose first, then hand the result to prettier
+#    so the two steps never disagree about line breaks.
+[[repos.hooks]]
+id = "reflow-markdown"
+name = "reflow markdown prose"
+entry = "python3 scripts/reflow_markdown.py --write"
+language = "system"
+files = '\.md$'
+priority = 0
+require_serial = true
+
+[[repos.hooks]]
+id = "prettier-markdown"
+name = "prettier markdown"
+entry = "npx --yes prettier --write"
+language = "system"
+files = '\.md$'
+priority = 20
+require_serial = true
+
+# 2. Python.
+[[repos.hooks]]
+id = "ruff-format"
+name = "ruff format"
+entry = "ruff format"
+language = "system"
+types_or = ["python"]
+priority = 10
+require_serial = true
+
+# 3. Shell.
+[[repos.hooks]]
+id = "shfmt"
+name = "shfmt"
+entry = "shfmt -w -i 4 -ci"
+language = "system"
+types = ["shell"]
+priority = 10
+require_serial = true
+
+# 4. TOML.
+[[repos.hooks]]
+id = "taplo-fmt"
+name = "taplo fmt"
+entry = "taplo fmt"
+language = "system"
+types = ["toml"]
+priority = 10
+require_serial = true
+
+# 5. CMake list files.
+[[repos.hooks]]
+id = "cmakefmt"
+name = "cmakefmt"
+entry = "cmakefmt --in-place"
+language = "system"
+files = '(^|/)CMakeLists\.txt$|\.cmake$'
+priority = 10
+require_serial = true
+
+# 6. C and C++ sources.
+[[repos.hooks]]
+id = "clang-format"
+name = "clang-format"
+entry = "clang-format -i"
+language = "system"
+types_or = ["c", "c++"]
+priority = 10
+require_serial = true
+
+# 7. Rust sources.
+#
+# Some consumers include a generated module (for example
+# `example/cross_language/rust_consumer.rs` declares
+# `#[path = "gen/amc_generated.rs"] mod abi;`). The generated file only exists in
+# the build directory, so rustfmt must format the listed file without trying to
+# resolve and format its child modules.
+[[repos.hooks]]
+id = "rustfmt"
+name = "rustfmt"
+entry = "rustfmt --config skip_children=true"
+language = "system"
+files = '\.rs$'
+priority = 10
+require_serial = true
