@@ -56,6 +56,7 @@ set(ABIX_TEST_SOURCES
     dll/lookup_test.cpp
     dll/reload_test.cpp
     dll/resource_test.cpp
+    dll/unicode_path_test.cpp
     dll/version_test.cpp
     # interface, lease and owner contracts
     interface/capacity_test.cpp
