@@ -82,7 +82,7 @@ read_heavy:      9,000,000 reads + 900,000 retires + 100,000 syncs
 | NUMA      | 1 个节点                                                                         | 同                                              |
 | 编译器    | g++ 16.2.0（MSYS2 UCRT64）                                                       | g++ 16.2.1                                      |
 | 频率策略  | 高性能电源方案                                                                   | `intel_pstate` governor=`performance`，Turbo 开 |
-| 基准框架  | Google Benchmark v1.9.5（§5.1–5.9）；v1.10.0（§5.10）                            | 同                                              |
+| 基准框架  | Google Benchmark v1.9.5（§5.1–5.9）；v1.10.0（§5.10–5.11）                       | 同                                              |
 | 构建      | Release（`-O3 -DNDEBUG`），Ninja                                                 | 同                                              |
 | ABIX 选项 | `SKL_ABIX_DEVELOPMENT=OFF`                                                       | 同                                              |
 | RCU 布局  | `sizeof(rcu_domain)=192`（3 条 cache line）、`epoch alignas=64`、`epoch_batch=8` | 同                                              |
@@ -156,7 +156,7 @@ python tools/run_bench.py --pin e   --repetitions 5 --out build/bench/e     # E1
 
 以下 5.1–5.6 均为 `cpu_time` 的 5 次重复聚合 mean（ns/op，标注除外），每家族一个进程；5.7 改用 `real_time`，见该节说明。"倍数"列 = Windows ÷ Linux，**大于 1 表示 Linux 更快**。
 
-> **数据批次。** 5.1–5.6 是 2026-10-18 的 Windows/Linux 跨平台基线；5.7 是 2026-11-29 在 Linux 上按 C20/P8/E12 三档亲和性重跑的 改动前基线（commit `834c5c4`）；5.8 是热路径改动后的刷新；5.10 是同一实现点的 Windows 刷新（2026-12-03，commit `5643504`）。2026-11-29 的 reader 快路径修复把 RCU 读侧从 acquire/release + 可增长读者链表改成 seq_cst 握手 + 固定槽位，因此 `BM_EBR_EnterExit`、`BM_EBR_ProtectedLoad`、`BM_EBR_ReaderScalability`、`BM_ABIX_HandleRcuBracket`、`BM_ABIX_Call`、`BM_ABIX_Call_Stamped` 等 reader/括号相关数字不能与 5.1/5.2 的旧值直接比较；改动前基线看 5.7，当前 Linux reader/括号数字看 5.8，当前 Windows 数字看 5.10。
+> **数据批次。** 5.1–5.6 是 2026-10-18 的 Windows/Linux 跨平台基线；5.7 是 2026-11-29 在 Linux 上按 C20/P8/E12 三档亲和性重跑的 改动前基线（commit `834c5c4`）；5.8 是热路径改动后的刷新；5.10 是同一实现点的 Windows 刷新（2026-12-03，commit `5643504`），5.11 在 Linux 参考主机上分开记录 checked / bound / raw 三种调用（2026-12-04，commit `a3bccfd`）。2026-11-29 的 reader 快路径修复把 RCU 读侧从 acquire/release + 可增长读者链表改成 seq_cst 握手 + 固定槽位，因此 `BM_EBR_EnterExit`、`BM_EBR_ProtectedLoad`、`BM_EBR_ReaderScalability`、`BM_ABIX_HandleRcuBracket`、`BM_ABIX_Call`、`BM_ABIX_Call_Stamped` 等 reader/括号相关数字不能与 5.1/5.2 的旧值直接比较；改动前基线看 5.7，当前 Linux reader/括号数字看 5.8，当前 Windows 数字看 5.10。
 
 ### 5.1 EBR fast path、同步与回收
 
@@ -505,7 +505,7 @@ i7-14700K 是 8 P-core + 12 E-core 的混合设计。本节固定其余变量，
 |                  16 |                     1.19 |              1.02 |       1.13 |
 |                  32 |                     1.16 |              0.98 |       1.09 |
 
-对照：`BM_ABIX_Call`（每次调用的括号 + 校验）4.16 ns，`BM_ABIX_Call_Raw`（无括号、无校验）1.14 ns。raw adapter 在每次 Guard 八次调用时已经接近裸调用下限；剩余的括号成本低于 0.1 ns/call。单次调用的 guarded 行不能读成"比 `BM_ABIX_Call` 更快"：这些循环受 locked publish 的延迟约束，普通调用里的校验工作会填进同一个窗口。
+对照：本节 5.9 采集中的 `BM_ABIX_Call`（每次调用的括号 + 校验）是加入 name `strcmp` 之前的 4.16 ns；当前 checked 调用为 5.10 ns（§5.8），bound 调用为 3.97 ns，`BM_ABIX_Call_Raw`（无括号、无校验）为 1.14 ns（§5.11）。raw adapter 在每次 Guard 八次调用时已经接近裸调用下限；剩余的括号成本低于 0.1 ns/call。单次调用的 guarded 行不能读成"比 `BM_ABIX_Call` 更快"：这些循环受 locked publish 的延迟约束，普通调用里的校验工作会填进同一个窗口。
 
 真实 guarded 路径包含每次调用的校验，因此平台高于 raw 下限：
 
@@ -655,6 +655,26 @@ LD_LIBRARY_PATH=../lib taskset -c 0-7 ./bench_all \
 - **查找、重载、伪共享仍与旧 Windows 值同档。** `HashIndex_Build/16K` 从旧 Windows 的 49.5 µs 降到 **26.8 µs**（约 1.85×，属于后续实现改动）；`Reload_SamePath` 为 3.72 µs，Linux 为 172 ns（约 21×），§5.4 的 loader 结论不变；伪共享补位在 C20 16T 下为 3.54 vs 133.4 ns（**37.7×**，旧值 31×）。
 - **workload 的方向与 Linux 一致，但 20T 绝对值要带 pin 方式。** `role_based/20T` 在 P8 最高（468.6 vs C20 422.9、E12 346.8），与 §5.7 的 Linux 顺序（451.7 / 278.3 / 258.2）相同；`synthetic_mixed/20T` 在 P8/E12 超订后跌到 36.4/26.8（C20 132.9），因为 20 个 writer 线程都在 retire/sync 点排队。`synthetic_mixed/20T` 的 C20 在多次采集间波动较大（约 83–205 Mops/s），引用时用同平台相对值，不要当固定上限。
 - **引用规则：** 本节是 Windows 单平台数据（commit `5643504`）。reader/括号与调用成本引用 §5.8（Linux）/本节（Windows）；§5.1/5.2 的 Windows 列只保留为历史基线。跨平台绝对 ns 必须注明平台；跨平台比较优先用同平台内的相对值。
+
+### 5.11 checked / bound / raw 三种调用口径（2026-12-04 刷新）
+
+`BM_ABIX_Call`、`BM_ABIX_BoundCall` 与 `BM_ABIX_Call_Raw` 回答的是三个不同问题，不能合并成一个"ABIX 调用成本"。下表来自同一台主机、同一个 commit 的一次采集，三行可以直接比较：
+
+| 路径                  | 基准                | ns/次 | 每次调用的保护                                     |
+| --------------------- | ------------------- | ----: | -------------------------------------------------- |
+| checked `call()`      | `BM_ABIX_Call`      |  5.10 | RCU 括号 + image 身份 + 名字哈希 + `strcmp` + 签名 |
+| bound `bind().call()` | `BM_ABIX_BoundCall` |  3.97 | RCU 括号 + image 身份；名字/签名只校验一次         |
+| raw `.fn`             | `BM_ABIX_Call_Raw`  |  1.14 | 无；指针只在当前 image 存活期间有效                |
+
+采集口径：Linux x86-64，Intel Core i7-14700K（20 CPU），GCC 16.2.1，Release，commit `a3bccfd`，2026-12-04，`--benchmark_repetitions=5 --benchmark_report_aggregates_only=true`，CPU-time median。本次采集时 harness 报告 CPU scaling 开启；CV 均不高于 0.10%，但绝对数只作为该主机的参考，不作为平台下限。不要把这三行与 5.1–5.6 的 2026-10-18 Windows/Linux 基线混用，也不要把 checked `call()` 与零开销直接调用对比时把 bound 或 raw 当成同一条路径。
+
+复现：
+
+```bash
+LD_LIBRARY_PATH=../lib ./bench_all \
+  --benchmark_filter='^BM_ABIX_(Call|BoundCall|Call_Raw)$' \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
 
 ## 6. 跨平台差异的来源
 
