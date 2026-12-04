@@ -62,14 +62,18 @@ def main() -> int:
     parser.add_argument("--cxx", help="C++ compiler")
     parser.add_argument("--rustc", help="Rust compiler")
     parser.add_argument("--zig", help="Zig compiler")
-    parser.add_argument("--skip-missing", action="store_true",
-                        help="return success when an optional consumer toolchain is absent")
+    parser.add_argument(
+        "--skip-missing", action="store_true", help="return success when an optional consumer toolchain is absent"
+    )
     args = parser.parse_args()
 
     try:
-        amc = find_tool(args.amc or os.environ.get("AMC"), "AMC",
-                        [str(ROOT / "build" / "Release" / "bin" / exe_name("amc")), exe_name("amc")],
-                        "amc")
+        amc = find_tool(
+            args.amc or os.environ.get("AMC"),
+            "AMC",
+            [str(ROOT / "build" / "Release" / "bin" / exe_name("amc")), exe_name("amc")],
+            "amc",
+        )
         cxx = find_tool(args.cxx, "CXX", ["clang++", "c++"], "C++ compiler")
         rustc = find_tool(args.rustc, "RUSTC", ["rustc"], "rustc")
         zig = find_tool(args.zig, "ZIG", ["zig"], "zig")
@@ -84,14 +88,14 @@ def main() -> int:
     gen = BUILD / "gen"
     gen.mkdir(parents=True)
 
-    library_name = "shapes.dll" if sys.platform == "win32" else (
-        "libshapes.dylib" if sys.platform == "darwin" else "libshapes.so")
+    library_name = (
+        "shapes.dll" if sys.platform == "win32" else ("libshapes.dylib" if sys.platform == "darwin" else "libshapes.so")
+    )
     library = BUILD / library_name
     native = [cxx, "-std=c++17", "-O2", "-DSHAPES_BUILD", "-shared"]
     if sys.platform == "win32":
         import_library = BUILD / "libshapes.dll.a"
-        native += [str(HERE / "native" / "shapes.cpp"), "-o", str(library),
-                   f"-Wl,--out-implib,{import_library}"]
+        native += [str(HERE / "native" / "shapes.cpp"), "-o", str(library), f"-Wl,--out-implib,{import_library}"]
     else:
         native += ["-fPIC", str(HERE / "native" / "shapes.cpp"), "-o", str(library)]
     run(native, label="building native/shapes.cpp -> " + library.name)
@@ -102,30 +106,62 @@ def main() -> int:
     if not artifact.is_file():
         raise SystemExit(f"amc build did not produce {artifact}")
 
-    run([amc, "generate", str(artifact), "-l", "cpp", "-o", str(gen / "amc_generated.hpp")],
-        label="amc generate -l cpp")
-    run([amc, "generate", str(artifact), "-l", "rust", "-o", str(gen)],
-        label="amc generate -l rust")
-    run([amc, "generate", str(artifact), "-l", "zig", "-o", str(gen)],
-        label="amc generate -l zig")
+    run(
+        [amc, "generate", str(artifact), "-l", "cpp", "-o", str(gen / "amc_generated.hpp")], label="amc generate -l cpp"
+    )
+    run([amc, "generate", str(artifact), "-l", "rust", "-o", str(gen)], label="amc generate -l rust")
+    run([amc, "generate", str(artifact), "-l", "zig", "-o", str(gen)], label="amc generate -l zig")
 
     # Rust and Zig use paths relative to their own file; compile the copies in
     # the build directory so `gen/amc_generated.*` resolves consistently.
     shutil.copyfile(HERE / "rust_consumer.rs", BUILD / "rust_consumer.rs")
     shutil.copyfile(HERE / "zig_consumer.zig", BUILD / "zig_consumer.zig")
 
-    run([cxx, "-std=c++17", "-O2", str(HERE / "cpp_consumer.cpp"),
-         f"-I{HERE}", f"-I{BUILD}", f"-I{ROOT / 'include'}", f"-L{BUILD}", "-lshapes",
-         "-o", str(BUILD / exe_name("cpp_consumer"))],
-        label="compiling cpp_consumer.cpp")
-    run([rustc, "--edition", "2021", "-O", str(BUILD / "rust_consumer.rs"),
-         "--cfg", "abix_link", "-L", f"native={BUILD}",
-         "-o", str(BUILD / exe_name("rust_consumer"))],
-        label="compiling rust_consumer.rs")
-    run([zig, "build-exe", str(BUILD / "zig_consumer.zig"), "-lc",
-         "-L", str(BUILD), "-lshapes",
-         "-femit-bin=" + str(BUILD / exe_name("zig_consumer"))],
-        label="compiling zig_consumer.zig")
+    run(
+        [
+            cxx,
+            "-std=c++17",
+            "-O2",
+            str(HERE / "cpp_consumer.cpp"),
+            f"-I{HERE}",
+            f"-I{BUILD}",
+            f"-I{ROOT / 'include'}",
+            f"-L{BUILD}",
+            "-lshapes",
+            "-o",
+            str(BUILD / exe_name("cpp_consumer")),
+        ],
+        label="compiling cpp_consumer.cpp",
+    )
+    run(
+        [
+            rustc,
+            "--edition",
+            "2021",
+            "-O",
+            str(BUILD / "rust_consumer.rs"),
+            "--cfg",
+            "abix_link",
+            "-L",
+            f"native={BUILD}",
+            "-o",
+            str(BUILD / exe_name("rust_consumer")),
+        ],
+        label="compiling rust_consumer.rs",
+    )
+    run(
+        [
+            zig,
+            "build-exe",
+            str(BUILD / "zig_consumer.zig"),
+            "-lc",
+            "-L",
+            str(BUILD),
+            "-lshapes",
+            "-femit-bin=" + str(BUILD / exe_name("zig_consumer")),
+        ],
+        label="compiling zig_consumer.zig",
+    )
 
     env = dict(os.environ)
     if sys.platform == "win32":

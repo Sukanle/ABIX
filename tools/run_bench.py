@@ -361,11 +361,7 @@ def run_gb(
     # Decode as UTF-8 regardless of the console locale (Windows is often GBK here).
     # Unix pins in a pre-exec hook; Windows has none, so the child is restricted
     # immediately after it is spawned.
-    preexec = (
-        functools.partial(os.sched_setaffinity, 0, set(allowed_cpus))
-        if allowed_cpus and not IS_WINDOWS
-        else None
-    )
+    preexec = functools.partial(os.sched_setaffinity, 0, set(allowed_cpus)) if allowed_cpus and not IS_WINDOWS else None
     process = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,

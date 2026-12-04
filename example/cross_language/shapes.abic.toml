@@ -7,13 +7,13 @@ language = "cpp"
 flags = ["-std=c++17"]
 files = ["native/shapes.hpp"]
 symbols = [
-    "ShapeVec",
-    "shape_add",
-    "shape_create",
-    "shape_destroy",
-    "shape_scale",
-    "shape_div",
-    "shape_live_count",
+  "ShapeVec",
+  "shape_add",
+  "shape_create",
+  "shape_destroy",
+  "shape_scale",
+  "shape_div",
+  "shape_live_count",
 ]
 
 # The library owns ShapeVec handles; the consumer must call the same release

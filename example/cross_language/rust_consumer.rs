@@ -21,9 +21,17 @@ fn main() {
 
         let mut input = ShapeVec { x: 2.0, y: 5.0 };
         let mut output = ShapeVec { x: 0.0, y: 0.0 };
-        assert_eq!(shape_scale(&mut input, 2.0, &mut output), 0, "shape_scale status");
+        assert_eq!(
+            shape_scale(&mut input, 2.0, &mut output),
+            0,
+            "shape_scale status"
+        );
         assert_eq!((output.x, output.y), (4.0, 10.0), "shape_scale result");
-        assert_ne!(shape_scale(std::ptr::null_mut(), 2.0, &mut output), 0, "shape_scale error");
+        assert_ne!(
+            shape_scale(std::ptr::null_mut(), 2.0, &mut output),
+            0,
+            "shape_scale error"
+        );
 
         let mut quotient = 0.0;
         assert_eq!(shape_div(9.0, 3.0, &mut quotient), 0, "shape_div status");

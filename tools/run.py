@@ -67,36 +67,18 @@ Examples:
 
     # Pipeline control
     pipeline = parser.add_mutually_exclusive_group()
-    pipeline.add_argument(
-        "--build-only", action="store_true", help="Build only, skip test and bench"
-    )
-    pipeline.add_argument(
-        "--test-only", action="store_true", help="Test only (full CTest), skip build and bench"
-    )
-    pipeline.add_argument(
-        "--bench-only", action="store_true", help="Bench only, skip build and test"
-    )
-    pipeline.add_argument(
-        "--build-test", action="store_true", help="Build + test, skip bench"
-    )
-    pipeline.add_argument(
-        "--build-bench", action="store_true", help="Build + bench, skip test"
-    )
+    pipeline.add_argument("--build-only", action="store_true", help="Build only, skip test and bench")
+    pipeline.add_argument("--test-only", action="store_true", help="Test only (full CTest), skip build and bench")
+    pipeline.add_argument("--bench-only", action="store_true", help="Bench only, skip build and test")
+    pipeline.add_argument("--build-test", action="store_true", help="Build + test, skip bench")
+    pipeline.add_argument("--build-bench", action="store_true", help="Build + bench, skip test")
 
     # Build options (forwarded to run_build.py)
     build_group = parser.add_argument_group("build options (forwarded to run_build.py)")
-    build_group.add_argument(
-        "--clean", action="store_true", help="Clean build directory before building"
-    )
-    build_group.add_argument(
-        "--build-type", default="Release", help="CMake build type (Release/Debug)"
-    )
-    build_group.add_argument(
-        "--generator", default="", help="CMake generator (auto-detect by default)"
-    )
-    build_group.add_argument(
-        "--with-dev", action="store_true", help="Build with development features"
-    )
+    build_group.add_argument("--clean", action="store_true", help="Clean build directory before building")
+    build_group.add_argument("--build-type", default="Release", help="CMake build type (Release/Debug)")
+    build_group.add_argument("--generator", default="", help="CMake generator (auto-detect by default)")
+    build_group.add_argument("--with-dev", action="store_true", help="Build with development features")
     build_group.add_argument(
         "--cmake-env",
         action="append",
@@ -111,19 +93,11 @@ Examples:
         metavar="KEY=VALUE",
         help="CMake cache variable (repeatable)",
     )
-    build_group.add_argument(
-        "--skip-variants", action="store_true", help="Skip DLL variant build"
-    )
-    build_group.add_argument(
-        "--skip-hotcache", action="store_true", help="Skip hotcache_dll.cpp generation"
-    )
+    build_group.add_argument("--skip-variants", action="store_true", help="Skip DLL variant build")
+    build_group.add_argument("--skip-hotcache", action="store_true", help="Skip hotcache_dll.cpp generation")
     if sys.platform == "win32":
-        build_group.add_argument(
-            "--with-msvc", action="store_true", help="Build MSVC variants (Windows)"
-        )
-        build_group.add_argument(
-            "--vs-path", default="", help="Visual Studio path (Windows)"
-        )
+        build_group.add_argument("--with-msvc", action="store_true", help="Build MSVC variants (Windows)")
+        build_group.add_argument("--vs-path", default="", help="Visual Studio path (Windows)")
 
     # Bench options (forwarded to run_bench.py)
     bench_group = parser.add_argument_group("bench options (forwarded to run_bench.py)")
@@ -178,7 +152,8 @@ Examples:
         print("  BUILD STAGE")
         print("=" * 70)
         build_args = [
-            "--build-type", args.build_type,
+            "--build-type",
+            args.build_type,
         ]
         if args.clean:
             build_args.append("--clean")

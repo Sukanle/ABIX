@@ -72,9 +72,7 @@ def expect_version_rejected(cmake, prefix, version, work, cxx):
     ]
     if cxx:
         configure.append(f"-DCMAKE_CXX_COMPILER={cxx}")
-    result = subprocess.run(
-        configure, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
-    )
+    result = subprocess.run(configure, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode == 0:
         print(f"  [FAIL] ABIX {version} request unexpectedly succeeded", file=sys.stderr)
         return False
