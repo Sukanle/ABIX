@@ -31,6 +31,8 @@
 #include <new>
 #ifdef SKL_ABIX_WINDOWS
 #  include <libloaderapi.h>
+#  include <stringapiset.h>
+#  include <winnls.h>
 #  include <winnt.h>
 #else
 #  include <dlfcn.h>
@@ -67,7 +69,49 @@ struct Image {
 namespace detail {
 inline ModuleHandle load_module(const char *path) noexcept {
 #ifdef SKL_ABIX_WINDOWS
-    return LoadLibraryA(path);
+    // The public path contract is UTF-8. LoadLibraryA reinterprets those bytes in
+    // the process ANSI code page, so a non-ASCII install directory fails to load.
+    // Convert explicitly and fail closed: an invalid UTF-8 path must not fall
+    // back to the ACP and load a different file.
+    if (path == nullptr) {
+        ABIX_LOG_ERROR("LoadLibraryW: module path is null");
+        return nullptr;
+    }
+    const int path_len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
+    if (path_len == 0) {
+        ABIX_LOG_ERROR("LoadLibraryW: '%s' is not valid UTF-8 (GetLastError()=%lu)", path,
+            static_cast<unsigned long>(GetLastError()));
+        return nullptr;
+    }
+    wchar_t stack_buffer[512];
+    constexpr int stack_capacity = static_cast<int>(sizeof(stack_buffer) / sizeof(stack_buffer[0]));
+    wchar_t *wide = stack_buffer;
+    bool temporary = false;
+    if (path_len > stack_capacity) {
+        wide = static_cast<wchar_t *>(
+            ::skl::abix::mem::alloc_array_temporary(static_cast<size_t>(path_len), sizeof(wchar_t)));
+        if (!wide) {
+            ABIX_LOG_ERROR("LoadLibraryW: out of memory converting '%s'", path);
+            return nullptr;
+        }
+        temporary = true;
+    }
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, path_len) == 0) {
+        const DWORD error = GetLastError();
+        if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
+        ABIX_LOG_ERROR("LoadLibraryW: UTF-8 conversion of '%s' failed (GetLastError()=%lu)", path,
+            static_cast<unsigned long>(error));
+        return nullptr;
+    }
+    HMODULE module = LoadLibraryW(wide);
+    if (module == nullptr) {
+        const DWORD error = GetLastError();
+        if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
+        ABIX_LOG_ERROR("LoadLibraryW('%s') failed (GetLastError()=%lu)", path, static_cast<unsigned long>(error));
+        return nullptr;
+    }
+    if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
+    return module;
 #else
     ModuleHandle m = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!m) {
