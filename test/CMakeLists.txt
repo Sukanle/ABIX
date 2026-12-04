@@ -55,6 +55,7 @@ set(ABIX_TEST_SOURCES
     dll/guarded_call_test.cpp
     dll/edge_test.cpp
     dll/lookup_test.cpp
+    dll/raw_test.cpp
     dll/reload_test.cpp
     dll/resource_test.cpp
     dll/unicode_path_test.cpp
