@@ -230,7 +230,7 @@ TEST_CASE("13.cross_crt_msvc_resource", "[cross][prompt13][msvc][resource]") {
         {
             skl::abix::dll::UniquePtr<Socket> s(*open.call("10.0.0.1", 443), close.raw().fn);
             REQUIRE(*alive.call() == 1);
-            *send_.call(s.get(), "PING");
+            (void)*send_.call(s.get(), "PING");
             char buf[16];
             memset(buf, 0, sizeof(buf));
             int got = *recv_.call(s.get(), buf, (int)sizeof(buf) - 1);

@@ -185,6 +185,35 @@ jobs:
           cmake --install build/Release --prefix "$RUNNER_TEMP/abix-install"
           test -f "$RUNNER_TEMP/abix-install/lib/cmake/ABIX/ABIXConfig.cmake"
 
+      # The cross-language example is a standalone consumer of AMC: one native
+      # library, one .abic.toml and C++/Rust/Zig consumers. Build the current
+      # AMC development line against the installed ABIX package, then run the
+      # example end to end so ABIX catches projection drift before a release.
+      - name: Build AMC for the cross-language example
+        run: |
+          AMC_SRC="$RUNNER_TEMP/amc-src"
+          AMC_BUILD="$RUNNER_TEMP/amc-build"
+          git clone --depth 1 https://github.com/Sukanle/AMC.git "$AMC_SRC"
+          LLVM_PREFIX="/usr/lib/llvm-${LLVM_VERSION}"
+          cmake -S "$AMC_SRC" -B "$AMC_BUILD" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DABIX_DIR="$RUNNER_TEMP/abix-install/lib/cmake/ABIX" \
+            -DCMAKE_PREFIX_PATH="$LLVM_PREFIX;$RUNNER_TEMP/fmt;$RUNNER_TEMP/benchmark" \
+            -DAMC_BUILD_TESTS=OFF \
+            -DAMC_BUILD_BENCHMARKS=OFF \
+            -DAMC_INSTALL=OFF \
+            -DAMC_ENABLE_LLDB_PLUGIN=OFF \
+            -DAMC_BUILD_AUE=OFF
+          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel 2
+          test -x "$AMC_BUILD/bin/amc"
+          echo "AMC_BIN=$AMC_BUILD/bin/amc" >> "$GITHUB_ENV"
+
+      - name: Run the cross-language example
+        run: |
+          python3 example/cross_language/run_example.py \
+            --amc "$AMC_BIN" \
+            --cxx "$(command -v clang++-${LLVM_VERSION})"
+
       - name: Upload test logs
         if: failure()
         uses: actions/upload-artifact@v4

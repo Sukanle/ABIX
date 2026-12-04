@@ -33,17 +33,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CURRENT_DIR = Path(__file__).resolve().parent
 
 
-def run(
-    cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None
-) -> None:
+def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
     """Run a command and raise SystemExit on failure."""
     print(f"  \033[90m{' '.join(cmd)}\033[0m")
     child_env = None if env is None else {**os.environ, **env}
     result = subprocess.run(cmd, cwd=cwd, env=child_env)
     if result.returncode != 0:
-        raise SystemExit(
-            f"Command failed (exit code {result.returncode}): {' '.join(cmd)}"
-        )
+        raise SystemExit(f"Command failed (exit code {result.returncode}): {' '.join(cmd)}")
 
 
 def parse_key_values(items: list[str], flag: str) -> dict[str, str]:
@@ -62,18 +58,10 @@ def main() -> int:
         description="Configure, build and generate DLL variants for the ABIX project",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument(
-        "--clean", action="store_true", help="Clean build directory before building"
-    )
-    parser.add_argument(
-        "--build-type", default="Release", help="CMake build type (Release/Debug)"
-    )
-    parser.add_argument(
-        "--generator", default="", help="CMake generator (auto-detect by default)"
-    )
-    parser.add_argument(
-        "--with-dev", action="store_true", help="Build with development features"
-    )
+    parser.add_argument("--clean", action="store_true", help="Clean build directory before building")
+    parser.add_argument("--build-type", default="Release", help="CMake build type (Release/Debug)")
+    parser.add_argument("--generator", default="", help="CMake generator (auto-detect by default)")
+    parser.add_argument("--with-dev", action="store_true", help="Build with development features")
     parser.add_argument(
         "--cmake-env",
         action="append",

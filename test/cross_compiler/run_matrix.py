@@ -251,7 +251,9 @@ def print_matrix(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default=PROJECT_ROOT, help="ABIX source root")
-    parser.add_argument("--build-root", default=None, help="matrix build directory (default: <root>/build/cross-compiler)")
+    parser.add_argument(
+        "--build-root", default=None, help="matrix build directory (default: <root>/build/cross-compiler)"
+    )
     parser.add_argument("--gcc", default="g++", help="GCC C++ driver")
     parser.add_argument("--clang", default="clang++", help="Clang C++ driver")
     parser.add_argument("--no-libcxx", action="store_true", help="skip the clang -stdlib=libc++ toolchain")
@@ -292,9 +294,7 @@ def main():
     try:
         for toolchain in toolchains:
             print(f"building {toolchain.name} ...", flush=True)
-            artifacts[toolchain.name] = configure_and_build(
-                root, build_root, toolchain, args.jobs, args.reuse
-            )
+            artifacts[toolchain.name] = configure_and_build(root, build_root, toolchain, args.jobs, args.reuse)
             missing = [
                 key
                 for key in ("provider", "host", "c_consumer", "runtime_rcu")

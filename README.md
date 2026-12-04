@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.4.1-orange.svg" alt="Status: 0.4.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.4.2-orange.svg" alt="Status: 0.4.2 (unstable)">
 </p>
 
 <p align="center">
@@ -247,6 +247,7 @@ The IR focuses on ABI semantics rather than source-level detail. Its serialized 
 - [`docs/abix/metadata_modes.md`](docs/abix/metadata_modes.md) — the three metadata modes
 - [`docs/abix/interface.md`](docs/abix/interface.md) — the ABIX Interface layer (non-intrusive polymorphism)
 - [`docs/abix/std.md`](docs/abix/std.md) — ABIX-STD cross-language ABI primitives
+- [`docs/abix/wasm-profile.md`](docs/abix/wasm-profile.md) — WASM projection profile; a restricted profile, not a 32-bit target
 
 ---
 
@@ -507,6 +508,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - [Metadata Modes](docs/abix/metadata_modes.md)
 - [ABIX Interface](docs/abix/interface.md)
 - [ABIX-STD](docs/abix/std.md)
+- [WASM projection profile](docs/abix/wasm-profile.md)
 - [Self-Hosting](docs/getting-started/self-hosting.md)
 
 ### Languages

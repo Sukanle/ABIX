@@ -72,9 +72,7 @@ def expect_version_rejected(cmake, prefix, version, work, cxx):
     ]
     if cxx:
         configure.append(f"-DCMAKE_CXX_COMPILER={cxx}")
-    result = subprocess.run(
-        configure, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
-    )
+    result = subprocess.run(configure, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode == 0:
         print(f"  [FAIL] ABIX {version} request unexpectedly succeeded", file=sys.stderr)
         return False
@@ -133,7 +131,7 @@ def main() -> int:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_runtime_consumer LANGUAGES C CXX)\n"
-                "find_package(ABIX 0.4.1 CONFIG REQUIRED)\n"
+                "find_package(ABIX 0.4.2 CONFIG REQUIRED)\n"
                 'if(NOT EXISTS "${ABIX_OWNER_HANDLE_JSON}")\n'
                 '  message(FATAL_ERROR "missing ABIX owner handle metadata: ${ABIX_OWNER_HANDLE_JSON}")\n'
                 "endif()\n"
@@ -200,7 +198,7 @@ def main() -> int:
 
         # v0.4.x is the current runtime/ABI line. The package version file must
         # reject the previous 0.3.x line and future 0.5.x requests, while
-        # accepting the current patch (0.4.1) request.
+        # accepting the current patch (0.4.2) request.
         if not expect_version_rejected(cmake, prefix, "0.3.4", work, args.cxx):
             return 1
         if not expect_version_rejected(cmake, prefix, "0.5.0", work, args.cxx):

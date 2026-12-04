@@ -87,6 +87,12 @@ TEST_CASE("RT-02.readers never observe a reclaimed object across advances", "[rc
     std::atomic<Probe *> slot{new Probe};
     std::atomic<bool> running{true};
     std::atomic<uint64_t> reads{0};
+    // Catch2 assertions are not safe to call from several worker threads at
+    // once. Record the outcome here and assert on the main thread after join;
+    // a real stale-epoch failure still fails the test, but without tripping
+    // Catch2's output-redirect assertion first.
+    std::atomic<bool> observed_null{false};
+    std::atomic<bool> observed_dead{false};
     // Every reader announces its first completed section, so the writer cannot
     // start retiring (and then clear `running`) before the threads have been
     // scheduled. Without this handshake a slow thread start leaves `reads` at
@@ -106,8 +112,11 @@ TEST_CASE("RT-02.readers never observe a reclaimed object across advances", "[rc
                 // is also the exit-ordering check: the last access is before
                 // exit(), so an exit store that became visible too early would
                 // let the writer reclaim the object under this reader.
-                CHECK(observed != nullptr);
-                CHECK(observed->live.load(std::memory_order_acquire));
+                if (observed == nullptr) {
+                    observed_null.store(true, std::memory_order_relaxed);
+                } else if (!observed->live.load(std::memory_order_acquire)) {
+                    observed_dead.store(true, std::memory_order_relaxed);
+                }
                 reads.fetch_add(1, std::memory_order_relaxed);
                 dom.exit();
                 if (!announced) {
@@ -134,5 +143,7 @@ TEST_CASE("RT-02.readers never observe a reclaimed object across advances", "[rc
 
     dom.synchronize_eager();
     delete slot.exchange(nullptr, std::memory_order_acq_rel);
+    CHECK_FALSE(observed_null.load(std::memory_order_relaxed));
+    CHECK_FALSE(observed_dead.load(std::memory_order_relaxed));
     CHECK(reads.load() > 0);
 }

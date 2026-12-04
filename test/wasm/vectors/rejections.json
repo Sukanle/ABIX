@@ -1,0 +1,131 @@
+{
+  "profile": "abix-wasm/1",
+  "wasm_profile_version": 1,
+  "rejections": [
+    {
+      "id": "wasm.unsupported.pointer",
+      "construct": "T*",
+      "reason": "A host pointer has no meaning in guest linear memory; use a handle or a copied span."
+    },
+    {
+      "id": "wasm.unsupported.reference",
+      "construct": "T&",
+      "reason": "A host reference is a lifetime-bound pointer; pass a value, span, or handle instead."
+    },
+    {
+      "id": "wasm.unsupported.size_t",
+      "construct": "size_t",
+      "reason": "size_t follows the host pointer width; use explicit u32 lengths in the profile."
+    },
+    {
+      "id": "wasm.unsupported.stl",
+      "construct": "std::string, std::vector, std::map, ...",
+      "reason": "STL layouts and allocators are host-specific; use string, span, or POD records."
+    },
+    {
+      "id": "wasm.unsupported.union",
+      "construct": "union",
+      "reason": "The active member is not represented in canonical bytes; use a tagged POD record in a later profile."
+    },
+    {
+      "id": "wasm.unsupported.bitfield",
+      "construct": "T field : N",
+      "reason": "Bitfield layout is compiler-specific; use explicit integer fields."
+    },
+    {
+      "id": "wasm.unsupported.vtable",
+      "construct": "virtual function / vtable",
+      "reason": "Dispatch is host-side; expose a named interface or an event instead."
+    },
+    {
+      "id": "wasm.unsupported.function_pointer",
+      "construct": "R (*)(Args...)",
+      "reason": "Guest code cannot call a host function pointer; the bridge owns the call table."
+    },
+    {
+      "id": "wasm.unsupported.borrowed_view",
+      "construct": "a view borrowed across calls",
+      "reason": "v1 copies data per call; a view cannot outlive the call that produced it."
+    },
+    {
+      "id": "wasm.unsupported.owned_view",
+      "construct": "abix_owned_str8 / abix_owned_span_*",
+      "reason": "v1 does not project owned views; copy the value or return a handle with explicit release."
+    },
+    {
+      "id": "wasm.unsupported.non_pod_record",
+      "construct": "record containing pointers, strings, spans, handles, or errors",
+      "reason": "v1 records are flat scalar POD; use top-level canonical parameters for dynamic values."
+    },
+    {
+      "id": "wasm.unsupported.non_utf8_string",
+      "construct": "string with encoding != ABIX_ENCODING_UTF8",
+      "reason": "Profile v1 accepts UTF-8 only and requires flags = 0."
+    },
+    {
+      "id": "wasm.unsupported.exception",
+      "construct": "throw / panic / RTTI across the boundary",
+      "reason": "Errors cross as EPCD values; exceptions and panics must not cross the bridge."
+    },
+    {
+      "id": "wasm.unsupported.async_event",
+      "construct": "async event or task queue",
+      "reason": "v1 events are synchronous and single-entry; async scheduling is a v0.6.0 extension."
+    },
+    {
+      "id": "wasm.unsupported.shared_memory",
+      "construct": "shared-memory large buffer",
+      "reason": "v1 copies in and out; shared-memory spans are a v0.6.0 extension."
+    },
+    {
+      "id": "wasm.unsupported.pointer_bits",
+      "construct": "target.pointer_bits != 64",
+      "reason": "ABIX targets are 64-bit; the 32-bit guest exists only inside the bridge."
+    },
+    {
+      "id": "wasm.invalid.offset",
+      "construct": "offset outside the canonical region",
+      "reason": "The bridge rejects the call before reading guest or host memory."
+    },
+    {
+      "id": "wasm.invalid.length",
+      "construct": "length that overflows offset + size",
+      "reason": "All offset/length pairs are bounds-checked in u64 before use."
+    },
+    {
+      "id": "wasm.invalid.encoding",
+      "construct": "unknown string encoding",
+      "reason": "Profile v1 accepts UTF-8 only; unknown values fail closed."
+    },
+    {
+      "id": "wasm.invalid.flags",
+      "construct": "non-zero string flags",
+      "reason": "Profile v1 requires flags = 0; nul_terminated is not used."
+    },
+    {
+      "id": "wasm.invalid.handle",
+      "construct": "unknown or forged u64 handle",
+      "reason": "The bridge looks the id up in its table and never treats it as a pointer."
+    },
+    {
+      "id": "wasm.invalid.generation",
+      "construct": "stale handle generation",
+      "reason": "A released id may be reused only with a new generation; stale uses fail closed."
+    },
+    {
+      "id": "wasm.mismatch.contract_id",
+      "construct": "wasm_contract_id differs from the loaded contract",
+      "reason": "The load gate rejects the guest before instantiation."
+    },
+    {
+      "id": "wasm.mismatch.profile_version",
+      "construct": "unknown wasm_profile_version",
+      "reason": "An unknown profile version is not guessed or downgraded."
+    },
+    {
+      "id": "wasm.mismatch.contract_version",
+      "construct": "unsupported wasm_contract_version",
+      "reason": "Compatibility is explicit; the bridge does not infer it at load time."
+    }
+  ]
+}

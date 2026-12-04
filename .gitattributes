@@ -1,0 +1,4 @@
+# Canonical WASM vectors and their .abix fixture are byte-exact inputs.
+# Keep Git from normalizing line endings or treating them as text.
+test/wasm/vectors/*.bin binary
+test/wasm/fixtures/*.abix binary

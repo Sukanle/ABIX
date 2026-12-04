@@ -9,6 +9,8 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 - Windows: `dll::Object::load` converts the UTF-8 path to UTF-16 and calls `LoadLibraryW`, so modules under non-ASCII (for example Chinese or Japanese) install directories load. Invalid UTF-8 fails closed with `load_failed` and never falls back to the ANSI code page; `GetLastError()` is logged for conversion and load failures.
 - tests: `test/dll/unicode_path_test.cpp` copies the `math_dll` fixture into a non-ASCII temporary directory and checks load plus call on every platform, and checks that an invalid UTF-8 path fails without crashing. This keeps the loader from regressing to the `A` API.
 - cmake: `lease_api.json` now points at `SKL/ABIX/Interface/OwnerLeaseABI.h`, matching the header the installed package actually ships.
+- Windows CI: the MSVC `resource_dll` variant now links a generated import library for `libabix-runtime-rcu`, so `RefPtr`'s `abix_allocator_alloc/free` references resolve and the cross-CRT resource test is built again. The tools are resolved next to `cl.exe` instead of relying on `PATHEXT` in the MinGW child environment.
+- tests: the RT-02 stress case records reader failures in atomics and asserts on the main thread after join, avoiding Catch2's non-thread-safe output redirection and making a real stale-epoch failure visible.
 
 ### Documentation
 
@@ -16,6 +18,8 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 - `DLL/Function.h` comments now name `call()` instead of the non-existent `operator()`.
 - `docs/abix/api.md` / `api_zh.md` and `docs/benchmark/benchmark.md` / `benchmark_zh.md` quote checked `call()`, bound `bind().call()` and raw `.fn` as separate rows (5.10 / 3.97 / 1.14 ns on the Linux x86-64 reference host, commit `a3bccfd`, GCC 16.2.1). The collection notes state the platform, compiler, commit and CPU-scaling caveat instead of mixing the pre-`strcmp` 4.16 ns checked value with the bound path.
 - `docs/abix/std.md` / `std_zh.md` state the canonical owned-string naming: `abix_owned_str8` is the dynamic owned view, `abix_owned_text_<enc>` is the typed owned view, and `abix_owned_str_utf8` is a transitional alias of `abix_owned_str8`.
+- `docs/abix/wasm-profile.md` / `wasm-profile_zh.md` define the WASM projection profile v1: a restricted canonical value ABI (scalars, UTF-8 strings, spans, flat POD records, handles, EPCD errors, results, interfaces and a single event entry), the WASM-safe subset and fail-closed diagnostics, handle/bridge semantics, and the `wasm_contract_id` load gate. WASM remains a profile, not a target: `target.pointer_bits` stays `64`, `SKL_ABIX_FORMAT_VERSION` stays `400000`, and no public `abix_wasm_*` API is added. `test/wasm/` pins a format-`400000` `.abix` fixture, canonical byte vectors and rejection ids; it has no runtime dependency and is not wired into CMake or `ctest`.
+- `.agents/skills/` gains the source-grounded ABIX adoption skills: the `abix` entry point, component selection, standalone Interface adoption, the incremental refactor playbook and ABI governance, with supporting reference notes and an index in `.agents/README.md`.
 
 ### Added
 
@@ -51,6 +55,9 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 
 ### Changed
 
+- Windows loadable modules stay in `bin` next to the executables; non-Windows plugin shared libraries move to `lib` like the rest of the build artifacts, while Windows import/static libraries stay in `lib`. `dll_path()` resolves both layouts without probing the filesystem in timed reload loops.
+- The Linux CI job now builds the current AMC development line against the installed ABIX package and runs `example/cross_language` end to end with the generated C++, Rust and Zig projections.
+- Repository tooling now uses `prek.toml` instead of `.pre-commit-config.yaml`, and the Markdown, Python, TOML, Rust and C/C++ sources were reformatted by the shared hooks. This is tooling and formatting only; no runtime, ABI or public API semantics change.
 - `rcu::Domain::instance()` caches the process-wide pointer once per image, and `rcu::Domain::exit()` publishes quiescence with a release store. On the reference host `BM_ABIX_Call` moves from 9.09 ns to 4.16 ns (5.10 ns after the name `strcmp`) and `BM_EBR_EnterExit` from 6.42 ns to 4.73 ns.
 - `dll::Function` now holds its read-side section in a `rcu::LockGuard` internally; the public call semantics are unchanged.
 - README, roadmap, competitors and API docs now describe the fixed/reusable reader table, the 0.4.0 version and the checked/raw interface binding split instead of the pre-0.4 reader model.

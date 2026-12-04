@@ -101,7 +101,10 @@ const POINTER_SIZE: usize = core::mem::size_of::<*const u8>();
 const STRING_LEN_OFFSET: usize = align_up(POINTER_SIZE, core::mem::align_of::<u64>());
 const STRING_ENCODING_OFFSET: usize = align_up(STRING_LEN_OFFSET + 8, core::mem::align_of::<u32>());
 const STRING_FLAGS_OFFSET: usize = STRING_ENCODING_OFFSET + 4;
-const STRING_ALIGN: usize = max(max(POINTER_SIZE, core::mem::align_of::<u64>()), core::mem::align_of::<u32>());
+const STRING_ALIGN: usize = max(
+    max(POINTER_SIZE, core::mem::align_of::<u64>()),
+    core::mem::align_of::<u32>(),
+);
 const STRING_SIZE: usize = align_up(STRING_FLAGS_OFFSET + 4, STRING_ALIGN);
 
 const _: () = assert!(core::mem::size_of::<AbixOptionalI32>() == 12);
@@ -131,18 +134,21 @@ const _: () = assert!(core::mem::offset_of!(AbixOwnerHandle, object) == 0);
 const _: () = assert!(core::mem::offset_of!(AbixOwnerHandle, mode) == POINTER_SIZE);
 const _: () = assert!(core::mem::offset_of!(AbixOwnerHandle, flags) == POINTER_SIZE + 4);
 const _: () = assert!(POINTER_SIZE != 8 || core::mem::offset_of!(AbixOwnerHandle, destroy) == 16);
-const _: () = assert!(POINTER_SIZE != 8 || core::mem::offset_of!(AbixOwnerHandle, module_instance) == 24);
+const _: () =
+    assert!(POINTER_SIZE != 8 || core::mem::offset_of!(AbixOwnerHandle, module_instance) == 24);
 const _: () = assert!(POINTER_SIZE != 8 || core::mem::size_of::<AbixOwnerHandle>() == 32);
 const _: () = assert!(POINTER_SIZE != 8 || core::mem::align_of::<AbixOwnerHandle>() == 8);
 
 const _: () = assert!(core::mem::offset_of!(AbixOwnedStr, view) == 0);
-const _: () = assert!(core::mem::offset_of!(AbixOwnedStr, owner) == core::mem::size_of::<AbixStrUtf8>());
+const _: () =
+    assert!(core::mem::offset_of!(AbixOwnedStr, owner) == core::mem::size_of::<AbixStrUtf8>());
 const _: () = assert!(
     core::mem::size_of::<AbixOwnedStr>()
         == core::mem::size_of::<AbixStrUtf8>() + core::mem::size_of::<AbixOwnerHandle>()
 );
 const _: () = assert!(core::mem::offset_of!(AbixOwnedSpanI32, view) == 0);
-const _: () = assert!(core::mem::offset_of!(AbixOwnedSpanI32, owner) == core::mem::size_of::<AbixSpanI32>());
+const _: () =
+    assert!(core::mem::offset_of!(AbixOwnedSpanI32, owner) == core::mem::size_of::<AbixSpanI32>());
 const _: () = assert!(
     core::mem::size_of::<AbixOwnedSpanI32>()
         == core::mem::size_of::<AbixSpanI32>() + core::mem::size_of::<AbixOwnerHandle>()
@@ -188,7 +194,10 @@ fn main() {
             value: 7,
         };
         assert_eq!(conformance_optional_valid(invalid_discriminant), 0);
-        assert_eq!(conformance_optional_read(invalid_discriminant, &mut value), -1);
+        assert_eq!(
+            conformance_optional_read(invalid_discriminant, &mut value),
+            -1
+        );
         assert_eq!(conformance_optional_valid(invalid_reserved), 0);
         assert_eq!(conformance_optional_read(invalid_reserved, &mut value), -1);
 
@@ -218,7 +227,10 @@ fn main() {
         assert!(!owned_text.view.data.is_null());
         assert_eq!(owned_text.view.len, 5);
         assert_eq!(owned_text.view.flags, 0);
-        assert_eq!(owned_text.owner.object, owned_text.view.data as *mut core::ffi::c_void);
+        assert_eq!(
+            owned_text.owner.object,
+            owned_text.view.data as *mut core::ffi::c_void
+        );
         assert_eq!(owned_text.owner.mode, 1);
         assert!(owned_text.owner.destroy.is_some());
         assert_eq!(conformance_owned_live_count(), 1);
@@ -231,7 +243,10 @@ fn main() {
         assert_eq!(owned_numbers.view.data.read(), 4);
         assert_eq!(owned_numbers.view.data.add(1).read(), 5);
         assert_eq!(owned_numbers.view.data.add(2).read(), 6);
-        assert_eq!(owned_numbers.owner.object, owned_numbers.view.data as *mut core::ffi::c_void);
+        assert_eq!(
+            owned_numbers.owner.object,
+            owned_numbers.view.data as *mut core::ffi::c_void
+        );
         assert_eq!(owned_numbers.owner.mode, 1);
         assert!(owned_numbers.owner.destroy.is_some());
         assert_eq!(conformance_owned_live_count(), 1);

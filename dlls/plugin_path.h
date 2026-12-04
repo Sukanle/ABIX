@@ -6,11 +6,12 @@
 #ifndef SKL_ABIX_DLLS_PLUGIN_PATH_H
 #define SKL_ABIX_DLLS_PLUGIN_PATH_H
 
-// Locating and loading the plugin modules built from the `dlls/` sources. They
-// are staged next to the test/benchmark executables by the build, so the path
-// is resolved relative to the running executable rather than the process
-// working directory. Shared by test/test_common.hpp and bench/bench_common.hpp
-// so both agree on where a plugin lives.
+// Locating and loading the plugin modules built from the `dlls/` sources.
+// Windows DLLs are staged next to the test/benchmark executables; non-Windows
+// shared libraries stay in the sibling lib directory. Both cases are resolved
+// relative to the running executable rather than the process working directory.
+// Shared by test/test_common.hpp and bench/bench_common.hpp so both agree on
+// where a plugin lives.
 //
 // `load_plugin` is deliberately framework-agnostic: it only resolves and loads,
 // and leaves the reporting to the caller (a Catch2 REQUIRE, or a benchmark's
@@ -80,14 +81,22 @@ inline std::string getExecutablePath() {
 #endif
 }
 
-// Path of the plugin module `name` (e.g. "hotcache_dll") that sits next to the
-// running executable. Advancing past the last separator (instead of truncating
-// at it) keeps the trailing separator, so `substr` can be concatenated directly.
+// Path of the plugin module `name` (e.g. "hotcache_dll"). Windows DLLs sit next
+// to the running executable; non-Windows shared libraries are in the sibling
+// lib directory. Advancing past the last separator (instead of truncating at
+// it) keeps the trailing separator, so `substr` can be concatenated directly.
+// The path is computed without probing the filesystem: reload benchmarks call
+// this inside their timed loop.
 inline std::string dll_path(const char *name) {
     const std::string exepath = getExecutablePath();
     const size_t sep = exepath.find_last_of(SKL_ABIX_PATHSEPARATOR);
     if (sep == std::string::npos) return std::string(name) + SKL_ABIX_DLL_SUFFIX;
-    return exepath.substr(0, sep + 1) + name + SKL_ABIX_DLL_SUFFIX;
+    const std::string exe_dir = exepath.substr(0, sep + 1);
+#ifdef SKL_ABIX_WINDOWS
+    return exe_dir + name + SKL_ABIX_DLL_SUFFIX;
+#else
+    return exe_dir + ".." + SKL_ABIX_PATHSEPARATOR + "lib" + SKL_ABIX_PATHSEPARATOR + name + SKL_ABIX_DLL_SUFFIX;
+#endif
 }
 
 // Loads the plugin module `name` into `lib`, which must outlive the caller's
@@ -97,7 +106,9 @@ inline std::string dll_path(const char *name) {
 inline bool load_plugin(skl::abix::dll::Object &lib, const char *name, std::string &reason) {
     const std::string path = dll_path(name);
     if (lib.load(path.c_str())) return true;
-    reason = "cannot load plugin '" + path + "': the build stages plugins next to the binaries, rebuild or re-run";
+    reason = "cannot load plugin '"
+           + path
+           + "': the build stages DLLs in bin and shared libraries in lib, rebuild or re-run";
     return false;
 }
 

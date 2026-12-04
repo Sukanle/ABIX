@@ -1,0 +1,18 @@
+[metadata]
+build_id = "0X00000000000000000000000000000000"
+metadata_id = "0Xf8f892fa9e71a205281c99cdc73e4301"
+abi_version = 1
+hash_algorithm = 0
+hash_version = 1
+type_count = 2
+field_count = 2
+function_count = 2
+parameter_count = 4
+symbol_count = 0
+has_names = 1
+has_hash_index = 2
+generated_by = "AMC"
+[package]
+name = "abix_wasm_fixture"
+version = "1.0"
+abi_hash = "0X547f888792e5210863c346191a96c3a9"

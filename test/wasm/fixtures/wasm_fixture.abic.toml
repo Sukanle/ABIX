@@ -1,0 +1,12 @@
+[package]
+name = "abix_wasm_fixture"
+version = "1.0"
+
+[[import]]
+language = "cpp"
+flags = ["-std=c++17"]
+files = ["wasm_fixture.hpp"]
+symbols = ["AbixWasmPoint", "abix_wasm_add", "abix_wasm_make_point"]
+
+[[export]]
+output = "abix_wasm_fixture.abix"

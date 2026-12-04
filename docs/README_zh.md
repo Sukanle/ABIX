@@ -74,6 +74,7 @@ graph TD
 | [interface_zh.md](abix/interface_zh.md)           | [interface.md](abix/interface.md)           | Interface 层：契约、代理、发现与 Owner ABI         |
 | [lease_zh.md](abix/lease_zh.md)                   | [lease.md](abix/lease.md)                   | 跨语言 Lease C ABI 与 Host-owned registry          |
 | [std_zh.md](abix/std_zh.md)                       | [std.md](abix/std.md)                       | ABIX-STD 跨语言 ABI 原语                           |
+| [wasm-profile_zh.md](abix/wasm-profile_zh.md)     | [wasm-profile.md](abix/wasm-profile.md)     | WASM 投影 profile（0.4.x 仅规范；不是 target）     |
 | [safety_zh.md](abix/safety_zh.md)                 | [safety.md](abix/safety.md)                 | S1/S2 safety metadata 决策与 checked/enforced 边界 |
 | [metadata_modes_zh.md](abix/metadata_modes_zh.md) | [metadata_modes.md](abix/metadata_modes.md) | 三种元数据模式：Debug / Release / RelWithDebInfo   |
 
