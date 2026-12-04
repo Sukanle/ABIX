@@ -57,7 +57,7 @@ bool optional_header_valid(const abix_optional_i32 &value) noexcept {
 
 bool result_header_valid(const abix_result_i32 &value) noexcept { return value.reserved == 0; }
 
-bool string_header_valid(const abix_str_utf8 &value) noexcept {
+bool string_header_valid(const abix_str8 &value) noexcept {
     if (value.flags != 0) {
         return false;
     }
@@ -108,13 +108,13 @@ CONFORMANCE_API int32_t conformance_result_read(abix_result_i32 value, int32_t *
     return 0;
 }
 
-CONFORMANCE_API abix_str_utf8 conformance_greeting() {
+CONFORMANCE_API abix_str8 conformance_greeting() {
     return {kGreeting, 5, static_cast<uint32_t>(abix_std::Encoding::utf8), 0};
 }
 
-CONFORMANCE_API int32_t conformance_string_valid(abix_str_utf8 value) { return string_header_valid(value) ? 1 : 0; }
+CONFORMANCE_API int32_t conformance_string_valid(abix_str8 value) { return string_header_valid(value) ? 1 : 0; }
 
-CONFORMANCE_API int64_t conformance_string_len(abix_str_utf8 value) {
+CONFORMANCE_API int64_t conformance_string_len(abix_str8 value) {
     return string_header_valid(value) ? static_cast<int64_t>(value.len) : -1;
 }
 

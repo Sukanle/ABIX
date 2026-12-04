@@ -81,10 +81,9 @@ ABIX_STR_DEFINE_OWNED_TEXT(abix_owned_text_utf16be, abix_text_utf16be);
 ABIX_STR_DEFINE_OWNED_TEXT(abix_owned_text_utf32le, abix_text_utf32le);
 ABIX_STR_DEFINE_OWNED_TEXT(abix_owned_text_utf32be, abix_text_utf32be);
 
-// Transitional aliases.  abix_owned_str_utf8 names the dynamic owned view;
-// new code uses abix_owned_text_utf8.
+// Convenience spelling for the dynamic owned view. New code uses
+// abix_owned_text_utf8 when it means UTF-8 text specifically.
 typedef abix_owned_str8 abix_owned_str;
-typedef abix_owned_str8 abix_owned_str_utf8;
 
 #define ABIX_STR_ASSERT_OWNED_LAYOUT(name, view_type)                                                                 \
     ABIX_STR_STATIC_ASSERT(offsetof(name, view) == 0, #name " view offset");                                          \

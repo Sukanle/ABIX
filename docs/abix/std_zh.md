@@ -153,7 +153,7 @@ pub fn abix_view_rev_i32_to_abix_span_i32(value: abix_view_rev_i32) -> abix_span
 
 ## 第二个原语：string view
 
-`abix_str8` 是 `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`，对 `string-view` 契约做 lowering。`abix_str8/16/32` 是规范的动态 view；`abix_text_<enc>` 是单一编码的 typed view。`abix_str_utf8` 在 0.4.0 窗口内是动态 `abix_str8` 的过渡别名：
+`abix_str8` 是 `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`，对 `string-view` 契约做 lowering。`abix_str8/16/32` 是规范的动态 view；`abix_text_<enc>` 是单一编码的 typed view。过渡别名 `abix_str_utf8` 已在 0.5.0 移除；动态宽度字符串用 `abix_str8`，UTF-8 文本用 `abix_text_utf8`：
 
 ```text
 0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be
@@ -219,7 +219,7 @@ abix_owned_span_i32
 abix_owned_span_<ContainerElement>
 ```
 
-`abix_owned_str8/16/32` 是规范的动态 owned view；`abix_owned_text_<enc>` 是单一编码的 typed owned view。`abix_owned_str_utf8` 是动态 `abix_owned_str8` 的过渡别名（不是 `abix_owned_text_utf8`），在 0.5.0 移除。新代码表达 UTF-8 文本时用 `abix_owned_text_utf8`，表达动态宽度字符串时用 `abix_owned_str8`。
+`abix_owned_str8/16/32` 是规范的动态 owned view；`abix_owned_text_<enc>` 是单一编码的 typed owned view。过渡别名 `abix_owned_str_utf8` 已在 0.5.0 移除；表达 UTF-8 文本时用 `abix_owned_text_utf8`，表达动态宽度字符串时用 `abix_owned_str8`。
 
 - `view` 可以直接传给任何 `abix_str` / `abix_span<T>` 参数，不需要复制。
 - 消费者通过 `owner.destroy(owner.object)` 恰好释放一次底层分配。
@@ -231,7 +231,7 @@ abix_owned_span_<ContainerElement>
 - 源码类型：`skl::abix::owner::handle`（C++）/ `abix_owner_handle`（C）
 - 规范 C 类型：`abix_owner_handle`
 - 生成实例：`abix_owner_<Type>`
-- owned 实例：`abix_owned_str8/16/32`（动态）、`abix_owned_text_<enc>`（typed）、`abix_owned_span_i32`、`abix_owned_span_<Type>`；`abix_owned_str_utf8` 是 `abix_owned_str8` 的过渡别名
+- owned 实例：`abix_owned_str8/16/32`（动态）、`abix_owned_text_<enc>`（typed）、`abix_owned_span_i32`、`abix_owned_span_<Type>`
 - 运行时：C++ 用 `owner::guard`；Rust/Zig 用生成的 wrapper
 - destroy 必须来自创建模块；release 前必须持有 `abix_lease`
 - 不新增裸 destroy 函数指针 ABI

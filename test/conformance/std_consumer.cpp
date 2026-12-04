@@ -22,9 +22,9 @@ int32_t conformance_optional_read(abix_optional_i32 value, int32_t *out);
 abix_result_i32 conformance_result(int32_t value);
 int32_t conformance_result_valid(abix_result_i32 value);
 int32_t conformance_result_read(abix_result_i32 value, int32_t *out);
-abix_str_utf8 conformance_greeting();
-int32_t conformance_string_valid(abix_str_utf8 value);
-int64_t conformance_string_len(abix_str_utf8 value);
+abix_str8 conformance_greeting();
+int32_t conformance_string_valid(abix_str8 value);
+int64_t conformance_string_len(abix_str8 value);
 abix_span_i32 conformance_numbers();
 int64_t conformance_sum(abix_span_i32 values);
 abix_owned_str conformance_owned_greeting();
@@ -42,8 +42,8 @@ static_assert(offsetof(abix_result_i32, status) == 0, "C++ result_i32 layout");
 static_assert(offsetof(abix_result_i32, reserved) == 4, "C++ result_i32 layout");
 static_assert(offsetof(abix_result_i32, value) == 8, "C++ result_i32 layout");
 
-static_assert(sizeof(abix_str_utf8) == abix_std::abix_str_size<char>(), "C++ string layout");
-static_assert(offsetof(abix_str_utf8, flags) == abix_std::abix_str_flags_offset<char>(), "C++ string layout");
+static_assert(sizeof(abix_str8) == abix_std::abix_str_size<char>(), "C++ string layout");
+static_assert(offsetof(abix_str8, flags) == abix_std::abix_str_flags_offset<char>(), "C++ string layout");
 
 static_assert(sizeof(abix_callback) == 2 * sizeof(void *), "C++ callback layout");
 static_assert(sizeof(abix_callback_owned) == 3 * sizeof(void *) + 8, "C++ owned callback layout");
@@ -54,8 +54,8 @@ static_assert(offsetof(abix_owner_handle, flags) == sizeof(void *) + 4, "C++ own
 static_assert(sizeof(void *) != 8 || sizeof(abix_owner_handle) == 32, "C++ owner handle layout");
 
 static_assert(offsetof(abix_owned_str, view) == 0, "C++ owned string layout");
-static_assert(offsetof(abix_owned_str, owner) == sizeof(abix_str_utf8), "C++ owned string layout");
-static_assert(sizeof(abix_owned_str) == sizeof(abix_str_utf8) + sizeof(abix_owner_handle), "C++ owned string layout");
+static_assert(offsetof(abix_owned_str, owner) == sizeof(abix_str8), "C++ owned string layout");
+static_assert(sizeof(abix_owned_str) == sizeof(abix_str8) + sizeof(abix_owner_handle), "C++ owned string layout");
 
 static_assert(offsetof(abix_owned_span_i32, view) == 0, "C++ owned span layout");
 static_assert(offsetof(abix_owned_span_i32, owner) == sizeof(abix_span_i32), "C++ owned span layout");
@@ -91,11 +91,11 @@ int main() {
         return 6;
     }
 
-    const abix_str_utf8 greeting = conformance_greeting();
+    const abix_str8 greeting = conformance_greeting();
     if (!conformance_string_valid(greeting) || conformance_string_len(greeting) != 5) {
         return 7;
     }
-    abix_str_utf8 invalid_string = greeting;
+    abix_str8 invalid_string = greeting;
     invalid_string.flags = 1;
     if (conformance_string_valid(invalid_string) || conformance_string_len(invalid_string) != -1) {
         return 8;
