@@ -292,10 +292,10 @@ set(SKL_ABIX_INC_DIR ${SKL_ABIX_PROJ_DIR}/include)
 
 # Build layout for ABIX's own library artifacts (shared, static and Windows
 # import libraries): build/<config>/lib. Executables stay in build/<config>/bin.
-# Test/benchmark plugins are built directly into bin as well, next to the
-# executables that load them, so there is no separate staging copy.
-# One exception: the runtime DLLs on Windows are loadable modules with no
-# RUNPATH, so abix_add_runtime_library writes them to bin too (see below).
+# Loadable modules follow the platform loader: Windows DLLs and test/benchmark
+# plugins go to bin next to the executables; non-Windows shared libraries stay in
+# lib like the rest of the build artifacts. `dll_path()` searches both locations
+# so the tests and benchmarks find plugins on every platform.
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
@@ -571,6 +571,16 @@ function(abi_add_dll name)
     add_library(${name} SHARED ${SKL_ABIX_PROJ_DIR}/dlls/${name}.cpp)
     target_include_directories(${name} PRIVATE ${SKL_ABIX_INC_DIR})
     target_link_libraries(${name} PRIVATE MICS::MICS libabix-runtime)
+    # Windows loadable modules (DLLs) must sit next to the executable because the
+    # loader has no RUNPATH; non-Windows shared libraries stay in lib. Import and
+    # static libraries are not loaded by the OS, so they always stay in lib.
+    if(WIN32)
+        set(_abix_dll_runtime_dir ${CMAKE_BINARY_DIR}/bin)
+        set(_abix_dll_library_dir ${CMAKE_BINARY_DIR}/bin)
+    else()
+        set(_abix_dll_runtime_dir ${CMAKE_BINARY_DIR}/bin)
+        set(_abix_dll_library_dir ${CMAKE_BINARY_DIR}/lib)
+    endif()
     set_target_properties(
         ${name}
         PROPERTIES
@@ -579,11 +589,11 @@ function(abi_add_dll name)
             OUTPUT_NAME
             ${name}
             RUNTIME_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/bin
+            ${_abix_dll_runtime_dir}
             LIBRARY_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/bin
+            ${_abix_dll_library_dir}
             ARCHIVE_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/bin
+            ${CMAKE_BINARY_DIR}/lib
             CXX_VISIBILITY_PRESET
             hidden
             VISIBILITY_INLINES_HIDDEN

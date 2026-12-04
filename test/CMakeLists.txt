@@ -1,8 +1,9 @@
 set(TEST_PROJ_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 set(TEST_INC_DIR ${SKL_ABIX_INC_DIR} ${TEST_PROJ_DIR} ${TEST_PROJ_DIR}/common)
 
-# Configure one Catch2 executable. Plugins are built directly into bin next to
-# the executables that load them.
+# Configure one Catch2 executable. Windows plugins are built into bin next to
+# the executables that load them; non-Windows plugins stay in lib and are found
+# through dll_path().
 function(abi_configure_test_target name)
     target_include_directories(${name} PRIVATE ${TEST_INC_DIR})
     target_link_libraries(${name} PRIVATE Catch2::Catch2WithMain MICS::MICS libabix-runtime)
