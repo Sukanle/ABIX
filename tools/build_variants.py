@@ -216,7 +216,21 @@ def run_msvc(cmd: list[str], env: dict[str, str]) -> None:
         raise RuntimeError(f"exit code {result.returncode}")
 
 
-def msvc_runtime_import_library(env: dict[str, str], build_type: str) -> Path | None:
+def msvc_tool_next_to_cl(cl: str, env: dict[str, str], name: str) -> str | None:
+    """Locate an MSVC tool next to cl.exe, then on PATH.
+
+    The VsDevCmd environment puts cl.exe on PATH, but the Python child process
+    may not inherit PATHEXT in a MinGW shell, so an unqualified `dumpbin` can
+    fail to start. Resolve the full .exe path from cl's directory first.
+    """
+    sibling = Path(cl).with_name(f"{name}.exe")
+    if sibling.is_file():
+        return str(sibling)
+    path = env.get("PATH", "")
+    return which_in_path(path, f"{name}.exe") or which_in_path(path, name)
+
+
+def msvc_runtime_import_library(cl: str, env: dict[str, str], build_type: str) -> Path | None:
     """Create an MSVC import library for the MinGW-built ABIX runtime.
 
     `resource_dll` uses `RefPtr`, which calls the process-wide
@@ -230,8 +244,13 @@ def msvc_runtime_import_library(env: dict[str, str], build_type: str) -> Path | 
         print(f"  [Warning] runtime DLL not found for the MSVC import library: {runtime_dll}")
         return None
 
+    dumpbin = msvc_tool_next_to_cl(cl, env, "dumpbin")
+    if dumpbin is None:
+        print("  [Warning] dumpbin.exe not found next to cl.exe or on PATH")
+        return None
+
     result = subprocess.run(
-        ["dumpbin", "/nologo", "/exports", str(runtime_dll)],
+        [dumpbin, "/nologo", "/exports", str(runtime_dll)],
         env=env,
         capture_output=True,
         text=True,
@@ -262,9 +281,13 @@ def msvc_runtime_import_library(env: dict[str, str], build_type: str) -> Path | 
         "LIBRARY libabix-runtime-rcu.dll\nEXPORTS\n" + "".join(f"    {name}\n" for name in names),
         encoding="utf-8",
     )
+    lib_tool = msvc_tool_next_to_cl(cl, env, "lib")
+    if lib_tool is None:
+        print("  [Warning] lib.exe not found next to cl.exe or on PATH")
+        return None
     lib = out_dir / "libabix-runtime-rcu.lib"
     try:
-        run_msvc(["lib", "/nologo", f"/def:{def_file}", f"/out:{lib}", "/machine:x64"], env)
+        run_msvc([lib_tool, "/nologo", f"/def:{def_file}", f"/out:{lib}", "/machine:x64"], env)
     except RuntimeError as exc:
         print(f"  [Warning] could not create the MSVC import library: {exc}")
         return None
@@ -335,7 +358,7 @@ def build_msvc_variants(vs_path: str | None, build_type: str) -> None:
         return
     print(f"  cl: {cl}")
 
-    runtime_import = msvc_runtime_import_library(environment, build_type)
+    runtime_import = msvc_runtime_import_library(cl, environment, build_type)
     for dll_name, src_name, link_libs in MSVC_VARIANTS:
         variant_libs = list(link_libs)
         if dll_name == "resource_dll" and runtime_import is not None:
