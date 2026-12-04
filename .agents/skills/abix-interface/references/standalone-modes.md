@@ -38,7 +38,7 @@ This reference answers one question: **what do I need to include and link?**
 ### Runtime package
 
 ```cmake
-find_package(ABIX 0.4 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.5 CONFIG REQUIRED COMPONENTS runtime)
 target_link_libraries(app PRIVATE ABIX::runtime)
 ```
 

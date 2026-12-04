@@ -2,7 +2,45 @@
 
 All notable changes to ABIX are recorded here. Older releases are available in the GitHub release history.
 
-## Unreleased
+## v0.5.0 — Loader API cleanup and raw mode (2026-12-05)
+
+### Breaking
+
+- `dll::Object::load` / `reload` / `unload` now return `Status` directly; the `bool` + `Status&` overloads are removed. `if (lib.load(path))` keeps working through `Status::operator bool`, while `bool ok = lib.load(...)` must become `Status ok = ...` or an `if`.
+- `dll::Object::load` takes `LoadOptions { mode, lazy, global, nodelete }`. The defaults are the historical contract-only, `NOW | LOCAL` load.
+- The old `dll::RawFunction<FnPtr>` pointer view is renamed `dll::RawPointer<FnPtr>`; `Function::raw()` returns the new name. The name `RawFunction<Sig>` now belongs to the callable raw handle.
+- `Object::resolve(name)` is renamed `Object::find_symbol(name)`. Use `resolve_raw<Sig>(name)` for the typed, lifetime-checked raw lookup.
+- ABIX-STD removes the transitional `abix_str_utf8` and `abix_owned_str_utf8` aliases. Use `abix_str8` / `abix_owned_str8` for dynamic-width values, or `abix_text_utf8` / `abix_owned_text_utf8` for UTF-8 text. AMC-generated code must be on the matching 0.5.0 line.
+- The package version is now `0.5.0` with `SameMinorVersion`: `find_package(ABIX 0.5.0)` succeeds, while `0.4.x` and `0.6.x` requests fail.
+- `.abix` format remains `400000`; `libabix-runtime` remains ABI/soname `2`; the C ABI is unchanged.
+
+#### Migration table
+
+| 0.4.0                                                     | 0.5.0                                                 |
+| --------------------------------------------------------- | ----------------------------------------------------- |
+| `dll::RawFunction<FnPtr>` (returned by `Function::raw()`) | `dll::RawPointer<FnPtr>`                              |
+| `Object::resolve(name)`                                   | `Object::find_symbol(name)`                           |
+| `bool load(path, Status&)`                                | `Status load(path, const LoadOptions& = {})`          |
+| `bool reload(path, Status&)`                              | `Status reload(path)` / `reload(path, options)`       |
+| `bool unload(Status&)`                                    | `Status unload()`                                     |
+| —                                                         | `Object::resolve_raw<Sig>(name)` → `RawFunction<Sig>` |
+| `abix_str_utf8`                                           | `abix_str8` (or `abix_text_utf8`)                     |
+| `abix_owned_str_utf8`                                     | `abix_owned_str8` (or `abix_owned_text_utf8`)         |
+
+### Added
+
+- `dll::LoadMode { contract, raw, automatic }` and `dll::LoadOptions { mode, lazy, global, nodelete }`. `lazy` maps to `RTLD_LAZY` on POSIX and is a no-op on Windows; `global` maps to `RTLD_GLOBAL`; `nodelete` maps to `RTLD_NODELETE` or pins the Windows module.
+- `dll::RawFunction<Sig>`: a callable, RCU-protected raw handle with `call` / `try_call` / guarded variants / `valid()`. It pins `Control`, so `unload()` returns `stale_handle` while it is alive, and a reload makes it fail with `table_changed`.
+- `Object::resolve_raw<Sig>(name)` performs the lookup inside an RCU read-side section and returns `StatusOr<RawFunction<Sig>>`; missing symbols use `not_found`.
+- `Object::load_mode()` and `Object::is_degraded()` expose the actual mode and whether `automatic` fell back to raw. A malformed table is a hard `load_failed`, never a fallback.
+- Raw-mode fixtures `raw_dll` (no table) and `raw_bad_table_dll` (malformed getter), plus `test/dll/raw_test.cpp` covering raw calls, guarded calls, reload invalidation, handle pinning, automatic fallback, option mapping and concurrent reads.
+- `LoadOptions` is persisted on `Control` and inherited by `reload(path)`, so a raw object stays raw across reloads.
+
+### Fixed
+
+- Windows `nodelete` pins the loaded module with `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)`; a pin failure unloads the module and fails the load instead of silently ignoring the option.
+
+## v0.4.1 — Windows UTF-8 loader and documentation fixes (2026-12-04)
 
 ### Fixed
 

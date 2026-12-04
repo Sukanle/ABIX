@@ -321,7 +321,7 @@ python3 tools/freestanding_size.py \
 | --------------------- | -------------------------------------------------------------------------------------------- |
 | `none`                | 无错误                                                                                       |
 | `not_loaded`          | DLL 未加载                                                                                   |
-| `not_found`           | 导出表中未找到函数名                                                                         |
+| `not_found`           | 导出表中未找到函数名，或 raw 符号不存在                                                      |
 | `sig_mismatch`        | 签名哈希不匹配                                                                               |
 | `version_mismatch`    | 版本令牌不匹配                                                                               |
 | `stale_handle`        | 存在活跃句柄引用模块时无法卸载                                                               |
@@ -337,17 +337,19 @@ python3 tools/freestanding_size.py \
 不存在 TLS 错误槽。失败一律通过返回值/`CallError`/`Status` 报告；恢复性调用使用 `Function::try_call()`：
 
 ```cpp
-CallError error = CallError::none;
-if (!lib.load(path, error)) {
-    // error 给出原因；lib 保持原状
+const Status loaded = lib.load(path);
+if (!loaded) {
+    // loaded 给出原因；lib 保持原状
 }
 
-if (!lib.reload(path, error)) {
-    // error == load_failed；之前的 image 仍然加载
+const Status reloaded = lib.reload(path);
+if (!reloaded) {
+    // reloaded == load_failed；之前的 image 仍然加载
 }
 
-if (!lib.unload(error)) {
-    // 仍有 Function 句柄存活时 error == stale_handle
+const Status unloaded = lib.unload();
+if (!unloaded) {
+    // 仍有 Function / RawFunction 句柄存活时 unloaded == stale_handle
 }
 ```
 
@@ -355,26 +357,60 @@ if (!lib.unload(error)) {
 
 ### `dll::Object`
 
-| 方法                         | 返回值                  | 说明                                                                                                                                                 |
-| ---------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `load(path)`                 | `bool`                  | 加载 DLL/SO，解析 `abi_get_table()`，校验魔数/版本并建索引——**全程不持锁**，最后在写锁下发布 image。加载失败时**保留**原 image（与 `reload()` 一致） |
-| `load(path, error)`          | `bool`                  | 显式形式；写入 `CallError`                                                                                                                           |
-| `unload()`                   | `bool`                  | 标记卸载 → 等待 RCU 读者 → 若 `ref_count() == 0` 则卸载；若有活跃句柄则返回 `false` 并设置 `stale_handle`                                            |
-| `unload(error)`              | `bool`                  | 显式形式；写入 `CallError`                                                                                                                           |
-| `force_unload()`             | `void`                  | 无条件卸载，忽略引用计数（绕过 RCU，调用者需保证无并发读者）                                                                                         |
-| `reload(path)`               | `bool`                  | 在锁外加载新模块并建索引，原子换入，再退休旧 image（受 EBR 保护，**不是** `force_unload()` + `load(path)`）                                          |
-| `reload(path, error)`        | `bool`                  | 显式形式；写入 `CallError`                                                                                                                           |
-| `is_loaded()`                | `bool`                  | 模块当前是否已加载且未处于卸载中                                                                                                                     |
-| `get_table()`                | `const runtime::Table*` | 获取已校验的导出表指针                                                                                                                               |
-| `module()`                   | `module_handle`         | 原始操作系统模块句柄（Windows 上为 `HMODULE`，POSIX 上为 `void*`）                                                                                   |
-| `ref_count()`                | `uint32_t`              | 当前活跃 `Function` 句柄数量（共享 Control 的强引用数）                                                                                              |
-| `enter_read()`               | `const runtime::Table*` | 进入 RCU 读侧临界区（委托至全局 `rcu::Domain`），返回已验证的导出表指针；若模块未加载或已僵尸则返回 `nullptr` 并设置 `dll::CallError::unloading`     |
-| `exit_read()`                | `void`                  | 退出 RCU 读侧临界区（委托至全局 `rcu::Domain`）                                                                                                      |
-| `set_reclaim_timeout_ms(ms)` | `void`                  | 给"等待被换出 image 的宽限期"设上限；该值是**时长**，每个操作现算 deadline，0 = 无界。见"给回收等待设上限"                                           |
-| `reclaim_timeout_ms()`       | `uint64_t`              | 当前配置的时长                                                                                                                                       |
-| `reclaim_outcome()`          | `ReclaimOutcome`        | 最近一次操作中被换出 image 的处置结果                                                                                                                |
+| 方法                         | 返回值                       | 说明                                                                                                                                                                        |
+| ---------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `load(path, options = {})`   | `Status`                     | 加载 DLL/SO，按 `LoadOptions::mode` 解析 `abi_get_table()`，校验魔数/版本并建索引——**全程不持锁**，最后在写锁下发布 image。加载失败时**保留**原 image（与 `reload()` 一致） |
+| `unload()`                   | `Status`                     | 标记卸载 → 等待 RCU 读者 → 若 `ref_count() == 0` 则卸载；若有活跃 `Function` / `RawFunction` 句柄则返回 `stale_handle`。`nodelete` 只释放引用，镜像保持 mapped              |
+| `force_unload()`             | `void`                       | 无条件卸载，忽略引用计数（绕过 RCU，调用者需保证无并发读者）                                                                                                                |
+| `reload(path)`               | `Status`                     | 用当前 options 在锁外加载新模块并建索引，原子换入，再退休旧 image（受 EBR 保护，**不是** `force_unload()` + `load(path)`）。raw 对象保持 raw                                |
+| `reload(path, options)`      | `Status`                     | 用显式 options 重载；成功后成为后续 `reload(path)` 继承的值                                                                                                                 |
+| `is_loaded()`                | `bool`                       | 模块当前是否已加载且未处于卸载中                                                                                                                                            |
+| `load_mode()`                | `LoadMode`                   | 当前 image 的实际模式（`automatic` 会解析为 `contract` 或 `raw`）                                                                                                           |
+| `is_degraded()`              | `bool`                       | 仅当 `automatic` 因无表回退到 raw 时为 true                                                                                                                                 |
+| `get_table()`                | `const runtime::Table*`      | 获取已校验的导出表指针；raw 模式下为 `nullptr`                                                                                                                              |
+| `module()`                   | `module_handle`              | 原始操作系统模块句柄（Windows 上为 `HMODULE`，POSIX 上为 `void*`）                                                                                                          |
+| `find_symbol(name)`          | `void*`                      | 无类型、无保护的 OS 符号查找（固定入口，如 `abi_get_table`）；不走名字+sig 表，也不持保护：只在模块驻留期间有效，reload 后必须重新解析                                      |
+| `resolve_raw<Sig>(name)`     | `StatusOr<RawFunction<Sig>>` | 在 RCU 读段内做类型化 raw 查找；不校验签名/版本/布局；句柄持有 Control，reload 后返回 `table_changed`                                                                       |
+| `ref_count()`                | `uint32_t`                   | 当前活跃 `Function` / `RawFunction` 等句柄数量（共享 Control 的强引用数）                                                                                                   |
+| `enter_read()`               | `const runtime::Table*`      | 进入 RCU 读侧临界区（委托至全局 `rcu::Domain`），返回已验证的导出表指针；若模块未加载或已僵尸则返回 `nullptr` 并设置 `dll::CallError::unloading`                            |
+| `exit_read()`                | `void`                       | 退出 RCU 读侧临界区（委托至全局 `rcu::Domain`）                                                                                                                             |
+| `set_reclaim_timeout_ms(ms)` | `void`                       | 给"等待被换出 image 的宽限期"设上限；该值是**时长**，每个操作现算 deadline，0 = 无界。见"给回收等待设上限"                                                                  |
+| `reclaim_timeout_ms()`       | `uint64_t`                   | 当前配置的时长                                                                                                                                                              |
+| `reclaim_outcome()`          | `ReclaimOutcome`             | 最近一次操作中被换出 image 的处置结果                                                                                                                                       |
 
 **写锁覆盖范围。** `load`/`reload`/`unload` 只在**镜像交换**期间持有每 `Object` 的 Control 写锁：加载模块、建索引、等待被换出 image 的宽限期都在锁外（image 在解锁之后才退休）。这样"等待该锁"从 O(加载 + 建索引 + 宽限期) 降为 O(一次交换)。`set_reclaim_timeout_ms()` 非零时，该时长**同样约束取锁**，超时以 `CallError::lock_timeout` 上报且不改动任何状态；默认（0）与以前一样无限等待。
+
+**加载模式。** `LoadMode` 决定契约边界，`LoadOptions` 同时携带平台加载标志。默认仍是历史上的 contract-only、`NOW | LOCAL`，因此 raw 必须显式开启。
+
+```cpp
+enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
+
+struct LoadOptions {
+    LoadMode mode = LoadMode::contract;
+    bool lazy = false;       // POSIX RTLD_LAZY；Windows 无操作（/DELAYLOAD 是链接期）
+    bool global = false;     // POSIX RTLD_GLOBAL；Windows 无操作
+    bool nodelete = false;   // POSIX RTLD_NODELETE；Windows 固定模块
+};
+```
+
+- `contract` 要求合法 ABIX 表：getter 缺失、表为空或 magic/version 错误都返回 `load_failed`。
+- `raw` 完全不调用表 getter，即使模块导出了它；`get_table()` 为 `nullptr`。
+- `automatic` 有合法表时走 contract；getter 缺失时回退 raw 并令 `is_degraded() == true`。**表存在但损坏仍是硬失败**，不会把坏契约当成"无契约"。
+- `reload(path)` 继承当前 options；`reload(path, options)` 替换它们。
+- `nodelete` 的语义是"释放引用但保持镜像 mapped"，不是泄漏：`unload()` 成功，但 OS 镜像固定到进程结束。
+
+**raw 模式。** `resolve_raw<Sig>(name)` 是 `dll::Function` 在无 ABIX 表模块上的类型化、带生命周期检查的对应物。`dlsym`/`GetProcAddress` 只保证名字，签名、版本与布局由调用方负责。句柄和 `Function` 一样持有 `SharedPtr<Control>`，因此存活期间 `unload()` 会被拒绝；reload 后旧句柄返回 `table_changed`。`Function::raw()` 返回 `RawPointer<Fn>`（指针 + image 快照，不可调用）；`RawFunction` 才是可调用句柄。
+
+```cpp
+dll::Object lib;
+dll::LoadOptions options;
+options.mode = dll::LoadMode::raw;
+if (!lib.load("plain_plugin.so", options)) return;
+
+auto add = lib.resolve_raw<int(int, int)>("raw_add");
+if (!add) return;                    // not_loaded / not_found / runtime_unavailable
+auto result = add->call(2, 3);       // StatusOr<int>；不做签名校验
+```
 
 **使用示例：**
 
@@ -423,13 +459,14 @@ lib.unload();  // retire 旧 image → synchronize → 回收
 
 宽限期保护的是**调用**：`dll::Function::call()` 在整个调用期间持有读侧临界区，并按当前 image 复核缓存条目，因此 reload 永远不会让它调进已退休的模块。它**不**保护从模块里拷出来的裸指针——没有任何东西把那个指针绑到活着的 image 上：
 
-| 触达模块代码的方式           | 调用期间的保护                                        | 跨 reload 靠什么保持有效                                    |
-| ---------------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
-| `dll::Function::call()`      | 读侧临界区 + 每次调用复核条目                         | `dll::Function` 句柄（且只要句柄存活，`unload()` 会被拒绝） |
-| `dll::Function::raw()`       | 无                                                    | 无：reload 后必须重新解析                                   |
-| `Object::resolve(name)`      | 无                                                    | 无：reload 后必须重新解析                                   |
-| `runtime::Closure`（闭包）   | 无                                                    | 无：需要调用者自己保证模块不被卸载                          |
-| `UniqueInterfaceProxy::call` | 自带 **lease** 模型（`ModuleControl`、`pin`/`unpin`） | lease：只要调用者持有 lease，绑定就一直有效                 |
+| 触达模块代码的方式               | 调用期间的保护                                        | 跨 reload 靠什么保持有效                                    |
+| -------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
+| `dll::Function::call()`          | 读侧临界区 + 每次调用复核条目                         | `dll::Function` 句柄（且只要句柄存活，`unload()` 会被拒绝） |
+| `dll::Function::raw()`           | 无                                                    | 无：reload 后必须重新解析                                   |
+| `Object::find_symbol(name)`      | 无                                                    | 无：reload 后必须重新解析                                   |
+| `Object::resolve_raw<Sig>(name)` | 读侧临界区 + 绑定 image 身份                          | `RawFunction` 句柄（只要句柄存活，`unload()` 会被拒绝）     |
+| `runtime::Closure`（闭包）       | 无                                                    | 无：需要调用者自己保证模块不被卸载                          |
+| `UniqueInterfaceProxy::call`     | 自带 **lease** 模型（`ModuleControl`、`pin`/`unpin`） | lease：只要调用者持有 lease，绑定就一直有效                 |
 
 因此：**如果调用目标要跨越 reload，请持有句柄或 lease，而不是指针。**
 
@@ -635,7 +672,7 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 | `operator bool()`               | `bool`              | 同 `valid()`                                                                                                        |
 | `index()`                       | `index_t`           | 表中的条目索引                                                                                                      |
 | `handle_id()`                   | `uint64_t`          | 不透明句柄 ID（在重载中保持稳定）                                                                                   |
-| `raw()`                         | `RawFunction<Fn>`   | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`                                           |
+| `raw()`                         | `RawPointer<Fn>`    | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`                                           |
 | `bind()`                        | `BoundFunction<Fn>` | 一次性校验名称/哈希/签名，返回 bound 句柄；bound 调用跳过 `strcmp`，但仍检查 image 身份并进入 RCU 临界区            |
 | `call(Args...)`                 | `StatusOr<R>`       | 带检查的调用：返回 payload 或失败状态；`void` 签名返回 `Status`                                                     |
 | `call(guard, Args...)`          | `StatusOr<R>`       | Guarded 调用：跳过内部 enter/exit，但保留每次调用的 image/entry 校验；`guard` 必须保护本线程的 `Domain::instance()` |
@@ -713,11 +750,9 @@ auto log = dll::Function<void(const char*)>(lib, "log", SKL_ABIX_VERSION("1.0"))
 // 以 stdcall 调用约定解析
 auto proc = dll::Function<void(int), SKL_ABIX_CCPICK(Stdcall)>(lib, "process");
 
-// 调用
-int result = add(2, 3);
-if (!add.valid()) {
-    // 使用 try_call() 获取可恢复错误
-}
+// 调用（checked；可恢复错误用 try_call()）
+if (!add.valid()) return;
+int result = *add.call(2, 3);
 ```
 
 ## 6. `SKL/ABIX/DLL/FnSig.h` — 编译期签名哈希
@@ -944,7 +979,7 @@ runtime::Closure<void(int)> cb = [captured](int x) {
 
 // 传递给 DLL
 auto reg = dll::Function<void(runtime::Closure<void(int)>)>(lib, "register_callback");
-reg(std::move(cb));
+reg.call(std::move(cb));
 ```
 
 ## 10. 智能指针（`SKL/ABIX/DLL/DLLPtr.h`）
@@ -1203,9 +1238,9 @@ SKL_ABIX_DEFINE_TABLE(
 void host_example() {
     // --- 加载 DLL ---
     dll::Object lib;
-    dll::CallError error = dll::CallError::none;
-    if (!lib.load("math_dll.dll", error)) {
-        printf("加载失败：error=%d\n", (int)error);
+    const Status loaded = lib.load("math_dll.dll");
+    if (!loaded) {
+        printf("加载失败：error=%d\n", (int)loaded.error().value);
         return;
     }
 
@@ -1216,17 +1251,17 @@ void host_example() {
 
     // --- 以类型安全方式调用 ---
     if (add.valid()) {
-        int result = add(10, 20);           // 30
+        int result = *add.call(10, 20);     // 30
         printf("add(10, 20) = %d\n", result);
     }
 
     if (mul.valid()) {
-        double result = mul(2.5, 4.0);      // 10.0
+        double result = *mul.call(2.5, 4.0);    // 10.0
         printf("multiply(2.5, 4.0) = %.1f\n", result);
     }
 
     if (ver.valid()) {
-        printf("DLL 版本：%s\n", ver());
+        printf("DLL 版本：%s\n", *ver.call());
     }
 
     // --- 签名不匹配检测 ---
@@ -1243,8 +1278,8 @@ void host_example() {
     vlib.load("version_dll.dll");
     auto log_v1 = dll::Function<void(const char *)>(vlib, "log", SKL_ABIX_VERSION("1.0"));
     auto log_v2 = dll::Function<void(const char *, int)>(vlib, "log", SKL_ABIX_VERSION("2.0"));
-    log_v1("来自 v1 客户端的问候");
-    log_v2("来自 v2 客户端的问候", 7);
+    log_v1.call("来自 v1 客户端的问候");
+    log_v2.call("来自 v2 客户端的问候", 7);
 
     // --- 使用智能指针管理资源 ---
     dll::Object rlib;
@@ -1253,7 +1288,7 @@ void host_example() {
     auto destroy = dll::Function<void(Resource *)>(rlib, "destroy_resource");
 
     {
-        dll::UniquePtr<Resource> res(create(42), destroy.raw().fn);
+        dll::UniquePtr<Resource> res(*create.call(42), destroy.raw().fn);
         // res 超出作用域时资源自动销毁
     }
 

@@ -462,13 +462,14 @@ Compat is defined by the reader's supported versions and capabilities; it MUST N
 
 The ABIX-STD layout revision is part of the specification profile, not the `.abix` format version. v0.4.0 introduces an incompatible revision of `abix_optional`, `abix_result` and `abix_str`:
 
-| AMC         | ABIX       | ABIX-STD      | Action                                |
-| ----------- | ---------- | ------------- | ------------------------------------- |
-| `<= v0.3.2` | `0.3.x`    | v0.3.x layout | keep the old ref                      |
-| `v0.3.3`    | `0.3.x`    | v0.3.x layout | additive transition release           |
-| `>= v0.4.0` | `>= 0.4.0` | v0.4.0 layout | regenerate `.abix` and generated code |
+| AMC         | ABIX       | ABIX-STD      | Action                                               |
+| ----------- | ---------- | ------------- | ---------------------------------------------------- |
+| `<= v0.3.2` | `0.3.x`    | v0.3.x layout | keep the old ref                                     |
+| `v0.3.3`    | `0.3.x`    | v0.3.x layout | additive transition release                          |
+| `>= v0.4.0` | `>= 0.4.0` | v0.4.0 layout | regenerate `.abix` and generated code                |
+| `>= v0.5.0` | `>= 0.5.0` | v0.4.0 layout | loader API 0.5.0; remove transitional string aliases |
 
-A v0.4.0 package MUST reject a `find_package(ABIX ...)` request below `0.4.0`; the package version compatibility rule is `SameMinorVersion`, so `0.4.x` requests succeed and `0.3.x` / `0.5.x` requests fail. Old artifacts and generated bindings are not accepted across the boundary, and a mixed pair is a layout error rather than a runtime fallback.
+A v0.5.0 package MUST reject a `find_package(ABIX ...)` request outside `0.5.x`; the package version compatibility rule is `SameMinorVersion`, so `0.5.x` requests succeed and `0.4.x` / `0.6.x` requests fail. The loader API is source-breaking, while the `.abix` format remains `400000` and the runtime ABI remains `2`. Old artifacts and generated bindings are not accepted across the v0.4.0 STD boundary, and a mixed pair is a layout error rather than a runtime fallback.
 
 ## 15. Extension Rules
 
