@@ -1,0 +1,137 @@
+{
+  "profile": "abix-wasm/1",
+  "wasm_profile_version": 1,
+  "endianness": "little",
+  "record_layout": "packed",
+  "abi_fixture": "../fixtures/abix_wasm_fixture.abix",
+  "cases": [
+    {
+      "name": "scalar_i32_42",
+      "type": "i32",
+      "value": 42,
+      "file": "scalar_i32_42.bin",
+      "bytes_hex": "2a000000",
+      "notes": "Signed and unsigned 32-bit integers share the i32 representation."
+    },
+    {
+      "name": "scalar_i32_neg1",
+      "type": "i32",
+      "value": -1,
+      "file": "scalar_i32_neg1.bin",
+      "bytes_hex": "ffffffff",
+      "notes": "Two's complement, little-endian."
+    },
+    {
+      "name": "scalar_i64_neg1",
+      "type": "i64",
+      "value": -1,
+      "file": "scalar_i64_neg1.bin",
+      "bytes_hex": "ffffffffffffffff",
+      "notes": "64-bit scalars are i64, never two i32 values."
+    },
+    {
+      "name": "scalar_bool_true",
+      "type": "bool",
+      "value": true,
+      "file": "scalar_bool_true.bin",
+      "bytes_hex": "01000000",
+      "notes": "bool is i32 and must be exactly 0 or 1."
+    },
+    {
+      "name": "scalar_f32_1_5",
+      "type": "f32",
+      "value": 1.5,
+      "file": "scalar_f32_1_5.bin",
+      "bytes_hex": "0000c03f",
+      "notes": "IEEE 754 binary32."
+    },
+    {
+      "name": "scalar_f64_1_5",
+      "type": "f64",
+      "value": 1.5,
+      "file": "scalar_f64_1_5.bin",
+      "bytes_hex": "000000000000f83f",
+      "notes": "IEEE 754 binary64."
+    },
+    {
+      "name": "record_point_42_7",
+      "type": "AbixWasmPoint",
+      "value": { "x": 42, "y": 7 },
+      "file": "record_point_42_7.bin",
+      "bytes_hex": "2a00000007000000",
+      "notes": "Flat POD record: fields in declaration order, packed, no host sizeof/offsetof."
+    },
+    {
+      "name": "string_utf8_hello",
+      "type": "string",
+      "value": "hello",
+      "file": "string_utf8_hello.bin",
+      "bytes_hex": "1000000005000000000000000000000068656c6c6f",
+      "notes": "Header is (offset u32, len u32, encoding u32, flags u32); UTF-8 bytes follow the 16-byte header with no padding."
+    },
+    {
+      "name": "string_utf8_empty",
+      "type": "string",
+      "value": "",
+      "file": "string_utf8_empty.bin",
+      "bytes_hex": "00000000000000000000000000000000",
+      "notes": "Canonical empty string: offset 0, len 0, UTF-8, flags 0."
+    },
+    {
+      "name": "span_i32_1_2_3",
+      "type": "span<i32>",
+      "value": [1, 2, 3],
+      "file": "span_i32_1_2_3.bin",
+      "bytes_hex": "0800000003000000010000000200000003000000",
+      "notes": "Header is (offset u32, len u32); len is an element count, not bytes."
+    },
+    {
+      "name": "span_i32_empty",
+      "type": "span<i32>",
+      "value": [],
+      "file": "span_i32_empty.bin",
+      "bytes_hex": "0000000000000000",
+      "notes": "Canonical empty span: offset 0, len 0."
+    },
+    {
+      "name": "tuple_i32_string_hi",
+      "type": "{ i32, string }",
+      "value": [42, "hi"],
+      "file": "tuple_i32_string_hi.bin",
+      "bytes_hex": "2a000000140000000200000000000000000000006869",
+      "notes": "Fixed part is 4 bytes for i32 plus a 16-byte string header; the data area starts at offset 20 and holds hi."
+    },
+    {
+      "name": "handle_1",
+      "type": "handle",
+      "value": 1,
+      "file": "handle_1.bin",
+      "bytes_hex": "0100000000000000",
+      "notes": "Guest-visible handles are opaque u64 ids; 0 is invalid."
+    },
+    {
+      "name": "error_invalid_argument",
+      "type": "error",
+      "value": { "domain": 2, "error_value": 29 },
+      "file": "error_invalid_argument.bin",
+      "bytes_hex": "02000000000000001d00000000000000",
+      "notes": "EPCD condition domain 2 and GenericCondition::invalid_argument 29; the trailing u32 reserved word is 0."
+    },
+    {
+      "name": "interface_shape_v1_slot3",
+      "type": "interface",
+      "value": { "id_lo": "0x0123456789abcdef", "id_hi": "0xfedcba9876543210", "version": 1, "slot": 3 },
+      "file": "interface_shape_v1_slot3.bin",
+      "bytes_hex": "efcdab89674523011032547698badcfe0100000003000000",
+      "notes": "InterfaceId is 128-bit, split into lo/hi u64; version and slot are u32."
+    },
+    {
+      "name": "event_payload_point",
+      "type": "event-payload",
+      "value": { "x": 42, "y": 7 },
+      "file": "event_payload_point.bin",
+      "bytes_hex": "2a00000007000000",
+      "notes": "Event payload uses the same canonical region; on_event(...) points at these bytes."
+    }
+  ]
+}
