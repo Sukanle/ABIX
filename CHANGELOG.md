@@ -4,9 +4,18 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 
 ## Unreleased
 
+### Fixed
+
+- Windows: `dll::Object::load` converts the UTF-8 path to UTF-16 and calls `LoadLibraryW`, so modules under non-ASCII (for example Chinese or Japanese) install directories load. Invalid UTF-8 fails closed with `load_failed` and never falls back to the ANSI code page; `GetLastError()` is logged for conversion and load failures.
+- tests: `test/dll/unicode_path_test.cpp` copies the `math_dll` fixture into a non-ASCII temporary directory and checks load plus call on every platform, and checks that an invalid UTF-8 path fails without crashing. This keeps the loader from regressing to the `A` API.
+- cmake: `lease_api.json` now points at `SKL/ABIX/Interface/OwnerLeaseABI.h`, matching the header the installed package actually ships.
+
 ### Documentation
 
 - `docs/abix/abix.md` and `docs/abix/without_amc.md` now describe the packed `format_version`, CLE v2, the full section-id map, `TYPE_ELEMENTS`, `CALL_ABI` and `FUNCTION_SYMBOLS`, and the current record layouts. The v4/v5 migration rules were removed with the old numbering.
+- `DLL/Function.h` comments now name `call()` instead of the non-existent `operator()`.
+- `docs/abix/api.md` / `api_zh.md` and `docs/benchmark/benchmark.md` / `benchmark_zh.md` quote checked `call()`, bound `bind().call()` and raw `.fn` as separate rows (5.10 / 3.97 / 1.14 ns on the Linux x86-64 reference host, commit `a3bccfd`, GCC 16.2.1). The collection notes state the platform, compiler, commit and CPU-scaling caveat instead of mixing the pre-`strcmp` 4.16 ns checked value with the bound path.
+- `docs/abix/std.md` / `std_zh.md` state the canonical owned-string naming: `abix_owned_str8` is the dynamic owned view, `abix_owned_text_<enc>` is the typed owned view, and `abix_owned_str_utf8` is a transitional alias of `abix_owned_str8`.
 
 ### Added
 

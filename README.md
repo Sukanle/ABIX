@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.4.0-orange.svg" alt="Status: 0.4.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.4.1-orange.svg" alt="Status: 0.4.0 (unstable)">
 </p>
 
 <p align="center">
