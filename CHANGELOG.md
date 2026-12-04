@@ -16,6 +16,7 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 - `DLL/Function.h` comments now name `call()` instead of the non-existent `operator()`.
 - `docs/abix/api.md` / `api_zh.md` and `docs/benchmark/benchmark.md` / `benchmark_zh.md` quote checked `call()`, bound `bind().call()` and raw `.fn` as separate rows (5.10 / 3.97 / 1.14 ns on the Linux x86-64 reference host, commit `a3bccfd`, GCC 16.2.1). The collection notes state the platform, compiler, commit and CPU-scaling caveat instead of mixing the pre-`strcmp` 4.16 ns checked value with the bound path.
 - `docs/abix/std.md` / `std_zh.md` state the canonical owned-string naming: `abix_owned_str8` is the dynamic owned view, `abix_owned_text_<enc>` is the typed owned view, and `abix_owned_str_utf8` is a transitional alias of `abix_owned_str8`.
+- `docs/abix/wasm-profile.md` / `wasm-profile_zh.md` define the WASM projection profile v1: a restricted canonical value ABI (scalars, UTF-8 strings, spans, flat POD records, handles, EPCD errors, results, interfaces and a single event entry), the WASM-safe subset and fail-closed diagnostics, handle/bridge semantics, and the `wasm_contract_id` load gate. WASM remains a profile, not a target: `target.pointer_bits` stays `64`, `SKL_ABIX_FORMAT_VERSION` stays `400000`, and no public `abix_wasm_*` API is added. `test/wasm/` pins a format-`400000` `.abix` fixture, canonical byte vectors and rejection ids; it has no runtime dependency and is not wired into CMake or `ctest`.
 
 ### Added
 

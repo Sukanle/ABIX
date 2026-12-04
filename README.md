@@ -247,6 +247,7 @@ The IR focuses on ABI semantics rather than source-level detail. Its serialized 
 - [`docs/abix/metadata_modes.md`](docs/abix/metadata_modes.md) — the three metadata modes
 - [`docs/abix/interface.md`](docs/abix/interface.md) — the ABIX Interface layer (non-intrusive polymorphism)
 - [`docs/abix/std.md`](docs/abix/std.md) — ABIX-STD cross-language ABI primitives
+- [`docs/abix/wasm-profile.md`](docs/abix/wasm-profile.md) — WASM projection profile; a restricted profile, not a 32-bit target
 
 ---
 
@@ -507,6 +508,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - [Metadata Modes](docs/abix/metadata_modes.md)
 - [ABIX Interface](docs/abix/interface.md)
 - [ABIX-STD](docs/abix/std.md)
+- [WASM projection profile](docs/abix/wasm-profile.md)
 - [Self-Hosting](docs/getting-started/self-hosting.md)
 
 ### Languages

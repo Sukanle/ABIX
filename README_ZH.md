@@ -247,6 +247,7 @@ IR 关注 ABI 语义，而非源码级实现细节。其序列化形式即 `.abi
 - [`docs/abix/metadata_modes_zh.md`](docs/abix/metadata_modes_zh.md) — 三种 metadata 模式
 - [`docs/abix/interface_zh.md`](docs/abix/interface_zh.md) — ABIX Interface 层 (非侵入式多态)
 - [`docs/abix/std_zh.md`](docs/abix/std_zh.md) — ABIX-STD 跨语言 ABI 原语
+- [`docs/abix/wasm-profile_zh.md`](docs/abix/wasm-profile_zh.md) — WASM 投影 profile；受限 profile，不是 32 位 target
 
 ---
 
@@ -507,6 +508,7 @@ amc context build/demo/build/amc_test.abix --format llm
 - [Metadata 三种模式](docs/abix/metadata_modes_zh.md)
 - [ABIX Interface](docs/abix/interface_zh.md)
 - [ABIX-STD](docs/abix/std_zh.md)
+- [WASM 投影 profile](docs/abix/wasm-profile_zh.md)
 - [自举](docs/getting-started/self-hosting_zh.md)
 
 ### 语言
