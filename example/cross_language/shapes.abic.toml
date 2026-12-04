@@ -37,8 +37,10 @@ function = "shape_destroy"
 params = ["owned"]
 
 # shape_div returns a status and writes the value through parameter 2.
+# AMC 0.4.x requires the v2 error contract with an explicit domain.
 [[error]]
 function = "shape_div"
+domain = "0x1003000000000001"
 success = 0
 value = 2
 
