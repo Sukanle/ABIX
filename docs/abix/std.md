@@ -162,7 +162,7 @@ Generic parameters are a frontend concern; see [`LANGUAGE-PLUGIN.md`](../../.age
 
 ## Second primitive: string view
 
-`abix_str8` is `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`, lowered against the `string-view` contract. `abix_str_utf8` remains a transitional alias of the dynamic `abix_str8` for the 0.4.0 window:
+`abix_str8` is `{ const char *data; uint64_t len; uint32_t encoding; uint32_t flags; }`, lowered against the `string-view` contract. `abix_str8/16/32` are the canonical dynamic views; `abix_text_<enc>` is the typed view for one encoding. `abix_str_utf8` remains a transitional alias of the dynamic `abix_str8` for the 0.4.0 window:
 
 ```text
 0 utf8       1 utf16le   2 utf16be   3 utf32le   4 utf32be
@@ -176,7 +176,7 @@ Generic parameters are a frontend concern; see [`LANGUAGE-PLUGIN.md`](../../.age
 [[instantiate]]
 template = "abix_std::abix_str"
 args = ["char"]
-as = "abix_str_utf8"
+as = "abix_str8"
 contract = "string-view"
 element = "char"
 ```
@@ -219,10 +219,16 @@ An owned view is a borrowed view plus an owner; it does not change the borrowed 
 abix_owned_str       = { abix_str view; abix_owner_handle owner; }
 abix_owned_span<T>   = { abix_span<T> view; abix_owner_handle owner; }
 
-abix_owned_str_utf8
+abix_owned_str8      // dynamic owned view (char)
+abix_owned_str16
+abix_owned_str32
+abix_owned_text_utf8 // typed owned view
+abix_owned_text_<enc>
 abix_owned_span_i32
 abix_owned_span_<ContainerElement>
 ```
+
+`abix_owned_str8/16/32` are the canonical dynamic owned views. `abix_owned_text_<enc>` is the typed owned view for one encoding; `abix_owned_str_utf8` is a transitional alias of the dynamic `abix_owned_str8` (not of `abix_owned_text_utf8`) and is removed in 0.5.0. New code uses `abix_owned_text_utf8` when it means UTF-8 text and `abix_owned_str8` when it means a dynamic-width string.
 
 - `view` can be passed to any `abix_str` / `abix_span<T>` parameter without a copy.
 - The consumer releases the backing allocation exactly once through `owner.destroy(owner.object)`.
@@ -234,7 +240,7 @@ abix_owned_span_<ContainerElement>
 - source type: `skl::abix::owner::handle` (C++) / `abix_owner_handle` (C)
 - canonical C type: `abix_owner_handle`
 - generated instance: `abix_owner_<Type>`
-- owned instances: `abix_owned_str_utf8`, `abix_owned_span_i32`, `abix_owned_span_<Type>`
+- owned instances: `abix_owned_str8/16/32` (dynamic), `abix_owned_text_<enc>` (typed), `abix_owned_span_i32`, `abix_owned_span_<Type>`; `abix_owned_str_utf8` is a transitional alias of `abix_owned_str8`
 - runtime: `owner::guard` in C++; generated wrappers in Rust/Zig
 - destroy must come from the creating module; hold an `abix_lease` until release
 - no bare destroy function pointer ABI

@@ -674,7 +674,7 @@ if (!bound.valid()) {
 }
 ```
 
-A bound handle is a snapshot: it fails with `table_changed` after a reload and `not_loaded` after an unload. It holds a strong reference to the runtime `Control`, so it can outlive the original `Function` handle. The measured `BM_ABIX_Call` versus `BM_ABIX_BoundCall` gap is recorded in the benchmark docs; on the current Linux x86-64 reference host it is roughly 5.1 ns versus 4.0 ns per call.
+A bound handle is a snapshot: it fails with `table_changed` after a reload and `not_loaded` after an unload. It holds a strong reference to the runtime `Control`, so it can outlive the original `Function` handle. The measured gap is recorded in the benchmark docs: on the Linux x86-64 reference host (Intel i7-14700K, GCC 16.2.1, commit `a3bccfd`, 2026-12-04) checked `call()` is 5.10 ns, bound `bind().call()` is 3.97 ns, and raw `.fn` is 1.14 ns per call. See `docs/benchmark/benchmark.md` §5.11 for the collection methodology; do not quote the checked number as the cost of a bound or raw call.
 
 ### `dll::Function<Sig, C>`
 

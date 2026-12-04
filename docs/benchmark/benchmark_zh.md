@@ -82,7 +82,7 @@ read_heavy:      9,000,000 reads + 900,000 retires + 100,000 syncs
 | NUMA      | 1 个节点                                                                         | 同                                              |
 | 编译器    | g++ 16.2.0（MSYS2 UCRT64）                                                       | g++ 16.2.1                                      |
 | 频率策略  | 高性能电源方案                                                                   | `intel_pstate` governor=`performance`，Turbo 开 |
-| 基准框架  | Google Benchmark v1.9.5（release）                                               | 同                                              |
+| 基准框架  | Google Benchmark v1.9.5（§5.1–5.9）；v1.10.0（§5.10–5.11）                       | 同                                              |
 | 构建      | Release（`-O3 -DNDEBUG`），Ninja                                                 | 同                                              |
 | ABIX 选项 | `SKL_ABIX_DEVELOPMENT=OFF`                                                       | 同                                              |
 | RCU 布局  | `sizeof(rcu_domain)=192`（3 条 cache line）、`epoch alignas=64`、`epoch_batch=8` | 同                                              |
@@ -93,7 +93,12 @@ read_heavy:      9,000,000 reads + 900,000 retires + 100,000 syncs
 
 > 该机器的操作系统、内存容量和散热预算与第 5 节对照的两个 x86-64 平台差距过大，其绝对吞吐量没有参考意义。
 
-ARM 数据采集是后续工作，计划为：- (a) 在专用 ARM 与 x86 Linux 服务器上做 AArch64 与 x86-64 的吞吐量对照，这样的比较才成立；- (b) 在 **M4 Max 32 GB** 平台上跑一轮基准性能测试。采集后，§6 的"平台差异来源"要按架构重新确认，尤其是 `BM_EBR_ReclaimBatch` 的分配器斜率与原子路径的内存序成本。
+ARM 数据采集是后续工作，计划为：
+
+- (a) 在专用 ARM 与 x86 Linux 服务器上做 AArch64 与 x86-64 的吞吐量对照，这样的比较才成立；
+- (b) 在 **M4 Max 32 GB** 平台上跑一轮基准性能测试。
+
+采集后，§6 的"平台差异来源"要按架构重新确认，尤其是 `BM_EBR_ReclaimBatch` 的分配器斜率与原子路径的内存序成本。
 
 ### 4.2 采集前提
 
@@ -151,7 +156,7 @@ python tools/run_bench.py --pin e   --repetitions 5 --out build/bench/e     # E1
 
 以下 5.1–5.6 均为 `cpu_time` 的 5 次重复聚合 mean（ns/op，标注除外），每家族一个进程；5.7 改用 `real_time`，见该节说明。"倍数"列 = Windows ÷ Linux，**大于 1 表示 Linux 更快**。
 
-> **数据批次。** 5.1–5.6 是 2026-10-18 的 Windows/Linux 跨平台基线；5.7 是 2026-11-29 在 Linux 上按 C20/P8/E12 三档亲和性重跑的 改动前基线（commit `834c5c4`）；5.8 是热路径改动后的刷新。2026-11-29 的 reader 快路径修复把 RCU 读侧从 acquire/release + 可增长读者链表改成 seq_cst 握手 + 固定槽位，因此 `BM_EBR_EnterExit`、`BM_EBR_ProtectedLoad`、`BM_EBR_ReaderScalability`、`BM_ABIX_HandleRcuBracket`、`BM_ABIX_Call`、`BM_ABIX_Call_Stamped` 等 reader/括号相关数字不能与 5.1/5.2 的旧值直接比较；改动前基线看 5.7，当前 reader/括号数字看 5.8。
+> **数据批次。** 5.1–5.6 是 2026-10-18 的 Windows/Linux 跨平台基线；5.7 是 2026-11-29 在 Linux 上按 C20/P8/E12 三档亲和性重跑的 改动前基线（commit `834c5c4`）；5.8 是热路径改动后的刷新；5.10 是同一实现点的 Windows 刷新（2026-12-03，commit `5643504`），5.11 在 Linux 参考主机上分开记录 checked / bound / raw 三种调用（2026-12-04，commit `a3bccfd`）。2026-11-29 的 reader 快路径修复把 RCU 读侧从 acquire/release + 可增长读者链表改成 seq_cst 握手 + 固定槽位，因此 `BM_EBR_EnterExit`、`BM_EBR_ProtectedLoad`、`BM_EBR_ReaderScalability`、`BM_ABIX_HandleRcuBracket`、`BM_ABIX_Call`、`BM_ABIX_Call_Stamped` 等 reader/括号相关数字不能与 5.1/5.2 的旧值直接比较；改动前基线看 5.7，当前 Linux reader/括号数字看 5.8，当前 Windows 数字看 5.10。
 
 ### 5.1 EBR fast path、同步与回收
 
@@ -184,7 +189,7 @@ python tools/run_bench.py --pin e   --repetitions 5 --out build/bench/e     # E1
 
 ### 5.2 原子操作与调用开销
 
-> 本节的 Windows/Linux 采集早于 §5.7 的 reader 快路径修复，也早于调用快路径加入 name `strcmp`。它保留为历史平台数据；当前 x86-64 调用成本请看 §5.8（C20/P8 为 5.10 ns）。
+> 本节的 Windows/Linux 采集早于 §5.7 的 reader 快路径修复，也早于调用快路径加入 name `strcmp`。它保留为历史平台数据；当前 Linux x86-64 调用成本请看 §5.8（C20/P8 为 5.10 ns），当前 Windows 数字看 §5.10。
 
 | 基准                           | Windows 11 | CachyOS Linux |  倍数 |
 | ------------------------------ | ---------: | ------------: | ----: |
@@ -457,7 +462,7 @@ i7-14700K 是 8 P-core + 12 E-core 的混合设计。本节固定其余变量，
 - **reader 数超过物理核数会制造"像死锁"的长等待。** `BM_EBR_WriterScalability/16 readers`：C20 202 ns，P8 29.8 µs（147.6×），E12 8.25 µs（40.9×）。有界版本 `/16` 在 P8 上 126.7 µs、9.19% grace period 超时；E12 67.5 µs、2.11%；C20 0.90 µs、0%。这再次确认是调度器抢占 + 无界 grace wait，而不是 EBR 死锁；reader 数 ≤ 物理核数，或用 `synchronize_until` 给上限。
 - **接口与热重载：C20 ≈ P8，E12 1.38–2.11×；短分支路径例外**（`Interface_CachedCall`/`ProxyCall` 约 1.1×）。重载仍由 OS loader 主导，E12 的 1.9× 与 §5.4 的 Windows/Linux 差异是两件独立的事。
 - **workload：`synthetic_mixed` 的 20T 在 P8 上只有 34.4 Mops/s（C20 183.0），因为 20 个线程在 8 个 P-core 上超订，并在 retire/sync 点互相等待；`role_based` 的纯 reader 负载在 P8 上反而最高（451.7 vs C20 278.3），因为避开了跨 P/E 簇的槽位/epoch 行争用。** Mops/s 由 `real_time` 与固定的 10,000,000 ops/迭代计算，不是 GB 的 `items_per_second`（后者在多线程下的口径会混入线程数）。
-- **引用规则：** 本节是 Linux 单平台数据；跨平台比较仍以 §5.1–5.6 的 2026-10-18 基线为准。reader/EBR 括号数字必须引用 §5.8（改动后）；§5.7 是这些路径的改动前基线。P8/E12 的线程数超过物理核数时只用于观察退化，不作为扩展性上限。
+- **引用规则：** 本节是 Linux 单平台数据；跨平台比较以 §5.1–5.6 的 2026-10-18 基线为准，reader/EBR 括号数字按平台引用 §5.8（Linux，改动后）或 §5.10（Windows）；§5.7 是这些路径的改动前基线。P8/E12 的线程数超过物理核数时只用于观察退化，不作为扩展性上限。
 
 ### 5.8 热路径改动后的刷新
 
@@ -500,7 +505,7 @@ i7-14700K 是 8 P-core + 12 E-core 的混合设计。本节固定其余变量，
 |                  16 |                     1.19 |              1.02 |       1.13 |
 |                  32 |                     1.16 |              0.98 |       1.09 |
 
-对照：`BM_ABIX_Call`（每次调用的括号 + 校验）4.16 ns，`BM_ABIX_Call_Raw`（无括号、无校验）1.14 ns。raw adapter 在每次 Guard 八次调用时已经接近裸调用下限；剩余的括号成本低于 0.1 ns/call。单次调用的 guarded 行不能读成"比 `BM_ABIX_Call` 更快"：这些循环受 locked publish 的延迟约束，普通调用里的校验工作会填进同一个窗口。
+对照：本节 5.9 采集中的 `BM_ABIX_Call`（每次调用的括号 + 校验）是加入 name `strcmp` 之前的 4.16 ns；当前 checked 调用为 5.10 ns（§5.8），bound 调用为 3.97 ns，`BM_ABIX_Call_Raw`（无括号、无校验）为 1.14 ns（§5.11）。raw adapter 在每次 Guard 八次调用时已经接近裸调用下限；剩余的括号成本低于 0.1 ns/call。单次调用的 guarded 行不能读成"比 `BM_ABIX_Call` 更快"：这些循环受 locked publish 的延迟约束，普通调用里的校验工作会填进同一个窗口。
 
 真实 guarded 路径包含每次调用的校验，因此平台高于 raw 下限：
 
@@ -538,6 +543,136 @@ LD_LIBRARY_PATH=../lib taskset -c 0-7 ./bench_all \
 
 LD_LIBRARY_PATH=../lib taskset -c 0-7 ./bench_all \
   --benchmark_filter='^BM_ABIX_GuardWriterLatency' \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
+
+### 5.10 Windows 刷新（2026-12-03，commit `5643504`）
+
+本节把 Windows 侧刷新到与 §5.8 相同的实现点。§5.1/5.2 的 Windows 列采集于 reader 快路径修复之前（`BM_EBR_EnterExit` 0.527 ns），不能与当前代码混用；§5.8 是 Linux 的当前基线，本节是 Windows 的当前基线。
+
+采集条件与 §4.1 同一台主机：i7-14700K（8 P-core + 12 E-core，超线程关闭）、64 GiB、Windows 11 专业版 10.0.26300；高性能电源方案，防火墙关闭，Defender 实时防护关闭；g++ 16.2.0（MSYS2 UCRT64），Release（`-O3 -DNDEBUG`），`SKL_ABIX_DEVELOPMENT=OFF`；Google Benchmark v1.10.0（§5.1–5.6 为 v1.9.5）。`--repetitions 5`，每家族一个进程，`cpu_time`；C20/P8/E12 的定义与 §5.7 相同。workload 的 Mops/s 按 `real_time` 与固定 10,000,000 ops/迭代计算，并取 3 次独立采集的中位数；其余表为单次采集的 5 次重复聚合。产物为 `build/bench/windows_{c20,p8,e12}/`，每目录 129 个 Google Benchmark JSON。
+
+**当前热路径（ns/op）**
+
+| Benchmark                      | Win C20 | Win P8 | Win E12 | Linux C20（§5.8） | Win/Linux |
+| ------------------------------ | ------: | -----: | ------: | ----------------: | --------: |
+| `BM_EBR_EnterExit`             |   4.708 |  4.771 |   6.166 |              4.73 |      1.00 |
+| `BM_EBR_ProtectedLoad`         |   4.671 |  4.750 |   5.219 |              4.73 |      0.99 |
+| `BM_Domain_EnterExit_Instance` |   4.771 |  4.660 |   6.000 |              4.73 |      1.01 |
+| `BM_Domain_EnterExit_Hoisted`  |   4.736 |  4.774 |   6.062 |              4.73 |      1.00 |
+| `BM_ABIX_HandleRcuBracket`     |   4.918 |  4.967 |   5.692 |              4.88 |      1.01 |
+| `BM_ABIX_Call`                 |   6.094 |  6.166 |  12.835 |              5.10 |      1.19 |
+| `BM_ABIX_Resolve/rcu_on/1K`    |   6.334 |  6.501 |  13.811 |              6.38 |      0.99 |
+| `BM_ABIX_Resolve/rcu_on/16K`   |   6.752 |  6.766 |  14.648 |              6.80 |      0.99 |
+| `BM_EBR_ReaderScalability/1T`  |   4.781 |  4.794 |   5.887 |              4.73 |      1.01 |
+
+**EBR 同步、宽限期与回收（ns/op）**
+
+| Benchmark                                     |     C20 |      P8 |     E12 |
+| --------------------------------------------- | ------: | ------: | ------: |
+| `BM_EBR_Synchronize`                          |   8.440 |   8.454 |  10.693 |
+| `BM_EBR_TryCollect_Empty`                     |   4.750 |   4.660 |   6.083 |
+| `BM_EBR_GracePeriod/1000000`                  | 121,652 | 123,326 | 129,464 |
+| `BM_EBR_ReclaimBatch/1`                       |  79.869 |  79.520 | 147.321 |
+| `BM_EBR_ReclaimBatch/10000`                   | 308,789 | 310,595 | 603,376 |
+| `BM_EBR_SyncPhase/1T`                         |   8.371 |   8.287 |  10.986 |
+| `BM_EBR_SyncPhase/20T`                        | 2,783.2 | 1,167.7 | 2,163.8 |
+| `BM_EBR_ReaderScalability/threads:20`         |  41.562 |  21.719 |  17.160 |
+| `BM_EBR_ReaderScalability/threads:32`（超订） |  28.774 |  22.070 |  17.984 |
+
+**查找与 HashIndex（ns/op）**
+
+| Benchmark                                    |      C20 |       P8 |      E12 | 旧 Windows（§5.3） |
+| -------------------------------------------- | -------: | -------: | -------: | -----------------: |
+| `BM_FindIndex_Only`                          |    6.766 |    6.724 |   11.182 |              7.010 |
+| `BM_Resolve_WithEBR` †                       |    8.650 |    8.475 |   15.193 |              7.282 |
+| `BM_Resolve_Linear`                          |  209.473 |  206.752 |  870.535 |            206.055 |
+| `BM_Resolve_Linear_Random`                   |  113.281 |  112.165 |  283.761 |            110.491 |
+| `BM_Hash_Name_6ch`                           |    2.059 |    2.004 |    4.258 |              1.959 |
+| `BM_Hash_Name_16ch`                          |    5.525 |    5.438 |   11.328 |              5.218 |
+| `BM_HashIndex_Build/1K`                      |  878.906 |  819.615 |  1,603.7 |            945.870 |
+| `BM_HashIndex_Build/16K`                     | 26,785.7 | 27,873.8 | 60,825.9 |         49,517.368 |
+| `BM_ABIX_LookupCross/uniform/hash_index/16K` |   15.193 |   15.569 |   26.444 |             14.753 |
+| `BM_ABIX_LookupCross/uniform/linear/16K`     |  1,588.3 |  1,611.3 |  5,060.0 |          1,569.475 |
+
+† `BM_Resolve_WithEBR` 含 reader 括号，旧值属于快路径修复前，不能与当前值直接比较。
+
+**热重载（ns/op）**
+
+| Benchmark                                   |      C20 |       P8 |       E12 | 旧 Windows（§5.4） |
+| ------------------------------------------- | -------: | -------: | --------: | -----------------: |
+| `BM_Reload_SamePath`                        |  3,716.5 |  3,666.3 |   5,803.6 |          3,652.350 |
+| `BM_Reload_SamePath_BoundedReclaim`         |  3,750.0 |  3,641.9 |   6,054.7 |          3,716.511 |
+| `BM_Reload_AlternatingPaths`                | 17,648.0 | 17,034.2 |  35,617.1 |         18,499.049 |
+| `BM_Reload_AlternatingPaths_WithPathLookup` | 17,801.5 | 17,647.9 |  36,327.5 |         18,582.755 |
+| `BM_Reload_AlternatingPaths_BoundedReclaim` | 87,049.7 | 83,701.6 | 200,413.5 |         92,071.783 |
+| `BM_Reload_LoadOnly`                        | 35,435.3 | 34,988.2 |  83,283.1 |         39,006.000 |
+| `BM_Reload_FreeOnly`                        |  5,730.3 |  5,125.0 |  14,690.2 |          6,194.196 |
+| `BM_Reload_LoadFreeA`                       | 39,549.8 | 40,114.8 |  98,144.5 |         43,504.791 |
+| `BM_Reload_RetireSync`                      |    50.78 |    50.63 |     98.63 |             47.942 |
+| `BM_Object_LoadUnload`                      | 11,551.3 | 11,328.1 |  23,953.6 |         11,927.960 |
+
+**伪共享（ns/op）**
+
+| Benchmark                                 |   C20 |    P8 |   E12 | 旧 Windows（§5.5） |
+| ----------------------------------------- | ----: | ----: | ----: | -----------------: |
+| `BM_FalseSharing_Padded/threads:1`        | 3.407 | 3.407 | 4.238 |              3.422 |
+| `BM_FalseSharing_Padded/threads:16`       | 3.535 | 3.464 | 4.258 |              3.633 |
+| `BM_FalseSharing_Adjacent/threads:1`      | 3.437 | 3.422 | 4.219 |              3.340 |
+| `BM_FalseSharing_Adjacent/threads:16`     | 133.4 | 53.32 | 22.66 |            111.719 |
+| `BM_FalseSharing_WritePacked/threads:16`  | 0.317 | 0.191 | 0.402 |                  — |
+| `BM_FalseSharing_WriteAligned/threads:16` | 0.318 | 0.188 | 0.410 |                  — |
+
+**分配器（ns/op）**
+
+| Benchmark                         | Win C20 | Win P8 | Win E12 | Linux C20（§5.7） |
+| --------------------------------- | ------: | -----: | ------: | ----------------: |
+| `BM_Malloc_Free`                  |  20.592 | 20.508 |  39.411 |             3.536 |
+| `BM_Allocator_AllocFree`          |  20.996 | 21.582 |  41.999 |             4.014 |
+| `BM_Allocator_AllocFreeTemporary` |  21.219 | 22.307 |  42.376 |             4.157 |
+| `BM_Allocator_Aligned64`          |  20.675 | 21.582 |  42.188 |             7.444 |
+| `BM_Mem_CreateDestroy`            |  21.387 | 21.582 |  42.578 |             4.073 |
+| `BM_Mem_CreateDestroyTemporary`   |  21.387 | 20.857 |  43.318 |             4.091 |
+
+**EBR workload（Mops/s，wall clock）**
+
+| workload（read_heavy） |   C20 |    P8 |   E12 |
+| ---------------------- | ----: | ----: | ----: |
+| `synthetic_mixed/1T`   | 107.9 | 108.4 |  64.3 |
+| `synthetic_mixed/8T`   | 148.9 | 137.5 |  55.4 |
+| `synthetic_mixed/20T`  | 132.9 |  36.4 |  26.8 |
+| `role_based/1T`        | 120.7 | 106.6 |  68.0 |
+| `role_based/8T`        | 250.1 | 232.6 | 167.2 |
+| `role_based/20T`       | 422.9 | 468.6 | 346.8 |
+
+**要点**
+
+- **Windows 的单线程热路径已经和 Linux 当前基线对齐。** 括号、`Domain` 取址、带括号 Resolve 的 Win/Linux 比值在 0.99–1.01；`BM_ABIX_Call` 为 6.09 vs 5.10 ns（1.19×），差异来自调用路径的 name `strcmp`/校验在 Windows 代码布局下更贵，而不是括号本身。
+- **E-core 惩罚在 Windows 上更大。** `BM_ABIX_Call` 的 E12/C20 为 **2.11×**（Linux 1.26×），`BM_Strcmp_ShortName` 为 **3.71×**（1.611 → 5.971 ns；Linux 2.48×），带括号 Resolve 为 2.18×。E12 的绝对 ns 必须注明平台。
+- **20T reader 在 P8 上快于 C20，两个平台方向一致。** `BM_EBR_ReaderScalability/threads:20` 的 P8/C20 为 **0.52**（41.56 → 21.72 ns）；§5.7 的 Linux 改动前基线是 0.54（70.12 → 38.13 ns）。固定读者槽位在同一批核上重复使用，比分散到 20 个核更省一致性流量。
+- **宽限期与回收仍然平台可分离。** `GracePeriod/1000000` 为 121.7 µs，折合 **0.1217 ns/项**（文档两平台基线 0.125）；`ReclaimBatch/10000` 折合 **30.9 ns/项**（Linux 16.3），与 §5.3/§6 给出的 Windows 24–32 ns/项区间一致，斜率由平台分配器决定。
+- **分配器是本轮最大的平台差。** Windows 的 `malloc/free` 约 **20.5 ns**，是 Linux §5.7 值（3.54 ns）的 **5.8×**；这条差距同时解释了回收斜率（30.9 vs 16.3 ns/项）和 `synthetic_mixed` 写路径的吞吐差。
+- **查找、重载、伪共享仍与旧 Windows 值同档。** `HashIndex_Build/16K` 从旧 Windows 的 49.5 µs 降到 **26.8 µs**（约 1.85×，属于后续实现改动）；`Reload_SamePath` 为 3.72 µs，Linux 为 172 ns（约 21×），§5.4 的 loader 结论不变；伪共享补位在 C20 16T 下为 3.54 vs 133.4 ns（**37.7×**，旧值 31×）。
+- **workload 的方向与 Linux 一致，但 20T 绝对值要带 pin 方式。** `role_based/20T` 在 P8 最高（468.6 vs C20 422.9、E12 346.8），与 §5.7 的 Linux 顺序（451.7 / 278.3 / 258.2）相同；`synthetic_mixed/20T` 在 P8/E12 超订后跌到 36.4/26.8（C20 132.9），因为 20 个 writer 线程都在 retire/sync 点排队。`synthetic_mixed/20T` 的 C20 在多次采集间波动较大（约 83–205 Mops/s），引用时用同平台相对值，不要当固定上限。
+- **引用规则：** 本节是 Windows 单平台数据（commit `5643504`）。reader/括号与调用成本引用 §5.8（Linux）/本节（Windows）；§5.1/5.2 的 Windows 列只保留为历史基线。跨平台绝对 ns 必须注明平台；跨平台比较优先用同平台内的相对值。
+
+### 5.11 checked / bound / raw 三种调用口径（2026-12-04 刷新）
+
+`BM_ABIX_Call`、`BM_ABIX_BoundCall` 与 `BM_ABIX_Call_Raw` 回答的是三个不同问题，不能合并成一个"ABIX 调用成本"。下表来自同一台主机、同一个 commit 的一次采集，三行可以直接比较：
+
+| 路径                  | 基准                | ns/次 | 每次调用的保护                                     |
+| --------------------- | ------------------- | ----: | -------------------------------------------------- |
+| checked `call()`      | `BM_ABIX_Call`      |  5.10 | RCU 括号 + image 身份 + 名字哈希 + `strcmp` + 签名 |
+| bound `bind().call()` | `BM_ABIX_BoundCall` |  3.97 | RCU 括号 + image 身份；名字/签名只校验一次         |
+| raw `.fn`             | `BM_ABIX_Call_Raw`  |  1.14 | 无；指针只在当前 image 存活期间有效                |
+
+采集口径：Linux x86-64，Intel Core i7-14700K（20 CPU），GCC 16.2.1，Release，commit `a3bccfd`，2026-12-04，`--benchmark_repetitions=5 --benchmark_report_aggregates_only=true`，CPU-time median。本次采集时 harness 报告 CPU scaling 开启；CV 均不高于 0.10%，但绝对数只作为该主机的参考，不作为平台下限。不要把这三行与 5.1–5.6 的 2026-10-18 Windows/Linux 基线混用，也不要把 checked `call()` 与零开销直接调用对比时把 bound 或 raw 当成同一条路径。
+
+复现：
+
+```bash
+LD_LIBRARY_PATH=../lib ./bench_all \
+  --benchmark_filter='^BM_ABIX_(Call|BoundCall|Call_Raw)$' \
   --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
 ```
 

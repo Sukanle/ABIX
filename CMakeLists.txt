@@ -294,6 +294,8 @@ set(SKL_ABIX_INC_DIR ${SKL_ABIX_PROJ_DIR}/include)
 # import libraries): build/<config>/lib. Executables stay in build/<config>/bin.
 # Test/benchmark plugins are built directly into bin as well, next to the
 # executables that load them, so there is no separate staging copy.
+# One exception: the runtime DLLs on Windows are loadable modules with no
+# RUNPATH, so abix_add_runtime_library writes them to bin too (see below).
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
@@ -430,20 +432,31 @@ function(abix_add_runtime_library name source export_name)
     if(SKL_RUNTIME_PROFILE STREQUAL "c")
         target_compile_definitions(${name} PUBLIC SKL_ABIX_PROFILE_C=1)
     endif()
+    # Where the loadable runtime module is written. This is the one place where
+    # Windows and ELF/Mach-O disagree:
+    #   * non-Windows: the shared library is a LIBRARY artifact and the build
+    #     tree carries a RUNPATH, so build/<config>/lib is enough.
+    #   * Windows: the DLL is a RUNTIME artifact and there is no RUNPATH. The
+    #     loader only searches the executable's directory and PATH, so the DLL
+    #     must sit next to the executables/plugins in build/<config>/bin or
+    #     every test fails with STATUS_DLL_NOT_FOUND.
+    if(WIN32)
+        set(_abix_runtime_module_dir ${CMAKE_BINARY_DIR}/bin)
+    else()
+        set(_abix_runtime_module_dir ${CMAKE_BINARY_DIR}/lib)
+    endif()
     set_target_properties(
         ${name}
         PROPERTIES
             EXPORT_NAME
             ${export_name}
-            # Keep every runtime shared library under build/<config>/lib instead
-            # of scattering it next to the build files. On Windows the DLL is a
-            # RUNTIME artifact and the import library is an ARCHIVE artifact, so
-            # all three destinations point at the same directory.
             LIBRARY_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/lib
-            ARCHIVE_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/lib
+            ${_abix_runtime_module_dir}
             RUNTIME_OUTPUT_DIRECTORY
+            ${_abix_runtime_module_dir}
+            # Import/static libraries are not loaded by the OS, so they stay in
+            # lib on every platform.
+            ARCHIVE_OUTPUT_DIRECTORY
             ${CMAKE_BINARY_DIR}/lib
             CXX_VISIBILITY_PRESET
             hidden

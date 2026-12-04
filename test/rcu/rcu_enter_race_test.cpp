@@ -87,10 +87,16 @@ TEST_CASE("RT-02.readers never observe a reclaimed object across advances", "[rc
     std::atomic<Probe *> slot{new Probe};
     std::atomic<bool> running{true};
     std::atomic<uint64_t> reads{0};
+    // Every reader announces its first completed section, so the writer cannot
+    // start retiring (and then clear `running`) before the threads have been
+    // scheduled. Without this handshake a slow thread start leaves `reads` at
+    // zero and turns a scheduler artifact into a false failure.
+    std::atomic<int> warmed_up{0};
 
     std::vector<std::thread> readers;
     for (int i = 0; i < 4; ++i) {
         readers.emplace_back([&] {
+            bool announced = false;
             while (running.load(std::memory_order_acquire)) {
                 dom.enter();
                 Probe *observed = slot.load(std::memory_order_acquire);
@@ -104,9 +110,16 @@ TEST_CASE("RT-02.readers never observe a reclaimed object across advances", "[rc
                 CHECK(observed->live.load(std::memory_order_acquire));
                 reads.fetch_add(1, std::memory_order_relaxed);
                 dom.exit();
+                if (!announced) {
+                    announced = true;
+                    warmed_up.fetch_add(1, std::memory_order_release);
+                }
             }
         });
     }
+
+    while (warmed_up.load(std::memory_order_acquire) < 4)
+        std::this_thread::yield();
 
     for (int i = 0; i < 400; ++i) {
         Probe *next = new Probe;

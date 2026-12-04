@@ -10,7 +10,17 @@ import tempfile
 
 
 def run(command, **kwargs):
-    result = subprocess.run(command, check=False, capture_output=True, text=True, **kwargs)
+    # Do not rely on the locale encoding: build and loader messages can be UTF-8
+    # even on a Windows host whose ANSI code page differs.
+    result = subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        **kwargs,
+    )
     if result.returncode != 0:
         print("command failed:", " ".join(command), file=sys.stderr)
         if result.stdout:
@@ -19,6 +29,21 @@ def run(command, **kwargs):
             print(result.stderr, file=sys.stderr)
         raise SystemExit(result.returncode)
     return result
+
+
+def runtime_env(bin_dir):
+    """Return an environment that can locate the runtime DLLs on Windows.
+
+    POSIX installs carry an RPATH (or the loader has an equivalent search path),
+    but Windows has no such mechanism: a consumer run from its build directory
+    only finds libabix-runtime-*.dll if the install prefix's bin directory is on
+    PATH. Keep the POSIX environment untouched so the existing behavior stays
+    the reference.
+    """
+    env = os.environ.copy()
+    if os.name == "nt" and bin_dir:
+        env["PATH"] = os.pathsep.join([bin_dir, env.get("PATH", "")])
+    return env
 
 
 def write_version_probe(consumer, requested_version):
@@ -47,7 +72,9 @@ def expect_version_rejected(cmake, prefix, version, work, cxx):
     ]
     if cxx:
         configure.append(f"-DCMAKE_CXX_COMPILER={cxx}")
-    result = subprocess.run(configure, check=False, capture_output=True, text=True)
+    result = subprocess.run(
+        configure, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     if result.returncode == 0:
         print(f"  [FAIL] ABIX {version} request unexpectedly succeeded", file=sys.stderr)
         return False
@@ -106,7 +133,7 @@ def main() -> int:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_runtime_consumer LANGUAGES C CXX)\n"
-                "find_package(ABIX 0.4.0 CONFIG REQUIRED)\n"
+                "find_package(ABIX 0.4.1 CONFIG REQUIRED)\n"
                 'if(NOT EXISTS "${ABIX_OWNER_HANDLE_JSON}")\n'
                 '  message(FATAL_ERROR "missing ABIX owner handle metadata: ${ABIX_OWNER_HANDLE_JSON}")\n'
                 "endif()\n"
@@ -160,19 +187,20 @@ def main() -> int:
             configure.append(f"-DCMAKE_C_COMPILER={args.cc}")
         run(configure)
         run([cmake, "--build", os.path.join(consumer, "build")])
-        result = run([os.path.join(consumer, "build", "consumer")])
+        consumer_env = runtime_env(os.path.join(prefix, "bin"))
+        result = run([os.path.join(consumer, "build", "consumer")], env=consumer_env)
         if "runtime package ok" not in result.stdout:
             print("  [FAIL] runtime package consumer did not run")
             return 1
-        result = run([os.path.join(consumer, "build", "c_consumer")])
+        result = run([os.path.join(consumer, "build", "c_consumer")], env=consumer_env)
         if "c api package ok" not in result.stdout:
             print("  [FAIL] ABIX::c consumer did not run")
             return 1
         print("  [PASS] runtime-only ABIX package configured, built and ran without fmt (C++ and C)")
 
-        # v0.4.0 is the breaking runtime/ABI boundary. The package version file
-        # must reject the previous 0.3.x line and future 0.5.x requests, while
-        # accepting the current 0.4.0 line.
+        # v0.4.x is the current runtime/ABI line. The package version file must
+        # reject the previous 0.3.x line and future 0.5.x requests, while
+        # accepting the current patch (0.4.1) request.
         if not expect_version_rejected(cmake, prefix, "0.3.4", work, args.cxx):
             return 1
         if not expect_version_rejected(cmake, prefix, "0.5.0", work, args.cxx):
@@ -182,12 +210,15 @@ def main() -> int:
         # add_subdirectory, without installing or building AMC or its tests/DLLs.
         subproject = os.path.join(work, "subproject")
         os.makedirs(subproject)
+        # CMake source text treats backslashes as escapes, so pass the Windows
+        # path with forward slashes and quote it.
+        source_dir = os.path.abspath(args.source_root).replace("\\", "/")
         with open(os.path.join(subproject, "CMakeLists.txt"), "w", encoding="utf-8") as handle:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_subproject_consumer LANGUAGES CXX)\n"
                 'set(ABIX_BUILD_RUNTIME_ONLY ON CACHE BOOL "" FORCE)\n'
-                f"add_subdirectory({os.path.abspath(args.source_root)} abix)\n"
+                f'add_subdirectory("{source_dir}" abix)\n'
                 "add_executable(consumer main.cpp)\n"
                 "target_link_libraries(consumer PRIVATE ABIX::runtime)\n"
             )
@@ -208,7 +239,10 @@ def main() -> int:
             configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
         run(configure)
         run([cmake, "--build", os.path.join(subproject, "build")])
-        run([os.path.join(subproject, "build", "consumer")])
+        run(
+            [os.path.join(subproject, "build", "consumer")],
+            env=runtime_env(os.path.join(subproject, "build", "bin")),
+        )
         print("  [PASS] runtime-only add_subdirectory consumer built and ran")
         return 0
     finally:

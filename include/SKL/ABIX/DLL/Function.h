@@ -149,7 +149,7 @@ public:
     // The pointer is handed out *after* the read-side section has been released, so
     // nothing ties it to a live image: it is only valid while the image it came from
     // is still the current one. A `reload()` (or `unload()` from another thread)
-    // invalidates it. Use `operator()`, which revalidates on every call, or hold an
+    // invalidates it. Use `call()`, which revalidates on every call, or hold an
     // Interface lease, if the target has to stay valid across reloads.
     RawFunction<FnPtr> raw() const noexcept {
         if (!valid()) return {};
@@ -339,7 +339,7 @@ private:
     // pointer is needed: `Object` swaps `_control->image` on every load, reload,
     // unload and force-unload, so an unchanged pointer means unchanged entries.
     // It is a hint, re-confirmed by the entry's name hash and signature before a
-    // call, and `mutable` because `operator()` is const and may be called from
+    // call, and `mutable` because `call()` is const and may be called from
     // several threads. Access goes through the `util::` atomic helpers, and every
     // lifecycle path (resolve / move / release) clears it.
     mutable const Image *_verified_image = nullptr;

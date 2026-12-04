@@ -687,7 +687,7 @@ if (!bound.valid()) {
 }
 ```
 
-Bound 句柄是一个快照：reload 后返回 `table_changed`，unload 后返回 `not_loaded`。它持有运行时 `Control` 的强引用，因此可以比原始 `Function` 句柄活得更久。`BM_ABIX_Call` 与 `BM_ABIX_BoundCall` 的实测差距记录在 benchmark 文档中；当前 Linux x86-64 参考主机约为 5.1 ns 对 4.0 ns/次。
+Bound 句柄是一个快照：reload 后返回 `table_changed`，unload 后返回 `not_loaded`。它持有运行时 `Control` 的强引用，因此可以比原始 `Function` 句柄活得更久。实测差距记录在 benchmark 文档中：Linux x86-64 参考主机（Intel i7-14700K，GCC 16.2.1，commit `a3bccfd`，2026-12-04）上 checked `call()` 为 5.10 ns，bound `bind().call()` 为 3.97 ns，raw `.fn` 为 1.14 ns/次。采集口径见 `docs/benchmark/benchmark.md` §5.11；不要把 checked 的数字当作 bound 或 raw 调用的成本。
 
 ### `dll::Function<Sig, C>`
 

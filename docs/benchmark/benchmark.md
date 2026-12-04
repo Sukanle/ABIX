@@ -82,7 +82,7 @@ Both platforms are **the same physical machine** (dual boot), with identical CPU
 | NUMA             | 1 node                                                                        | same                                             |
 | Compiler         | g++ 16.2.0 (MSYS2 UCRT64)                                                     | g++ 16.2.1                                       |
 | Frequency policy | High-performance power plan                                                   | `intel_pstate`, governor `performance`, Turbo on |
-| Benchmark        | Google Benchmark v1.9.5 (release)                                             | same                                             |
+| Benchmark        | Google Benchmark v1.9.5 (§5.1–5.9); v1.10.0 (§5.10–5.11)                      | same                                             |
 | Build            | Release (`-O3 -DNDEBUG`), Ninja                                               | same                                             |
 | ABIX options     | `SKL_ABIX_DEVELOPMENT=OFF`                                                    | same                                             |
 | RCU layout       | `sizeof(rcu_domain)=192` (3 cache lines), `epoch alignas=64`, `epoch_batch=8` | same                                             |
@@ -93,7 +93,12 @@ Both compared platforms are **x86-64**. ABIX's binary capability layer already c
 
 > That machine's OS, memory size and thermal budget differ too far from the two x86-64 platforms compared in section 5 for its absolute throughput to have any reference value.
 
-ARM data collection is follow-up work, planned as: - (a) an AArch64 vs x86-64 throughput comparison on dedicated ARM and x86 Linux servers, where the ISA comparison actually holds; - (b) a benchmark run on an **M4 Max 32 GB** platform. Once measured, the "where the differences come from" table in section 6 has to be re-confirmed per architecture, in particular the allocator slope of `BM_EBR_ReclaimBatch` and the memory-order cost of the atomic paths.
+ARM data collection is follow-up work, planned as:
+
+- (a) an AArch64 vs x86-64 throughput comparison on dedicated ARM and x86 Linux servers, where the ISA comparison actually holds;
+- (b) a benchmark run on an **M4 Max 32 GB** platform.
+
+Once measured, the "where the differences come from" table in section 6 has to be re-confirmed per architecture, in particular the allocator slope of `BM_EBR_ReclaimBatch` and the memory-order cost of the atomic paths.
 
 ### 4.2 Measurement preconditions
 
@@ -151,7 +156,7 @@ python tools/run_bench.py --pin e   --repetitions 5 --out build/bench/e     # E1
 
 Sections 5.1–5.6 use the 5-repetition aggregate mean of `cpu_time` (ns/op unless noted), one process per family; section 5.7 uses `real_time` instead (see that section). The "ratio" column is Windows ÷ Linux, so **a value above 1 means Linux is faster**.
 
-> **Collections.** Sections 5.1–5.6 are the 2026-10-18 Windows/Linux cross-platform baseline; section 5.7 is the three-mode (C20/P8/E12) refresh on Linux from 2026-11-29 (commit `834c5c4`), and section 5.8 is the hot-path refresh after the reader fast-path change. The 2026-11-29 reader fast-path fixes changed the RCU read side from acquire/release plus a growing reader list to a seq_cst handshake plus fixed slots, so `BM_EBR_EnterExit`, `BM_EBR_ProtectedLoad`, `BM_EBR_ReaderScalability`, `BM_ABIX_HandleRcuBracket`, `BM_ABIX_Call`, `BM_ABIX_Call_Stamped` and related reader/bracket numbers are not comparable with the old values in 5.1/5.2; use 5.7 for the pre-change baseline and 5.8 for the current reader/bracket rows.
+> **Collections.** Sections 5.1–5.6 are the 2026-10-18 Windows/Linux cross-platform baseline; section 5.7 is the three-mode (C20/P8/E12) refresh on Linux from 2026-11-29 (commit `834c5c4`), section 5.8 is the hot-path refresh after the reader fast-path change, section 5.10 is the Windows refresh at the same implementation point (2026-12-03, commit `5643504`), and section 5.11 separates the checked, bound and raw call variants on the Linux reference host (2026-12-04, commit `a3bccfd`). The 2026-11-29 reader fast-path fixes changed the RCU read side from acquire/release plus a growing reader list to a seq_cst handshake plus fixed slots, so `BM_EBR_EnterExit`, `BM_EBR_ProtectedLoad`, `BM_EBR_ReaderScalability`, `BM_ABIX_HandleRcuBracket`, `BM_ABIX_Call`, `BM_ABIX_Call_Stamped` and related reader/bracket numbers are not comparable with the old values in 5.1/5.2; use 5.7 for the pre-change baseline, 5.8 for the current Linux reader/bracket rows, and 5.10 for the current Windows rows.
 
 ### 5.1 EBR fast path, synchronization, and reclamation
 
@@ -184,7 +189,7 @@ Observations:
 
 ### 5.2 Atomics and call overhead
 
-> This Windows/Linux collection predates the reader fast-path fixes in §5.7 and the later name `strcmp` in the call fast path. It is retained as historical platform data; use §5.8 for the current x86-64 call cost (5.10 ns on C20/P8).
+> This Windows/Linux collection predates the reader fast-path fixes in §5.7 and the later name `strcmp` in the call fast path. It is retained as historical platform data; use §5.8 for the current Linux x86-64 call cost (5.10 ns on C20/P8) and §5.10 for the current Windows rows.
 
 | Benchmark                      | Windows 11 | CachyOS Linux | Ratio |
 | ------------------------------ | ---------: | ------------: | ----: |
@@ -457,7 +462,7 @@ The data comes from the Linux-only collection on 2026-11-29 16:26–17:29 (commi
 - **More readers than physical cores creates a long wait that looks like a deadlock.** `BM_EBR_WriterScalability/16 readers` is 202 ns on C20, 29.8 µs on P8 (147.6×) and 8.25 µs on E12 (40.9×). The bounded `/16` variant records 126.7 µs with 9.19% grace-period timeouts on P8, 67.5 µs / 2.11% on E12 and 0.90 µs / 0% on C20. This confirms scheduler preemption plus the unbounded grace wait, not an EBR deadlock; keep readers ≤ physical cores or use `synchronize_until`.
 - **Interfaces and reload: C20 ≈ P8 and E12 is 1.38–2.11×; short-branch paths are the exception** (`Interface_CachedCall`/`ProxyCall` about 1.1×). Reload is still dominated by the OS loader; the 1.9× E12 cost and the Windows/Linux difference in section 5.4 are independent effects.
 - **Workload: 20T `synthetic_mixed` reaches only 34.4 Mops/s on P8 (183.0 on C20)** because 20 threads are oversubscribed on eight P-cores and wait on each other at retire/sync points; the pure-reader `role_based` load is fastest on P8 (451.7 versus 278.3 on C20), because it avoids cross-cluster contention on the slot/epoch lines. Mops/s is computed from `real_time` and the fixed 10,000,000 operations per iteration, not from Google Benchmark's `items_per_second`, whose multi-threaded accounting folds in the thread count.
-- **Citation rule:** this section is Linux-only. Cross-platform comparison still means the 2026-10-18 baseline in 5.1–5.6. Reader/EBR-bracket numbers must come from section 5.8 (after the change); section 5.7 is the pre-change baseline for them. P8/E12 rows with more threads than physical cores are degradation probes, not scalability ceilings.
+- **Citation rule:** this section is Linux-only. Cross-platform comparison means the 2026-10-18 baseline in 5.1–5.6, and reader/EBR-bracket numbers are quoted per platform from section 5.8 (Linux, after the change) or section 5.10 (Windows); section 5.7 is the pre-change baseline for them. P8/E12 rows with more threads than physical cores are degradation probes, not scalability ceilings.
 
 ### 5.8 Hot-Path Refresh After the Reader Change
 
@@ -502,7 +507,7 @@ All rows are P-core, one process per family, `--repetitions 5`, `cpu_time`.
 |              16 |                   1.19 |                  1.02 |       1.13 |
 |              32 |                   1.16 |                  0.98 |       1.09 |
 
-For reference: `BM_ABIX_Call` (per-call bracket + validation) is 4.16 ns and `BM_ABIX_Call_Raw` (no bracket, no validation) is 1.14 ns. Batching the raw adapter reaches the raw-call floor at eight calls per guard; the remaining bracket is below 0.1 ns per call. The single-call guarded row must not be read as "faster than `BM_ABIX_Call`": these loops are latency-bound on the locked publish, and the ordinary call's validation work fills part of that window.
+For reference: in this 5.9 collection `BM_ABIX_Call` (per-call bracket + validation) was 4.16 ns, before the name `strcmp`; the current checked call is 5.10 ns (§5.8), the bound call is 3.97 ns and `BM_ABIX_Call_Raw` (no bracket, no validation) is 1.14 ns (§5.11). Batching the raw adapter reaches the raw-call floor at eight calls per guard; the remaining bracket is below 0.1 ns per call. The single-call guarded row must not be read as "faster than `BM_ABIX_Call`": these loops are latency-bound on the locked publish, and the ordinary call's validation work fills part of that window.
 
 The real guarded path includes the per-call validation, so it plateaus above the raw floor:
 
@@ -540,6 +545,136 @@ LD_LIBRARY_PATH=../lib taskset -c 0-7 ./bench_all \
 
 LD_LIBRARY_PATH=../lib taskset -c 0-7 ./bench_all \
   --benchmark_filter='^BM_ABIX_GuardWriterLatency' \
+  --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
+
+### 5.10 Windows Refresh (2026-12-03, commit `5643504`)
+
+This section moves the Windows side to the same implementation point as §5.8. The Windows columns in §5.1/5.2 were collected before the reader fast-path fix (`BM_EBR_EnterExit` 0.527 ns) and must not be mixed with the current code; §5.8 is the current Linux baseline, and this section is the current Windows baseline.
+
+Conditions are the same host as §4.1: i7-14700K (8 P-cores + 12 E-cores, SMT disabled), 64 GiB, Windows 11 Pro 10.0.26300; High-performance power plan, firewall off, Defender real-time protection off; g++ 16.2.0 (MSYS2 UCRT64), Release (`-O3 -DNDEBUG`), `SKL_ABIX_DEVELOPMENT=OFF`; Google Benchmark v1.10.0 (§5.1–5.6 used v1.9.5). `--repetitions 5`, one process per family, `cpu_time`; C20/P8/E12 are defined as in §5.7. Workload Mops/s is computed from `real_time` and the fixed 10,000,000 ops per iteration, using the median of three independent collections; the other tables are one collection of five repetitions. Artifacts: `build/bench/windows_{c20,p8,e12}/`, 129 Google Benchmark JSON files per directory.
+
+**Current hot path (ns/op)**
+
+| Benchmark                      | Win C20 | Win P8 | Win E12 | Linux C20 (§5.8) | Win/Linux |
+| ------------------------------ | ------: | -----: | ------: | ---------------: | --------: |
+| `BM_EBR_EnterExit`             |   4.708 |  4.771 |   6.166 |             4.73 |      1.00 |
+| `BM_EBR_ProtectedLoad`         |   4.671 |  4.750 |   5.219 |             4.73 |      0.99 |
+| `BM_Domain_EnterExit_Instance` |   4.771 |  4.660 |   6.000 |             4.73 |      1.01 |
+| `BM_Domain_EnterExit_Hoisted`  |   4.736 |  4.774 |   6.062 |             4.73 |      1.00 |
+| `BM_ABIX_HandleRcuBracket`     |   4.918 |  4.967 |   5.692 |             4.88 |      1.01 |
+| `BM_ABIX_Call`                 |   6.094 |  6.166 |  12.835 |             5.10 |      1.19 |
+| `BM_ABIX_Resolve/rcu_on/1K`    |   6.334 |  6.501 |  13.811 |             6.38 |      0.99 |
+| `BM_ABIX_Resolve/rcu_on/16K`   |   6.752 |  6.766 |  14.648 |             6.80 |      0.99 |
+| `BM_EBR_ReaderScalability/1T`  |   4.781 |  4.794 |   5.887 |             4.73 |      1.01 |
+
+**EBR synchronization, grace period and reclamation (ns/op)**
+
+| Benchmark                                    |     C20 |      P8 |     E12 |
+| -------------------------------------------- | ------: | ------: | ------: |
+| `BM_EBR_Synchronize`                         |   8.440 |   8.454 |  10.693 |
+| `BM_EBR_TryCollect_Empty`                    |   4.750 |   4.660 |   6.083 |
+| `BM_EBR_GracePeriod/1000000`                 | 121,652 | 123,326 | 129,464 |
+| `BM_EBR_ReclaimBatch/1`                      |  79.869 |  79.520 | 147.321 |
+| `BM_EBR_ReclaimBatch/10000`                  | 308,789 | 310,595 | 603,376 |
+| `BM_EBR_SyncPhase/1T`                        |   8.371 |   8.287 |  10.986 |
+| `BM_EBR_SyncPhase/20T`                       | 2,783.2 | 1,167.7 | 2,163.8 |
+| `BM_EBR_ReaderScalability/threads:20`        |  41.562 |  21.719 |  17.160 |
+| `BM_EBR_ReaderScalability/threads:32` (over) |  28.774 |  22.070 |  17.984 |
+
+**Lookup and HashIndex (ns/op)**
+
+| Benchmark                                    |      C20 |       P8 |      E12 | Old Windows (§5.3) |
+| -------------------------------------------- | -------: | -------: | -------: | -----------------: |
+| `BM_FindIndex_Only`                          |    6.766 |    6.724 |   11.182 |              7.010 |
+| `BM_Resolve_WithEBR` †                       |    8.650 |    8.475 |   15.193 |              7.282 |
+| `BM_Resolve_Linear`                          |  209.473 |  206.752 |  870.535 |            206.055 |
+| `BM_Resolve_Linear_Random`                   |  113.281 |  112.165 |  283.761 |            110.491 |
+| `BM_Hash_Name_6ch`                           |    2.059 |    2.004 |    4.258 |              1.959 |
+| `BM_Hash_Name_16ch`                          |    5.525 |    5.438 |   11.328 |              5.218 |
+| `BM_HashIndex_Build/1K`                      |  878.906 |  819.615 |  1,603.7 |            945.870 |
+| `BM_HashIndex_Build/16K`                     | 26,785.7 | 27,873.8 | 60,825.9 |         49,517.368 |
+| `BM_ABIX_LookupCross/uniform/hash_index/16K` |   15.193 |   15.569 |   26.444 |             14.753 |
+| `BM_ABIX_LookupCross/uniform/linear/16K`     |  1,588.3 |  1,611.3 |  5,060.0 |          1,569.475 |
+
+† `BM_Resolve_WithEBR` contains the reader bracket; the old value predates the fast-path fix and is not directly comparable.
+
+**Hot reload (ns/op)**
+
+| Benchmark                                   |      C20 |       P8 |       E12 | Old Windows (§5.4) |
+| ------------------------------------------- | -------: | -------: | --------: | -----------------: |
+| `BM_Reload_SamePath`                        |  3,716.5 |  3,666.3 |   5,803.6 |          3,652.350 |
+| `BM_Reload_SamePath_BoundedReclaim`         |  3,750.0 |  3,641.9 |   6,054.7 |          3,716.511 |
+| `BM_Reload_AlternatingPaths`                | 17,648.0 | 17,034.2 |  35,617.1 |         18,499.049 |
+| `BM_Reload_AlternatingPaths_WithPathLookup` | 17,801.5 | 17,647.9 |  36,327.5 |         18,582.755 |
+| `BM_Reload_AlternatingPaths_BoundedReclaim` | 87,049.7 | 83,701.6 | 200,413.5 |         92,071.783 |
+| `BM_Reload_LoadOnly`                        | 35,435.3 | 34,988.2 |  83,283.1 |         39,006.000 |
+| `BM_Reload_FreeOnly`                        |  5,730.3 |  5,125.0 |  14,690.2 |          6,194.196 |
+| `BM_Reload_LoadFreeA`                       | 39,549.8 | 40,114.8 |  98,144.5 |         43,504.791 |
+| `BM_Reload_RetireSync`                      |    50.78 |    50.63 |     98.63 |             47.942 |
+| `BM_Object_LoadUnload`                      | 11,551.3 | 11,328.1 |  23,953.6 |         11,927.960 |
+
+**False sharing (ns/op)**
+
+| Benchmark                                 |   C20 |    P8 |   E12 | Old Windows (§5.5) |
+| ----------------------------------------- | ----: | ----: | ----: | -----------------: |
+| `BM_FalseSharing_Padded/threads:1`        | 3.407 | 3.407 | 4.238 |              3.422 |
+| `BM_FalseSharing_Padded/threads:16`       | 3.535 | 3.464 | 4.258 |              3.633 |
+| `BM_FalseSharing_Adjacent/threads:1`      | 3.437 | 3.422 | 4.219 |              3.340 |
+| `BM_FalseSharing_Adjacent/threads:16`     | 133.4 | 53.32 | 22.66 |            111.719 |
+| `BM_FalseSharing_WritePacked/threads:16`  | 0.317 | 0.191 | 0.402 |                  — |
+| `BM_FalseSharing_WriteAligned/threads:16` | 0.318 | 0.188 | 0.410 |                  — |
+
+**Allocator (ns/op)**
+
+| Benchmark                         | Win C20 | Win P8 | Win E12 | Linux C20 (§5.7) |
+| --------------------------------- | ------: | -----: | ------: | ---------------: |
+| `BM_Malloc_Free`                  |  20.592 | 20.508 |  39.411 |            3.536 |
+| `BM_Allocator_AllocFree`          |  20.996 | 21.582 |  41.999 |            4.014 |
+| `BM_Allocator_AllocFreeTemporary` |  21.219 | 22.307 |  42.376 |            4.157 |
+| `BM_Allocator_Aligned64`          |  20.675 | 21.582 |  42.188 |            7.444 |
+| `BM_Mem_CreateDestroy`            |  21.387 | 21.582 |  42.578 |            4.073 |
+| `BM_Mem_CreateDestroyTemporary`   |  21.387 | 20.857 |  43.318 |            4.091 |
+
+**EBR workload (Mops/s, wall clock)**
+
+| workload (read_heavy) |   C20 |    P8 |   E12 |
+| --------------------- | ----: | ----: | ----: |
+| `synthetic_mixed/1T`  | 107.9 | 108.4 |  64.3 |
+| `synthetic_mixed/8T`  | 148.9 | 137.5 |  55.4 |
+| `synthetic_mixed/20T` | 132.9 |  36.4 |  26.8 |
+| `role_based/1T`       | 120.7 | 106.6 |  68.0 |
+| `role_based/8T`       | 250.1 | 232.6 | 167.2 |
+| `role_based/20T`      | 422.9 | 468.6 | 346.8 |
+
+**Observations**
+
+- **The Windows single-threaded hot path now matches the current Linux baseline.** The bracket, the cached `Domain` lookup and RCU Resolve are 0.99–1.01× of §5.8; `BM_ABIX_Call` is 6.09 versus 5.10 ns (1.19×), which comes from the name `strcmp`/validation work in the call path being more expensive under the Windows code layout, not from the bracket itself.
+- **The E-core penalty is larger on Windows.** `BM_ABIX_Call` is **2.11×** on E12/C20 (Linux 1.26×), `BM_Strcmp_ShortName` is **3.71×** (1.611 → 5.971 ns; Linux 2.48×), and RCU Resolve is 2.18×. Absolute E12 numbers must name the platform.
+- **20T readers are faster on P8 than C20, in the same direction on both platforms.** `BM_EBR_ReaderScalability/threads:20` has P8/C20 = **0.52** (41.56 → 21.72 ns); the pre-change Linux baseline in §5.7 is 0.54 (70.12 → 38.13 ns). Reusing fixed reader slots on a smaller core set costs less coherence traffic than spreading them over 20 cores.
+- **Grace period and reclamation still separate cleanly by platform.** `GracePeriod/1000000` is 121.7 µs, i.e. **0.1217 ns/item** (the cross-platform baseline is 0.125); `ReclaimBatch/10000` is **30.9 ns/item** (Linux 16.3), inside the Windows 24–32 ns/item range from §5.3/§6, so the slope is the platform allocator's.
+- **The allocator is the largest platform gap in this batch.** Windows `malloc/free` costs about **20.5 ns**, **5.8×** the Linux §5.7 value (3.54 ns); this also explains the reclamation slope (30.9 versus 16.3 ns/item) and the write-path `synthetic_mixed` throughput gap.
+- **Lookup, reload and false sharing stay in the old Windows range.** `HashIndex_Build/16K` falls from 49.5 µs in the old Windows collection to **26.8 µs** (about 1.85×, a later implementation change); `Reload_SamePath` is 3.72 µs versus 172 ns on Linux (about 21×), so the §5.4 loader conclusion is unchanged; false-sharing padding at C20/16T is 3.54 versus 133.4 ns (**37.7×**, old value 31×).
+- **Workload direction matches Linux, but 20T absolutes must carry the pin mode.** `role_based/20T` is highest on P8 (468.6 versus 422.9 on C20 and 346.8 on E12), the same order as Linux §5.7 (451.7 / 278.3 / 258.2); `synthetic_mixed/20T` collapses on oversubscribed P8/E12 (36.4/26.8 versus 132.9 on C20) because 20 writer threads queue at retire/sync points. The C20 `synthetic_mixed/20T` entry varies noticeably between collections (about 83–205 Mops/s), so quote same-platform relative values rather than treating it as a fixed ceiling.
+- **Citation rule:** this section is Windows-only data at commit `5643504`. Quote reader/bracket and call costs from §5.8 (Linux) or this section (Windows); the Windows columns in §5.1/5.2 remain historical baselines only. Cross-platform absolute ns must name the platform, and cross-platform comparisons should prefer same-platform relative values.
+
+### 5.11 Checked / Bound / Raw Call Variants (2026-12-04 Refresh)
+
+`BM_ABIX_Call`, `BM_ABIX_BoundCall` and `BM_ABIX_Call_Raw` answer different questions and must not be quoted as one "ABIX call cost". The table is one collection, on one host and commit, so the three rows are directly comparable:
+
+| Path                  | Benchmark           | ns/call | Per-call protection                                             |
+| --------------------- | ------------------- | ------: | --------------------------------------------------------------- |
+| checked `call()`      | `BM_ABIX_Call`      |    5.10 | RCU bracket + image identity + name hash + `strcmp` + signature |
+| bound `bind().call()` | `BM_ABIX_BoundCall` |    3.97 | RCU bracket + image identity; name/signature validated once     |
+| raw `.fn`             | `BM_ABIX_Call_Raw`  |    1.14 | none; the pointer is only valid while the image is current      |
+
+Collection: Linux x86-64, Intel Core i7-14700K (20 CPUs), GCC 16.2.1, Release, commit `a3bccfd`, 2026-12-04, `--benchmark_repetitions=5 --benchmark_report_aggregates_only=true`, CPU-time median. The harness reported CPU scaling enabled on this run; the CVs were 0.10% or lower, but treat the absolute values as this host's reference rather than a platform floor. Do not combine these rows with the 2026-10-18 Windows/Linux baseline in 5.1–5.6, and do not compare checked `call()` against a zero-overhead direct call as if bound or raw were the same path.
+
+Reproduction:
+
+```bash
+LD_LIBRARY_PATH=../lib ./bench_all \
+  --benchmark_filter='^BM_ABIX_(Call|BoundCall|Call_Raw)$' \
   --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
 ```
 
