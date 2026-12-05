@@ -12,6 +12,11 @@ on:
           - windows
           - linux
           - all
+      parallel_work_threads:
+        description: "Build/test parallelism (empty = all available cores)"
+        required: false
+        default: ""
+        type: string
 
 run-name: "Cross-Platform CI (${{ inputs.platforms }}) on ${{ github.ref_name }}"
 
@@ -26,11 +31,24 @@ env:
   CTEST_OUTPUT_ON_FAILURE: "1"
   ZIG_VERSION: "0.17.0"
   RUST_VERSION: "stable"
-  # Bump when ccache/toolchain build inputs change.
+  # Bump when the pinned dependency build flags or the toolchain ABI change.
   PINNED_CACHE_VERSION: "1"
   LLVM_VERSION: "22"
+  # ABIX builds its benchmarks with fmt and the cross-language example builds
+  # AMC with fmt + toml++. Build the minimum supported releases here so a newer
+  # distro/MSYS2 package cannot hide a break at the lower bound.
   FMT_VERSION: "11.2.0"
+  TOMLPLUSPLUS_VERSION: "3.4.0"
   BENCHMARK_VERSION: "1.10.0"
+  # AMC is the downstream consumer exercised by the cross-language example.
+  # "main" tracks the branch head and is resolved to a commit per run, so the
+  # example build stays reproducible and a moving AMC branch cannot change
+  # behaviour halfway through a job. Pin a commit here when AMC makes a change
+  # that ABIX must not follow blindly.
+  AMC_REF: main
+  # Empty means "use all available cores"; set the workflow_dispatch input to
+  # cap build and test parallelism.
+  PARALLEL_WORK_THREADS: ${{ inputs.parallel_work_threads }}
 
 jobs:
   linux:
@@ -45,7 +63,7 @@ jobs:
       CCACHE_MAXSIZE: 2G
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: false
 
@@ -58,8 +76,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config binutils python3 ccache \
-            libtomlplusplus-dev catch2 liblua5.4-dev
+            cmake ninja-build pkg-config binutils python3 git curl ccache \
+            catch2
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
           . /etc/os-release
           echo "deb http://apt.llvm.org/${VERSION_CODENAME}/ llvm-toolchain-${VERSION_CODENAME}-${LLVM_VERSION} main" | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
@@ -70,44 +88,50 @@ jobs:
             libc++-${LLVM_VERSION}-dev libc++abi-${LLVM_VERSION}-dev
 
       - name: Cache ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ccache
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-ccache-llvm-${{ env.LLVM_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          # Only the dependency discovery and the top-level options affect the
+          # compiled object content, so unrelated edits keep the cache warm.
+          key: ${{ runner.os }}-${{ runner.arch }}-abix-ccache-llvm-${{ env.LLVM_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}-${{ hashFiles('CMakeLists.txt', 'cmake/ABIXDependencies.cmake') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-abix-ccache-llvm-${{ env.LLVM_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}-
 
-      - name: Cache pinned fmt
-        id: cache-fmt
-        uses: actions/cache@v4
+      - name: Cache pinned dependency builds
+        id: pinned-deps
+        uses: actions/cache@v6
         with:
-          path: ${{ runner.temp }}/fmt
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-deps-fmt-${{ env.FMT_VERSION }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-abix-deps-fmt-
-
-      - name: Cache pinned Google Benchmark
-        id: cache-benchmark
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/benchmark
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-deps-benchmark-${{ env.BENCHMARK_VERSION }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-abix-deps-benchmark-
+          path: |
+            ${{ runner.temp }}/fmt
+            ${{ runner.temp }}/tomlplusplus
+            ${{ runner.temp }}/benchmark
+          key: ${{ runner.os }}-${{ runner.arch }}-abix-pinned-v${{ env.PINNED_CACHE_VERSION }}-fmt-${{ env.FMT_VERSION }}-toml-${{ env.TOMLPLUSPLUS_VERSION }}-bench-${{ env.BENCHMARK_VERSION }}
 
       - name: Build pinned fmt
-        if: steps.cache-fmt.outputs.cache-hit != 'true'
+        if: steps.pinned-deps.outputs.cache-hit != 'true'
         run: |
           curl -fsSL -o fmt.tar.gz "https://github.com/fmtlib/fmt/archive/refs/tags/${FMT_VERSION}.tar.gz"
           tar xzf fmt.tar.gz
           cmake -S "fmt-${FMT_VERSION}" -B fmt-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
             -DFMT_TEST=OFF -DFMT_DOC=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fmt"
-          cmake --build fmt-build --target install --parallel 2
+          cmake --build fmt-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
+
+      - name: Build pinned toml++
+        if: steps.pinned-deps.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o tomlplusplus.tar.gz "https://github.com/marzer/tomlplusplus/archive/refs/tags/v${TOMLPLUSPLUS_VERSION}.tar.gz"
+          tar xzf tomlplusplus.tar.gz
+          cmake -S "tomlplusplus-${TOMLPLUSPLUS_VERSION}" -B tomlplusplus-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DTOMLPLUSPLUS_BUILD_TESTS=OFF -DTOMLPLUSPLUS_BUILD_EXAMPLES=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/tomlplusplus"
+          cmake --build tomlplusplus-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
 
       - name: Build pinned Google Benchmark
-        if: steps.cache-benchmark.outputs.cache-hit != 'true'
+        if: steps.pinned-deps.outputs.cache-hit != 'true'
         run: |
           curl -fsSL -o benchmark.tar.gz "https://github.com/google/benchmark/archive/refs/tags/v${BENCHMARK_VERSION}.tar.gz"
           tar xzf benchmark.tar.gz
@@ -115,10 +139,10 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DBENCHMARK_ENABLE_TESTING=OFF -DBENCHMARK_ENABLE_GTEST_TESTS=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/benchmark"
-          cmake --build benchmark-build --target install --parallel 2
+          cmake --build benchmark-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
 
       - name: Cache Rust toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.rustup
@@ -130,19 +154,33 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Zig toolchain
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.tool_cache }}/zig
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-zig-${{ env.ZIG_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}
-
       - name: Setup Zig
-        uses: mlugg/setup-zig@v2
+        uses: step-security/setup-zig@v2.2.2
         with:
           version: ${{ env.ZIG_VERSION }}
-          use-cache: true
-          use-tool-cache: true
-          cache-key: v${{ env.PINNED_CACHE_VERSION }}
+          # step-security/setup-zig is a drop-in fork of mlugg/setup-zig that
+          # already runs on node24 (upstream v2.2.1 still targets node20).
+          # Its own cache key contains the run id, so every run would write a
+          # new entry that no later run can restore; disable it and manage the
+          # build cache below with a stable key instead. The tool cache is also
+          # disabled: restoring it costs more than extracting the tarball that
+          # the action already downloads.
+          use-cache: false
+          use-tool-cache: false
+
+      - name: Cache Zig build cache
+        uses: actions/cache@v6
+        with:
+          # run_example.py compiles its Zig consumer from the repository root,
+          # while ctest runs the conformance consumer from the build tree; keep
+          # both local caches under stable keys.
+          path: |
+            .zig-cache
+            build/Release/.zig-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-abix-zig-cache-${{ env.ZIG_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}-${{ hashFiles('test/conformance/**', 'example/cross_language/**') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-abix-zig-cache-${{ env.ZIG_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}-
+            ${{ runner.os }}-${{ runner.arch }}-abix-zig-cache-${{ env.ZIG_VERSION }}-
 
       - name: Generate hotcache DLL source
         run: python3 tools/gen_hotcache_dll.py
@@ -163,7 +201,7 @@ jobs:
       - name: Build
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: cmake --build build/Release --parallel 2
+        run: cmake --build build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
 
       - name: Verify required build outputs
         run: |
@@ -171,7 +209,7 @@ jobs:
           ctest --test-dir build/Release -N | grep -q abix-cmake-runtime-package-test
 
       - name: Test
-        run: ctest --test-dir build/Release --output-on-failure --timeout 120
+        run: ctest --test-dir build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}" --output-on-failure --timeout 120
 
       - name: Cross-compiler C ABI matrix
         run: |
@@ -185,26 +223,49 @@ jobs:
           cmake --install build/Release --prefix "$RUNNER_TEMP/abix-install"
           test -f "$RUNNER_TEMP/abix-install/lib/cmake/ABIX/ABIXConfig.cmake"
 
+      - name: Resolve AMC revision
+        id: amc-ref
+        run: |
+          set -euo pipefail
+          if [ "$AMC_REF" = "main" ]; then
+            ref=$(git ls-remote https://github.com/Sukanle/AMC.git refs/heads/main | cut -f1)
+          else
+            ref="$AMC_REF"
+          fi
+          if [ -z "$ref" ]; then
+            echo "could not resolve AMC_REF=$AMC_REF" >&2
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       # The cross-language example is a standalone consumer of AMC: one native
-      # library, one .abic.toml and C++/Rust/Zig consumers. Build the current
-      # AMC development line against the installed ABIX package, then run the
-      # example end to end so ABIX catches projection drift before a release.
+      # library, one .abic.toml and C++/Rust/Zig consumers. Build the resolved
+      # AMC revision against the installed ABIX package, then run the example
+      # end to end so ABIX catches projection drift before a release. ccache is
+      # shared with the ABIX build, so unchanged AMC sources restore from it.
       - name: Build AMC for the cross-language example
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
           AMC_SRC="$RUNNER_TEMP/amc-src"
           AMC_BUILD="$RUNNER_TEMP/amc-build"
-          git clone --depth 1 https://github.com/Sukanle/AMC.git "$AMC_SRC"
+          git init -q "$AMC_SRC"
+          git -C "$AMC_SRC" remote add origin https://github.com/Sukanle/AMC.git
+          git -C "$AMC_SRC" fetch --depth 1 origin "${{ steps.amc-ref.outputs.ref }}"
+          git -C "$AMC_SRC" checkout --detach FETCH_HEAD
           LLVM_PREFIX="/usr/lib/llvm-${LLVM_VERSION}"
           cmake -S "$AMC_SRC" -B "$AMC_BUILD" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DABIX_DIR="$RUNNER_TEMP/abix-install/lib/cmake/ABIX" \
-            -DCMAKE_PREFIX_PATH="$LLVM_PREFIX;$RUNNER_TEMP/fmt;$RUNNER_TEMP/benchmark" \
+            -DCMAKE_PREFIX_PATH="$LLVM_PREFIX;$RUNNER_TEMP/fmt;$RUNNER_TEMP/tomlplusplus;$RUNNER_TEMP/benchmark" \
             -DAMC_BUILD_TESTS=OFF \
             -DAMC_BUILD_BENCHMARKS=OFF \
             -DAMC_INSTALL=OFF \
             -DAMC_ENABLE_LLDB_PLUGIN=OFF \
             -DAMC_BUILD_AUE=OFF
-          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel 2
+          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
           test -x "$AMC_BUILD/bin/amc"
           echo "AMC_BIN=$AMC_BUILD/bin/amc" >> "$GITHUB_ENV"
 
@@ -216,7 +277,7 @@ jobs:
 
       - name: Upload test logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: linux-test-logs
           path: |
@@ -238,7 +299,7 @@ jobs:
   #     timeout-minutes: 60
   #     steps:
   #       - name: Checkout
-  #         uses: actions/checkout@v4
+  #         uses: actions/checkout@v7
   #         with:
   #           submodules: false
   #
@@ -257,9 +318,10 @@ jobs:
   #           tar xzf fmt.tar.gz
   #           cmake -S "fmt-${FMT_VERSION}" -B fmt-build -G Ninja \
   #             -DCMAKE_BUILD_TYPE=Release \
+  #             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
   #             -DFMT_TEST=OFF -DFMT_DOC=OFF \
   #             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fmt"
-  #           cmake --build fmt-build --target install --parallel 2
+  #           cmake --build fmt-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
   #
   #       - name: Build pinned Google Benchmark
   #         run: |
@@ -269,15 +331,17 @@ jobs:
   #             -DCMAKE_BUILD_TYPE=Release \
   #             -DBENCHMARK_ENABLE_TESTING=OFF -DBENCHMARK_ENABLE_GTEST_TESTS=OFF \
   #             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/benchmark"
-  #           cmake --build benchmark-build --target install --parallel 2
+  #           cmake --build benchmark-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
   #
   #       - name: Setup Rust
   #         uses: dtolnay/rust-toolchain@stable
   #
   #       - name: Setup Zig
-  #         uses: mlugg/setup-zig@v2
+  #         uses: step-security/setup-zig@v2.2.2
   #         with:
   #           version: ${{ env.ZIG_VERSION }}
+  #           use-cache: false
+  #           use-tool-cache: false
   #
   #       - name: Generate hotcache DLL source
   #         run: python3 tools/gen_hotcache_dll.py
@@ -293,7 +357,7 @@ jobs:
   #             -DBUILD_BENCHMARKS=ON
   #
   #       - name: Build
-  #         run: cmake --build build/Release --parallel 2
+  #         run: cmake --build build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
   #
   #       - name: Verify required build outputs
   #         run: |
@@ -303,11 +367,11 @@ jobs:
   #       - name: Test
   #         run: |
   #           export PKG_CONFIG_PATH="$(brew --prefix lua@5.4)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-  #           ctest --test-dir build/Release --output-on-failure --timeout 120
+  #           ctest --test-dir build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(sysctl -n hw.ncpu)}}" --output-on-failure --timeout 120
   #
   #       - name: Upload test logs
   #         if: failure()
-  #         uses: actions/upload-artifact@v4
+  #         uses: actions/upload-artifact@v5
   #         with:
   #           name: macos-test-logs
   #           path: |
@@ -326,9 +390,12 @@ jobs:
       CCACHE_COMPRESS: "true"
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 2G
+    defaults:
+      run:
+        shell: msys2 {0}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: false
 
@@ -336,14 +403,6 @@ jobs:
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --recursive
-
-      - name: Cache MSYS2 packages
-        uses: actions/cache@v4
-        with:
-          path: C:\msys64\var\cache\pacman\pkg
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-deps-msys2-latest-v${{ env.PINNED_CACHE_VERSION }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-abix-deps-msys2-
 
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
@@ -355,13 +414,8 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-clang
             mingw-w64-ucrt-x86_64-ccache
-            mingw-w64-ucrt-x86_64-clang-tools-extra
             mingw-w64-ucrt-x86_64-llvm
-            mingw-w64-ucrt-x86_64-fmt
-            mingw-w64-ucrt-x86_64-tomlplusplus
             mingw-w64-ucrt-x86_64-catch
-            mingw-w64-ucrt-x86_64-benchmark
-            mingw-w64-ucrt-x86_64-lua54
             mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
@@ -370,37 +424,98 @@ jobs:
             git
 
       - name: Cache ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ccache
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-ccache-ucrt64-v${{ env.PINNED_CACHE_VERSION }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          # Only the dependency discovery and the top-level options affect the
+          # compiled object content, so unrelated edits keep the cache warm.
+          key: ${{ runner.os }}-${{ runner.arch }}-abix-ccache-ucrt64-v${{ env.PINNED_CACHE_VERSION }}-${{ hashFiles('CMakeLists.txt', 'cmake/ABIXDependencies.cmake') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-abix-ccache-ucrt64-v${{ env.PINNED_CACHE_VERSION }}-
 
-      - name: Cache Zig toolchain
-        uses: actions/cache@v4
+      - name: Cache pinned dependency builds
+        id: pinned-deps
+        uses: actions/cache@v6
         with:
-          path: ${{ runner.tool_cache }}/zig
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-zig-${{ env.ZIG_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}
+          path: |
+            ${{ runner.temp }}/fmt
+            ${{ runner.temp }}/tomlplusplus
+            ${{ runner.temp }}/benchmark
+          key: ${{ runner.os }}-${{ runner.arch }}-ucrt64-abix-pinned-v${{ env.PINNED_CACHE_VERSION }}-fmt-${{ env.FMT_VERSION }}-toml-${{ env.TOMLPLUSPLUS_VERSION }}-bench-${{ env.BENCHMARK_VERSION }}
+
+      - name: Build pinned fmt
+        if: steps.pinned-deps.outputs.cache-hit != 'true'
+        run: |
+          PREFIX="$(cygpath -m "$RUNNER_TEMP")/fmt"
+          curl -fsSL -o fmt.tar.gz "https://github.com/fmtlib/fmt/archive/refs/tags/${FMT_VERSION}.tar.gz"
+          tar xzf fmt.tar.gz
+          cmake -S "fmt-${FMT_VERSION}" -B fmt-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DFMT_TEST=OFF -DFMT_DOC=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build fmt-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
+
+      - name: Build pinned toml++
+        if: steps.pinned-deps.outputs.cache-hit != 'true'
+        run: |
+          PREFIX="$(cygpath -m "$RUNNER_TEMP")/tomlplusplus"
+          curl -fsSL -o tomlplusplus.tar.gz "https://github.com/marzer/tomlplusplus/archive/refs/tags/v${TOMLPLUSPLUS_VERSION}.tar.gz"
+          tar xzf tomlplusplus.tar.gz
+          cmake -S "tomlplusplus-${TOMLPLUSPLUS_VERSION}" -B tomlplusplus-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DTOMLPLUSPLUS_BUILD_TESTS=OFF -DTOMLPLUSPLUS_BUILD_EXAMPLES=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build tomlplusplus-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
+
+      - name: Build pinned Google Benchmark
+        if: steps.pinned-deps.outputs.cache-hit != 'true'
+        run: |
+          PREFIX="$(cygpath -m "$RUNNER_TEMP")/benchmark"
+          curl -fsSL -o benchmark.tar.gz "https://github.com/google/benchmark/archive/refs/tags/v${BENCHMARK_VERSION}.tar.gz"
+          tar xzf benchmark.tar.gz
+          cmake -S "benchmark-${BENCHMARK_VERSION}" -B benchmark-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBENCHMARK_ENABLE_TESTING=OFF -DBENCHMARK_ENABLE_GTEST_TESTS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build benchmark-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
 
       - name: Setup Zig
-        uses: mlugg/setup-zig@v2
+        uses: step-security/setup-zig@v2.2.2
         with:
           version: ${{ env.ZIG_VERSION }}
-          use-cache: true
-          use-tool-cache: true
-          cache-key: v${{ env.PINNED_CACHE_VERSION }}
+          # step-security/setup-zig is a drop-in fork of mlugg/setup-zig that
+          # already runs on node24 (upstream v2.2.1 still targets node20).
+          # Its own cache key contains the run id, so every run would write a
+          # new entry that no later run can restore; disable it and manage the
+          # build cache below with a stable key instead. The tool cache is also
+          # disabled: restoring it costs more than extracting the tarball that
+          # the action already downloads.
+          use-cache: false
+          use-tool-cache: false
+
+      - name: Cache Zig build cache
+        uses: actions/cache@v6
+        with:
+          # run_example.py compiles its Zig consumer from the repository root,
+          # while ctest runs the conformance consumer from the build tree; keep
+          # both local caches under stable keys.
+          path: |
+            .zig-cache
+            build/Release/.zig-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-abix-zig-cache-${{ env.ZIG_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}-${{ hashFiles('test/conformance/**', 'example/cross_language/**') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-abix-zig-cache-${{ env.ZIG_VERSION }}-v${{ env.PINNED_CACHE_VERSION }}-
+            ${{ runner.os }}-${{ runner.arch }}-abix-zig-cache-${{ env.ZIG_VERSION }}-
 
       - name: Generate hotcache DLL source
-        shell: msys2 {0}
         run: python tools/gen_hotcache_dll.py
 
       - name: Configure
-        shell: msys2 {0}
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
-          export CMAKE_PREFIX_PATH="$(cygpath -m "$MINGW_PREFIX")"
+          export CMAKE_PREFIX_PATH="$(cygpath -m "$MINGW_PREFIX");$(cygpath -m "$RUNNER_TEMP")/fmt;$(cygpath -m "$RUNNER_TEMP")/benchmark"
           cmake -S . -B build/Release -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -409,17 +524,14 @@ jobs:
             -DBUILD_BENCHMARKS=ON
 
       - name: Build
-        shell: msys2 {0}
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: cmake --build build/Release --parallel 2
+        run: cmake --build build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
 
       - name: Build cross-toolchain DLL variants
-        shell: msys2 {0}
         run: python tools/build_variants.py --build-type Release --with-msvc
 
       - name: Verify cross-toolchain variants
-        shell: msys2 {0}
         run: |
           ls -R build/Release/bin/variants || true
           for tag in tool_x tool_y; do
@@ -432,40 +544,58 @@ jobs:
           done
 
       - name: Verify required build outputs
-        shell: msys2 {0}
         run: |
           test -f build/Release/bin/test_all.exe
           ctest --test-dir build/Release -N | grep -q abix-cmake-runtime-package-test
 
       - name: Test
-        shell: msys2 {0}
-        run: ctest --test-dir build/Release --output-on-failure --timeout 120
+        run: ctest --test-dir build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}" --output-on-failure --timeout 120
 
       - name: Install and verify the ABIX runtime package
-        shell: msys2 {0}
         run: |
           PREFIX="$(cygpath -m "$RUNNER_TEMP")/abix-install"
           cmake --install build/Release --prefix "$PREFIX"
           test -f "$PREFIX/lib/cmake/ABIX/ABIXConfig.cmake"
 
+      - name: Resolve AMC revision
+        id: amc-ref
+        run: |
+          set -euo pipefail
+          if [ "$AMC_REF" = "main" ]; then
+            ref=$(git ls-remote https://github.com/Sukanle/AMC.git refs/heads/main | cut -f1)
+          else
+            ref="$AMC_REF"
+          fi
+          if [ -z "$ref" ]; then
+            echo "could not resolve AMC_REF=$AMC_REF" >&2
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Build AMC and run the cross-language example
-        shell: msys2 {0}
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
           PREFIX="$(cygpath -m "$RUNNER_TEMP")"
           export PATH="$(cygpath -u "$PREFIX/abix-install/bin"):$PATH"
           AMC_SRC="$PREFIX/amc-src"
           AMC_BUILD="$PREFIX/amc-build"
-          git clone --depth 1 https://github.com/Sukanle/AMC.git "$AMC_SRC"
+          git init -q "$AMC_SRC"
+          git -C "$AMC_SRC" remote add origin https://github.com/Sukanle/AMC.git
+          git -C "$AMC_SRC" fetch --depth 1 origin "${{ steps.amc-ref.outputs.ref }}"
+          git -C "$AMC_SRC" checkout --detach FETCH_HEAD
           cmake -S "$AMC_SRC" -B "$AMC_BUILD" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DABIX_DIR="$PREFIX/abix-install/lib/cmake/ABIX" \
-            -DCMAKE_PREFIX_PATH="$(cygpath -m "$MINGW_PREFIX")" \
+            -DCMAKE_PREFIX_PATH="$(cygpath -m "$MINGW_PREFIX");$PREFIX/fmt;$PREFIX/tomlplusplus" \
             -DAMC_BUILD_TESTS=OFF \
             -DAMC_BUILD_BENCHMARKS=OFF \
             -DAMC_INSTALL=OFF \
             -DAMC_ENABLE_LLDB_PLUGIN=OFF \
             -DAMC_BUILD_AUE=OFF
-          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel 2
+          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
           AMC_EXE="$AMC_BUILD/bin/amc.exe"
           test -f "$AMC_EXE"
           python example/cross_language/run_example.py \
@@ -474,7 +604,7 @@ jobs:
 
       - name: Upload test logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: windows-test-logs
           path: |
