@@ -20,24 +20,20 @@
 
 #include <new>
 
+#include "SKL/ABIX/Contract/Result.h"
 #include "SKL/ABIX/Runtime/RuntimeABI.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/Tsan.h"
 
-#include "SKL/MICS/Util/Hash.h"
-
 #include "SKL/ABIX/Runtime/Type.h"
 
 namespace skl::abix::runtime {
 
-enum class LookupResult : uint8_t {
-    ok = 0,
-    not_found = 1,
-    sig_mismatch = 2,
-    version_mismatch = 3,
-    bad_Table = 4,
-};
+// The lookup result moved to the contract layer so a consumer can inspect a
+// table without linking the runtime. The runtime spelling remains an alias;
+// existing call sites and their `LookupResult::ok` enumerators keep working.
+using LookupResult = ::skl::abix::contract::LookupResult;
 
 // ============================================================
 // Hash index — runtime-only, open-addressing with linear probing

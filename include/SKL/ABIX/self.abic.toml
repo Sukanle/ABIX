@@ -41,7 +41,7 @@ symbols = [
   "skl::abix::metadata::ModuleDescriptor",
   "skl::abix::runtime::RegistryEntry",
   "skl::abix::model::Operation",
-  "skl::abix::runtime::LookupResult",
+  "skl::abix::contract::LookupResult",
   "skl::abix::rcu::Domain",
   "skl::abix::rcu::ThreadState",
   "skl::abix::rcu::RetiredNode",
