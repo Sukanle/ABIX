@@ -26,6 +26,65 @@ function(abi_configure_test_target name)
 endfunction()
 
 # ---------------------------------------------------------------------------
+# Independent consumption checks.
+#
+# These executables deliberately link only one composable target. If the target
+# or its headers pull in libabix-runtime, the link fails; check_no_runtime.py
+# then adds the explicit ldd/otool assertion from the release checklist.
+# ---------------------------------------------------------------------------
+add_library(abix_loader_link_plugin SHARED loader/link_only_plugin.cpp)
+target_compile_features(abix_loader_link_plugin PRIVATE cxx_std_17)
+set_target_properties(
+    abix_loader_link_plugin
+    PROPERTIES
+        PREFIX
+        ""
+        OUTPUT_NAME
+        abix_loader_link_plugin
+        RUNTIME_OUTPUT_DIRECTORY
+        ${CMAKE_BINARY_DIR}/bin
+        LIBRARY_OUTPUT_DIRECTORY
+        ${CMAKE_BINARY_DIR}/lib
+        ARCHIVE_OUTPUT_DIRECTORY
+        ${CMAKE_BINARY_DIR}/lib)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(abix_loader_link_plugin PRIVATE -Wl,--no-undefined)
+endif()
+
+add_executable(abix_loader_link_test loader/link_only_test.cpp)
+target_link_libraries(abix_loader_link_test PRIVATE ABIX::loader)
+set_target_properties(abix_loader_link_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+abix_apply_runtime_contract(abix_loader_link_test)
+add_test(NAME abix-loader-link-only COMMAND abix_loader_link_test $<TARGET_FILE:abix_loader_link_plugin>)
+
+add_executable(abix_contract_link_test contract/link_only_test.cpp)
+target_link_libraries(abix_contract_link_test PRIVATE ABIX::contract)
+set_target_properties(abix_contract_link_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+abix_apply_runtime_contract(abix_contract_link_test)
+add_test(NAME abix-contract-link-only COMMAND abix_contract_link_test)
+
+add_executable(abix_lifetime_link_test lifetime/link_only_test.cpp)
+target_link_libraries(abix_lifetime_link_test PRIVATE ABIX::lifetime)
+set_target_properties(abix_lifetime_link_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+abix_apply_runtime_contract(abix_lifetime_link_test)
+add_test(NAME abix-lifetime-link-only COMMAND abix_lifetime_link_test)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(
+        NAME abix-composable-no-runtime
+        COMMAND
+            ${Python3_EXECUTABLE}
+            ${TEST_PROJ_DIR}/loader/check_no_runtime.py
+            --binary
+            $<TARGET_FILE:abix_loader_link_test>
+            --binary
+            $<TARGET_FILE:abix_contract_link_test>
+            --binary
+            $<TARGET_FILE:abix_lifetime_link_test>)
+endif()
+
+# ---------------------------------------------------------------------------
 # Default test suite: every test that shares the production compile contract.
 #
 # One binary means one registration per test case. The old layout built a
@@ -60,6 +119,10 @@ set(ABIX_TEST_SOURCES
     dll/resource_test.cpp
     dll/unicode_path_test.cpp
     dll/version_test.cpp
+    # composable loader and contract layers
+    loader/module_test.cpp
+    contract/view_test.cpp
+    lifetime/lifetime_test.cpp
     # interface, lease and owner contracts
     interface/capacity_test.cpp
     interface/interface_dispatch_test.cpp
