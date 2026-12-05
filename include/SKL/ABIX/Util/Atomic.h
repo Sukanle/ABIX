@@ -170,6 +170,15 @@ inline T exchange_acq_rel(T *p, V v) noexcept {
     return atomic_detail::exchange_acq_rel(p, v);
 }
 
+// Sequentially consistent exchange. The refcount lifetime gate needs it: a
+// reader's active-count increment and the writer's gate exchange must take part
+// in one total order with the opposite loads (see Lifetime/RefCount.h).
+template<typename T, typename V, std::enable_if_t<is_atomic_scalar_v<T>, int> = 0,
+    std::enable_if_t<std::is_convertible<V, T>::value, int> = 0>
+inline T exchange_seq_cst(T *p, V v) noexcept {
+    return atomic_detail::exchange_seq_cst(p, v);
+}
+
 // ---------------------------------------------------------------------------
 // Compare-exchange
 // ---------------------------------------------------------------------------
