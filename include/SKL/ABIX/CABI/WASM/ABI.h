@@ -26,7 +26,7 @@
  * The wire format is documented in docs/abix/wasm-contract.md and
  * docs/abix/wasm-profile.md. Fixed-width integers in the canonical value region
  * are little-endian; canonical contract hashes use big-endian structural input
- * (see WASM/Contract.h).
+ * (see CABI/WASM/Contract.h).
  */
 
 #include <stddef.h>

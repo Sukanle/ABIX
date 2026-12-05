@@ -69,7 +69,7 @@ struct InterfaceMethod {
     uint32_t flags;
 };
 
-// The C spelling in Interface/ModuleABI.h is the header a C consumer reads.
+// The C spelling in CABI/Module.h is the header a C consumer reads.
 // These assertions are the bridge: a field change on either side fails the C++
 // build instead of letting the two layouts drift.
 static_assert(sizeof(InterfaceMethod) == sizeof(::abix_interface_method), "InterfaceMethod wire layout changed");

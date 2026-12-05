@@ -4,7 +4,7 @@
   English · <a href="wasm-profile.md">中文</a>
 </p>
 
-> **状态：ABIX 0.6.0 profile + 最小 API。** WASM 仍是 profile，不是 ABIX target：`.abix` 保持 `400000`，`ABIX_RUNTIME_ABI_VERSION` 保持 `2`，`target.pointer_bits` 保持 `64`。0.6.0 增加 header-only `ABIX::wasm` 层（`WASM/ABI.h`、`WASM/Codec.h`、`WASM/Contract.h`）、`.wasmcontract/1` schema 与 canonical `wasm_contract_id`，不引入 runtime/MICS 依赖，也不把 profile 嵌入 `.abix`。
+> **状态：ABIX 0.6.0 profile + 最小 API。** WASM 仍是 profile，不是 ABIX target：`.abix` 保持 `400000`，`ABIX_RUNTIME_ABI_VERSION` 保持 `0.3.0`，`target.pointer_bits` 保持 `64`。0.6.0 增加 header-only `ABIX::wasm` 层（`CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h`）、`.wasmcontract/1` schema 与 canonical `wasm_contract_id`，不引入 runtime/MICS 依赖，也不把 profile 嵌入 `.abix`。
 
 ## 1. 定位：profile 不是 target
 
@@ -343,7 +343,7 @@ id         = hash(input)          // hash_algorithm 取自 .abix header
 - `vectors/classification.json` 固定 fixture 的 safe 分类与 unsafe 构造集合；
 - `check_vectors.py` 校验 `.bin`、contract id 与 `.abix` header，并作为 `abix-wasm-vectors` 接入 `ctest`。
 
-`ABIX::wasm`（`WASM/ABI.h`、`WASM/Codec.h`、`WASM/Contract.h`）由 `abix-wasm-codec` 和 no-runtime 链接检查覆盖。
+`ABIX::wasm`（`CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h`）由 `abix-wasm-codec` 和 no-runtime 链接检查覆盖。
 
 ## 9. 0.6.0 明确不做
 

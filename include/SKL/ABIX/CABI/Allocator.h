@@ -39,7 +39,7 @@
 // for objects that outlive a frame. `allocate_temporary`/`deallocate_temporary`
 // are optional; when both are null the temporary path calls the persistent one.
 //
-// This header deliberately has no dependency on Runtime/RuntimeABI.h so the
+// This header deliberately has no dependency on CABI/Runtime.h so the
 // contract layer can use Util/Mem.h without pulling the runtime state headers.
 
 #include <stddef.h>

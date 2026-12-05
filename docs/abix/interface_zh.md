@@ -984,7 +984,7 @@ provider 对象必须比句柄长寿，且必须正是适配器所针对的对�
 
 ### `Lease.h` —— 模块生命周期与租约
 
-契约头（`Contract.h`、`Catalog.h`、`Ref.h`、`Proxy.h`、`Module.h`、`Declaration.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。`Lease.h` / `Owner.h` / `ModuleCatalog.h` 同样不包含这些头，但它们的手工分配经过 `Util/Allocator.h`，因此生命周期层会链接 allocator ABI。`Runtime/ModuleId.h` 与 `Discovery.h` 属于 loader 层，负责分配模块实例 id 和驱动平台模块句柄，因此只有这一层依赖 Runtime 与 DLL。
+契约头（`Contract.h`、`Catalog.h`、`Ref.h`、`Proxy.h`、`Module.h`、`Declaration.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。`Lease.h` / `Owner.h` / `ModuleCatalog.h` 同样不包含这些头，但它们的手工分配经过 `CABI/Allocator.h`，因此生命周期层会链接 allocator ABI。`Runtime/ModuleId.h` 与 `Discovery.h` 属于 loader 层，负责分配模块实例 id 和驱动平台模块句柄，因此只有这一层依赖 Runtime 与 DLL。
 
 生命周期是一个带引用计数的小状态机：
 

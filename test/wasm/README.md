@@ -2,7 +2,7 @@
 
 This directory holds the ABIX WASM profile v1 conformance data and the 0.6.0 header-only WASM API test.
 
-- `wasm_test.cpp` exercises `ABIX::wasm` (`WASM/ABI.h`, `WASM/Codec.h`, `WASM/Contract.h`) and is wired as `abix-wasm-codec`;
+- `wasm_test.cpp` exercises `ABIX::wasm` (`CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`) and is wired as `abix-wasm-codec`;
 - `check_vectors.py` verifies the committed bytes, rejection ids, contract ids and the `.abix` header, and is wired as `abix-wasm-vectors`;
 - neither target links `libabix-runtime` or MICS; `abix-composable-no-runtime` asserts that.
 

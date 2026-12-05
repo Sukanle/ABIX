@@ -18,7 +18,7 @@
  * Pure C consumer of the ABIX C ABI.
  *
  * This file is compiled as C, not C++. It covers the runtime/owner/lease
- * headers plus Interface/ModuleABI.h, the C spelling of the module manifest.
+ * headers plus CABI/Module.h, the C spelling of the module manifest.
  * When a provider path is passed, it also opens the provider, reads
  * abix_module_query through the C structs and calls the raw adapter.
  */

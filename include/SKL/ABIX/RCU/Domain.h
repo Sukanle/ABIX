@@ -154,7 +154,7 @@ public:
     static constexpr bool stats_enabled() noexcept { return SKL_ABIX_RCU_ENABLE_STATS != 0; }
 
     // The process-wide domain is owned by the `libabix-runtime` support library
-    // (see Runtime/RuntimeABI.h). Calling through the C ABI instead of a local
+    // (see CABI/Runtime.h). Calling through the C ABI instead of a local
     // `static` is what makes two `-fvisibility=hidden` DSOs share one domain.
     //
     // The first call in an image still resolves the address through that ABI;

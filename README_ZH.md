@@ -464,7 +464,7 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 包会安装 `SKL/ABIX`、MICS/HLMD 和 CMake 包，不需要 AMC、LLVM/Clang、fmt 或静态库。`ABIX::ABIX` 是 runtime 的便利聚合目标。
 
-> **v0.6.0 兼容性：** 这是超大重构版本。内部 ABI 改为打包的 `0.3.0`/`0.2.0`/`0.1.0` 值，runtime-side 支持库统一到 `.so.3`（包括 `libabix-binary`），C ABI 头统一到 `SKL/ABIX/CABI/`；所有消费者、插件与生成代码宿主必须重新编译。`0.6.x` 之外的请求会被拒绝。`.abix` 容器仍为 `400000`，但 ABIX table format 与 module manifest 从裸 `1` 改为打包的 `0.1.0`（`100000`），生成的 table/manifest 必须使用宏。已发布的 `_v1` C ABI 名字直接删除、不保留 alias，旧名字 fail-closed。hash-index build/lookup 与 binary parser 现在是编译期 C ABI 库；类型、模板、`constexpr` 身份以及 `Function::call`/`LockGuard` 仍留头文件。v0.7.0 只做加法：loader backend、自定义镜像与完整性。完整破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
+> **v0.6.0 兼容性：** 这是超大重构版本。内部 ABI 改为打包的 `0.3.0`/`0.2.0`/`0.1.0` 值，runtime-side 支持库统一到 `.so.3`（包括 `libabix-binary` 与 `libabix-interface-abi`），C ABI 头统一到 `SKL/ABIX/CABI/`；所有消费者、插件与生成代码宿主必须重新编译。`0.6.x` 之外的请求会被拒绝。`.abix` 容器仍为 `400000`，但 ABIX table format 与 module manifest 从裸 `1` 改为打包的 `0.1.0`（`100000`），生成的 table/manifest 必须使用宏。已发布的 `_v1` C ABI 名字直接删除、不保留 alias，旧名字 fail-closed。hash-index build/lookup 与 binary parser 现在是编译期 C ABI 库；类型、模板、`constexpr` 身份以及 `Function::call`/`LockGuard` 仍留头文件。v0.7.0 只做加法：loader backend、自定义镜像与完整性。完整破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时加 `-DABIX_INSTALL_BUNDLED_MICS=OFF`。包配置只解析 `MICS`。`ABIX_INSTALL` 在顶层构建时默认 ON，作为子项目时默认 OFF。
 
@@ -543,7 +543,7 @@ if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
 
 `RcuSlot` 会 include `RCU/Domain.h`，因此链接时需要 RCU domain：使用 `ABIX::lifetime_rcu`（会引入 `ABIX::runtime`），或自行链接 runtime。其余三个头文件只需要 `ABIX::lifetime`。`ABIX::dll` 仍然使用 RCU 路径，`dll::Object` 语义不变。
 
-`ABIX::wasm` 是 C11/C++17 的 WASM profile 表面：`WASM/ABI.h` 定义 canonical 值形状与 `abix_wasm_check_contract`；`WASM/Codec.h` 提供无分配的 scalar、string、span、POD、handle、error、interface、event encode/decode；`WASM/Contract.h` 提供 canonical `.wasmcontract` body 的 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`docs/abix/wasm-profile_zh.md`](docs/abix/wasm-profile_zh.md) 与 [`docs/abix/wasm-contract_zh.md`](docs/abix/wasm-contract_zh.md)。
+`ABIX::wasm` 是 C11/C++17 的 WASM profile 表面：`CABI/WASM/ABI.h` 定义 canonical 值形状与 `abix_wasm_check_contract`；`CABI/WASM/Codec.h` 提供无分配的 scalar、string、span、POD、handle、error、interface、event encode/decode；`CABI/WASM/Contract.h` 提供 canonical `.wasmcontract` body 的 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`docs/abix/wasm-profile_zh.md`](docs/abix/wasm-profile_zh.md) 与 [`docs/abix/wasm-contract_zh.md`](docs/abix/wasm-contract_zh.md)。
 
 > **MICS 0.6.0 基线：** 随包的 MICS 描述符（`FieldInfo` / `FnInfo` / `BaseInfo`）布局已变化，`cc::tag` 已迁到 `SKL/ABIX/Util/AbiHash.h`。所有插件与生成代码宿主必须使用同一 MICS 版本重新编译，禁止新旧描述符混用。`ABIX::loader` 与 `ABIX::contract` 不依赖 MICS 反射。
 

@@ -2,8 +2,8 @@
 """Freeze the exported C ABI of the runtime shared libraries.
 
 The C surface is small on purpose: every dynamic symbol in
-`libabix-runtime-rcu`, `libabix-runtime-pool`, `libabix-runtime-search` and
-`libabix-binary` must be on this list. A new export is an ABI decision, so it
+`libabix-runtime-rcu`, `libabix-runtime-pool`, `libabix-runtime-search`,
+`libabix-binary` and `libabix-interface-abi` must be on this list. A new export is an ABI decision, so it
 has to update the list (and the relevant version macro) explicitly.
 
 Linux only: `nm -D --defined-only --format=posix` is the portable spelling for

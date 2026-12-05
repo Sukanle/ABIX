@@ -400,7 +400,7 @@ endif()
 
 # Runtime support libraries. The runtime is split by state ownership, not by
 # source convenience: each real shared library below owns one kind of process
-# state and exports its part of Runtime/RuntimeABI.h or its own C ABI.
+# state and exports its part of CABI/Runtime.h or its own C ABI.
 #
 #   abix-runtime-rcu          one epoch domain, reader registry, module ids
 #   abix-runtime-pool         one hash-index slot-buffer recycle bin
@@ -540,7 +540,7 @@ function(abix_add_binary_library name source export_name)
             ON
             VERSION
             ${PROJECT_VERSION}
-            # 0.6.0 keeps the four support libraries on one breaking axis so a
+            # 0.6.0 keeps the five support libraries on one breaking axis so a
             # runtime ABI bump also relinks the parser. The binary ABI version
             # macro still records the parser contract independently.
             SOVERSION

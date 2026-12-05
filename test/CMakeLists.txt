@@ -223,7 +223,7 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
 
     # The manifest's C spelling must stay valid C. This is a separate C target
     # because test_all is C++ and would not catch a C++-only construct in
-    # Interface/ModuleABI.h.
+    # CABI/Module.h.
     add_executable(module_abi_c_test interface/module_abi_c_test.c)
     target_include_directories(module_abi_c_test PRIVATE ${SKL_ABIX_INC_DIR})
     set_target_properties(

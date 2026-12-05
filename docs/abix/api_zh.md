@@ -71,23 +71,24 @@ flowchart TB
 
 v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再被迫链接 ABIX 的私有 runtime。
 
-| 目标             | 提供                                                        | 不依赖                                                            |
-| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| `ABIX::loader`   | `loader::Module`、`loader::Options`、`loader::AllocatorOps` | RCU、ABIX 表、MICS、`libabix-runtime`                             |
-| `ABIX::contract` | `contract::View`、`AbixTableView`、`NullContract`           | OS loader、RCU、`libabix-runtime`                                 |
-| `ABIX::lifetime` | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`       | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
-| `ABIX::wasm`     | `WASM/ABI.h`、`WASM/Codec.h`、`WASM/Contract.h`             | runtime、MICS、OS loader、ABIX 表                                 |
-| `ABIX::dll`      | `dll::Object`、`dll::Function`、RCU 生命周期                | —                                                                 |
-| `ABIX::runtime`  | allocator、domain 与进程级状态                              | OS loader、ABIX 表                                                |
-| `ABIX::ABIX`     | dll 层与 runtime 的伞形目标                                 | —                                                                 |
+| 目标                   | 提供                                                           | 不依赖                                                            |
+| ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `ABIX::loader`         | `loader::Module`、`loader::Options`、`loader::AllocatorOps`    | RCU、ABIX 表、MICS、`libabix-runtime`                             |
+| `ABIX::contract`       | `contract::View`、`AbixTableView`、`NullContract`              | OS loader、RCU、`libabix-runtime`                                 |
+| `ABIX::lifetime`       | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`          | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
+| `ABIX::wasm`           | `CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h` | runtime、MICS、OS loader、ABIX 表                                 |
+| `ABIX::dll`            | `dll::Object`、`dll::Function`、RCU 生命周期                   | —                                                                 |
+| `ABIX::runtime`        | allocator、domain 与进程级状态                                 | OS loader、ABIX 表                                                |
+| `ABIX::capi_interface` | Interface catalog、module lease、discovery（C ABI）            | C++ 转发层；`InterfaceRef` / `Proxy` 调用路径                     |
+| `ABIX::ABIX`           | dll 层与 runtime 的伞形目标                                    | —                                                                 |
 
 `loader::Module` 持有一个 OS 模块引用，复制路径用于诊断；默认使用 malloc/free，调用方可以注入 `AllocatorOps`。它等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后符号失效。
 
-`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`；build/lookup 算法已编译进 `libabix-runtime-search`，通过 `Runtime/SearchABI.h` 供大表使用。
+`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`；build/lookup 算法已编译进 `libabix-runtime-search`，通过 `CABI/Search.h` 供大表使用。
 
 `ABIX::lifetime` 为每个 slot 发布一个对象，并显式选择策略。`RcuSlot`（`Lifetime/Rcu.h`）等待真正的 grace period，链接时需要 RCU domain，使用 `ABIX::lifetime_rcu`。`RwLockSlot`（`Lifetime/RwLock.h`）使用共享/独占锁，读者之间不串行，writer 等待。`RefCountSlot`（`Lifetime/RefCount.h`）在调用活跃时返回 `busy`，不等待。`UnsafeSlot`（`Lifetime/None.h`）没有保护，命名即提示风险。只有 `RcuSlot` 是 `ABIX::dll` 的默认路径。
 
-`ABIX::wasm` 是 header-only WASM profile 表面。`WASM/ABI.h` 携带 C 值形状与 `abix_wasm_check_contract`；`WASM/Codec.h` 编解码 canonical scalar、string、span、POD、handle、error、interface、event；`WASM/Contract.h` 在 canonical `.wasmcontract` body 上计算 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`wasm-profile_zh.md`](wasm-profile_zh.md) 与 [`wasm-contract_zh.md`](wasm-contract_zh.md)。
+`ABIX::wasm` 是 header-only WASM profile 表面。`CABI/WASM/ABI.h` 携带 C 值形状与 `abix_wasm_check_contract`；`CABI/WASM/Codec.h` 编解码 canonical scalar、string、span、POD、handle、error、interface、event；`CABI/WASM/Contract.h` 在 canonical `.wasmcontract` body 上计算 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`wasm-profile_zh.md`](wasm-profile_zh.md) 与 [`wasm-contract_zh.md`](wasm-contract_zh.md)。
 
 ```cpp
 #include "SKL/ABIX/Contract/View.h"
@@ -883,7 +884,7 @@ constexpr sig_t int_sig = type_sig<int>();
 
 **命名空间：** `skl::abix`
 
-> hash-index build 与 lookup 算法已编译进 `libabix-runtime-search`，通过 `Runtime/SearchABI.h` 导出（`abix_hash_index_build`、`abix_lookup_find_index`、`abix_lookup_find_entry`）。本头文件只保留共享布局、`constexpr` 辅助和 inline 包装。索引是 bind/reload 期结构；`dll::Function::call` 不经过该 ABI。C 消费者可以只 include `SearchABI.h`，不需要任何 C++ 头文件。
+> hash-index build 与 lookup 算法已编译进 `libabix-runtime-search`，通过 `CABI/Search.h` 导出（`abix_hash_index_build`、`abix_lookup_find_index`、`abix_lookup_find_entry`）。本头文件只保留共享布局、`constexpr` 辅助和 inline 包装。索引是 bind/reload 期结构；`dll::Function::call` 不经过该 ABI。C 消费者可以只 include `SearchABI.h`，不需要任何 C++ 头文件。
 
 > `LookupResult` 现在定义在 `SKL/ABIX/Contract/Result.h`（`skl::abix::contract::LookupResult`），contract 层无需 include 本头文件即可检查表。`runtime::LookupResult` 是兼容别名。
 

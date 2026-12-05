@@ -992,7 +992,7 @@ The provider's object must outlive the handle and must be the object the adapter
 
 ### `Lease.h` — module lifecycle and leases
 
-The contract headers (`Contract.h`, `Catalog.h`, `Ref.h`, `Proxy.h`, `Module.h`, `Declaration.h`) are header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. `Lease.h` / `Owner.h` / `ModuleCatalog.h` are also free of those headers, but their manual allocations go through `Util/Allocator.h`, so the lifecycle layer links the allocator ABI. `Runtime/ModuleId.h` and `Discovery.h` are the loader layer: they allocate the module instance id and drive the platform module handle, so only that layer depends on Runtime and DLL.
+The contract headers (`Contract.h`, `Catalog.h`, `Ref.h`, `Proxy.h`, `Module.h`, `Declaration.h`) are header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. `Lease.h` / `Owner.h` / `ModuleCatalog.h` are also free of those headers, but their manual allocations go through `CABI/Allocator.h`, so the lifecycle layer links the allocator ABI. `Runtime/ModuleId.h` and `Discovery.h` are the loader layer: they allocate the module instance id and drive the platform module handle, so only that layer depends on Runtime and DLL.
 
 The lifecycle is a small state machine with a lease count:
 

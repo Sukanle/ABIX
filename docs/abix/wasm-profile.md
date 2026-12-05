@@ -4,7 +4,7 @@
   <a href="wasm-profile_zh.md">中文</a> · English
 </p>
 
-> **Status: ABIX 0.6.0 profile + minimal API.** The profile remains a profile, not an ABIX target: `.abix` stays `400000`, `ABIX_RUNTIME_ABI_VERSION` stays `2`, and `target.pointer_bits` stays `64`. 0.6.0 adds the header-only `ABIX::wasm` layer (`WASM/ABI.h`, `WASM/Codec.h`, `WASM/Contract.h`), the `.wasmcontract/1` schema and canonical `wasm_contract_id`. It does not add a runtime/MICS dependency or embed the profile in `.abix`.
+> **Status: ABIX 0.6.0 profile + minimal API.** The profile remains a profile, not an ABIX target: `.abix` stays `400000`, `ABIX_RUNTIME_ABI_VERSION` stays `0.3.0`, and `target.pointer_bits` stays `64`. 0.6.0 adds the header-only `ABIX::wasm` layer (`CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`), the `.wasmcontract/1` schema and canonical `wasm_contract_id`. It does not add a runtime/MICS dependency or embed the profile in `.abix`.
 
 ## 1. Position: a profile, not a target
 
@@ -343,7 +343,7 @@ The fixed data is in [`test/wasm/`](../../test/wasm/README.md):
 - `vectors/classification.json` pins the fixture's safe classification and the unsafe construct set;
 - `check_vectors.py` verifies the `.bin` files, the contract ids and the `.abix` header, and is wired into `ctest` as `abix-wasm-vectors`.
 
-`ABIX::wasm` (`WASM/ABI.h`, `WASM/Codec.h`, `WASM/Contract.h`) is covered by `abix-wasm-codec` and the no-runtime link check.
+`ABIX::wasm` (`CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`) is covered by `abix-wasm-codec` and the no-runtime link check.
 
 ## 9. Non-goals in 0.6.0
 

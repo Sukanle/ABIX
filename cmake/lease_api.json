@@ -1,6 +1,6 @@
 {
   "abi": "abix.lease/1",
-  "source": "SKL/ABIX/Interface/OwnerLeaseABI.h",
+  "source": "SKL/ABIX/CABI/OwnerLease.h",
   "pointer_width": 64,
   "abi_version": 1,
   "struct_size": 48,
