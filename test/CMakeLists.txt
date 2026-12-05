@@ -245,7 +245,7 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
         interface_lifecycle_c_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin C_STANDARD 11
                                               C_STANDARD_REQUIRED ON)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(interface_lifecycle_c_test PRIVATE -pedantic-errors)
+        target_compile_options(interface_lifecycle_c_test PRIVATE -pedantic-errors -Werror)
     endif()
     add_test(NAME abix-interface-lifecycle-c COMMAND interface_lifecycle_c_test)
 

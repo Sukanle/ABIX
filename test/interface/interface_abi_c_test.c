@@ -13,10 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include <SKL/ABIX/CABI/InterfaceLifecycle.h>
+
+#define CHECK(condition)                                                                  \
+    do {                                                                                  \
+        if (!(condition)) {                                                               \
+            fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #condition); \
+            abort();                                                                      \
+        }                                                                                 \
+    } while (0)
 
 static int dummy_entry(void) { return 0; }
 
@@ -38,30 +47,30 @@ static const abix_module_manifest manifest = {
 };
 
 int main(void) {
-    assert(abix_interface_lifecycle_version() == ABIX_INTERFACE_LIFECYCLE_VERSION);
+    CHECK(abix_interface_lifecycle_version() == ABIX_INTERFACE_LIFECYCLE_VERSION);
 
     abix_interface_catalog *catalog = abix_interface_catalog_create();
     abix_module_control *control = abix_module_control_create();
-    assert(catalog != NULL);
-    assert(control != NULL);
+    CHECK(catalog != NULL);
+    CHECK(control != NULL);
 
-    assert(abix_interface_register(catalog, control, &manifest) == ABIX_SUCCESS);
-    assert(abix_interface_catalog_module_count(catalog) == 1U);
-    assert(abix_interface_catalog_interface_count(catalog) == 1U);
+    CHECK(abix_interface_register(catalog, control, &manifest) == ABIX_SUCCESS);
+    CHECK(abix_interface_catalog_module_count(catalog) == 1U);
+    CHECK(abix_interface_catalog_interface_count(catalog) == 1U);
 
     const abix_interface_id id = {0x1f2e3d4cULL, 0x5a6b7c8dULL};
     abix_interface_binding binding;
-    assert(abix_interface_find(catalog, id, 1U, &binding) == ABIX_SUCCESS);
-    assert(binding.method_count == 1U);
-    assert(binding.methods == methods);
+    CHECK(abix_interface_find(catalog, id, 1U, &binding) == ABIX_SUCCESS);
+    CHECK(binding.method_count == 1U);
+    CHECK(binding.methods == methods);
 
-    assert(abix_lease_acquire(control) == ABIX_SUCCESS);
-    assert(abix_lease_count(control) == 1U);
-    assert(abix_lease_release(control) == ABIX_SUCCESS);
-    assert(abix_lease_count(control) == 0U);
+    CHECK(abix_lease_acquire(control) == ABIX_SUCCESS);
+    CHECK(abix_lease_count(control) == 1U);
+    CHECK(abix_lease_release(control) == ABIX_SUCCESS);
+    CHECK(abix_lease_count(control) == 0U);
 
-    assert(abix_interface_unregister(catalog, abix_module_control_instance(control)) == ABIX_SUCCESS);
-    assert(abix_interface_catalog_module_count(catalog) == 0U);
+    CHECK(abix_interface_unregister(catalog, abix_module_control_instance(control)) == ABIX_SUCCESS);
+    CHECK(abix_interface_catalog_module_count(catalog) == 0U);
 
     abix_interface_catalog_destroy(catalog);
     abix_module_control_destroy(control);
