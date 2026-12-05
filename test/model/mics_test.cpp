@@ -1,5 +1,23 @@
 #include "test_common.hpp"
 
+#if SKL_MICS_USE_STD_REFLECTION
+struct MicsConformanceProbe {
+    int value = 1;
+
+    int add(int x) const noexcept { return value + x; }
+};
+STATIC_TYPE_TAG(MicsConformanceProbe, "test::MicsConformanceProbe");
+SKL_RFD_AUTO(MicsConformanceProbe)
+
+static_assert(SRefl::field_count<TestVec3>() == 3);
+static_assert(SRefl::field_at<TestVec3, 0>().name == "x");
+static_assert(SRefl::field_at<TestVec3, 1>().name == "y");
+static_assert(SRefl::field_at<TestVec3, 2>().name == "z");
+static_assert(SRefl::field_at<TestVec3, 0>().offset == offsetof(TestVec3, x));
+static_assert(SRefl::field_at<TestVec3, 1>().offset == offsetof(TestVec3, y));
+static_assert(SRefl::field_at<TestVec3, 2>().offset == offsetof(TestVec3, z));
+#endif
+
 TEST_CASE("14.mics_integration", "[refl][prompt5-9]") {
     log_info("Test 14: verify ABIX integrates the static/dynamic mics facilities of the mics library");
 
@@ -106,6 +124,42 @@ TEST_CASE("14.mics_integration", "[refl][prompt5-9]") {
 
     log_info("ABIX successfully integrated the FP/Any/Registry/TypeInfo/StaticRefl facilities of mics");
 }
+
+#if SKL_MICS_USE_STD_REFLECTION
+TEST_CASE("MICS std backend matches the macro backend", "[refl][std-reflection]") {
+    auto &registry = DRefl::Registry::instance();
+
+    auto *vec3 = registry.find_by_name("TestVec3");
+    REQUIRE(vec3 != nullptr);
+    REQUIRE(vec3->fields.size() == 3);
+    REQUIRE(vec3->find_field("x") != nullptr);
+    REQUIRE(vec3->find_field("y") != nullptr);
+    REQUIRE(vec3->find_field("z") != nullptr);
+    REQUIRE(vec3->find_field("x")->info.offset == offsetof(TestVec3, x));
+    REQUIRE(vec3->find_field("y")->info.offset == offsetof(TestVec3, y));
+    REQUIRE(vec3->find_field("z")->info.offset == offsetof(TestVec3, z));
+    REQUIRE(vec3->find_field("x")->info.size == sizeof(float));
+    REQUIRE(vec3->find_field("x")->info.alignment == alignof(float));
+
+    auto *probe = registry.find_by_name("MicsConformanceProbe");
+    REQUIRE(probe != nullptr);
+    auto *add = probe->find_method("add");
+    REQUIRE(add != nullptr);
+    REQUIRE(add->is_const);
+    REQUIRE(add->is_noexcept);
+    REQUIRE(!add->is_static);
+    REQUIRE(add->qualified_hash
+            == SRefl::fn_traits<decltype(&MicsConformanceProbe::add), MicsConformanceProbe>::qualified_hash);
+
+    MicsConformanceProbe object;
+    object.value = 10;
+    int arg = 5;
+    void *args[] = {&arg};
+    int result = 0;
+    add->invoker(&object, args, &result);
+    REQUIRE(result == 15);
+}
+#endif
 
 TEST_CASE("runtime TypeId uses the full 128-bit identity") {
     using namespace skl::mics::rt;

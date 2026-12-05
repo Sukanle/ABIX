@@ -16,7 +16,7 @@
 #ifndef SKL_ABIX_RUNTIME_TYPE_SIG_H
 #define SKL_ABIX_RUNTIME_TYPE_SIG_H
 
-#include "SKL/MICS/Util/Hash.h"
+#include "SKL/ABIX/Util/AbiHash.h"
 #include "SKL/MICS/Util/TypeHash.h"
 
 #include "SKL/ABIX/Runtime/Type.h"
@@ -49,27 +49,27 @@ struct TypeSigImpl;
 template<typename T>
 struct TypeSigImpl<dll::UniquePtr<T>> {
     static constexpr sig_t value =
-        skl::mics::util::mix(skl::mics::util::cstr64("skl::abix::dll::UniquePtr"), skl::mics::util::type_hash<T>());
+        skl::abix::util::mix(skl::abix::util::cstr64("skl::abix::dll::UniquePtr"), skl::mics::util::type_hash<T>());
 };
 template<typename T>
 struct TypeSigImpl<dll::RefPtr<T>> {
     static constexpr sig_t value =
-        skl::mics::util::mix(skl::mics::util::cstr64("skl::abix::dll::RefPtr"), skl::mics::util::type_hash<T>());
+        skl::abix::util::mix(skl::abix::util::cstr64("skl::abix::dll::RefPtr"), skl::mics::util::type_hash<T>());
 };
 template<typename T>
 struct TypeSigImpl<dll::SharedPtr<T>> {
     static constexpr sig_t value =
-        skl::mics::util::mix(skl::mics::util::cstr64("skl::abix::dll::SharedPtr"), skl::mics::util::type_hash<T>());
+        skl::abix::util::mix(skl::abix::util::cstr64("skl::abix::dll::SharedPtr"), skl::mics::util::type_hash<T>());
 };
 
 template<typename R, typename... Args>
 struct TypeSigImpl<runtime::Closure<R(Args...)>> {
     static constexpr sig_t value = [] {
-        sig_t h = skl::mics::util::cstr64("skl::abix::runtime::Closure");
-        h = skl::mics::util::mix(h, skl::mics::util::type_hash<R>());
+        sig_t h = skl::abix::util::cstr64("skl::abix::runtime::Closure");
+        h = skl::abix::util::mix(h, skl::mics::util::type_hash<R>());
         sig_t acc = 0;
-        ((acc = skl::mics::util::mix(acc, skl::mics::util::type_hash<std::remove_cv_t<Args>>())), ...);
-        return skl::mics::util::mix(h, acc);
+        ((acc = skl::abix::util::mix(acc, skl::mics::util::type_hash<std::remove_cv_t<Args>>())), ...);
+        return skl::abix::util::mix(h, acc);
     }();
 };
 

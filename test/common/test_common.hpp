@@ -88,11 +88,15 @@ SKL_RFS_PROPERTY(y)
 SKL_RFS_PROPERTY(z)
 SKL_RFS_CLASS();
 
+#if SKL_MICS_USE_STD_REFLECTION
+SKL_RFD_AUTO(TestVec3)
+#else
 SKL_RFD_CLASS(TestVec3)
 SKL_RFD_PROPERTY(x)
 SKL_RFD_PROPERTY(y)
 SKL_RFD_PROPERTY(z)
 SKL_RFD_CLASS();
+#endif
 
 template<typename T>
 using remove_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
