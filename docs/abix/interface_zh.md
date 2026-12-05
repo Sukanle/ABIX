@@ -461,6 +461,20 @@ registry.unregister_module(control.id);           // 租约未释放前返回 bu
 - 卸载先进入 draining（拒绝新租约），仅在所有租约释放后完成，因此缓存绑定永远不会是悬空函数指针；
 - 未知清单版本或结构损坏会明确失败，而不是猜测。
 
+## C ABI 生命周期：catalog、lease、discovery
+
+`SKL/ABIX/CABI/InterfaceLifecycle.h` 是 Interface 层的编译期 C 半边；链接 `ABIX::capi_interface`（`libabix-interface-abi`）。它把注册表与 lease 状态集中在一个库里，因此 C、Rust、Zig 消费者以及多个 DSO 共享同一份 catalog。
+
+- `abix_interface_catalog_create` / `_destroy`、`abix_interface_catalog_module_count` / `_interface_count`、`_module_capacity` / `_interface_capacity`；
+- `abix_module_control_create` / `_destroy`、`abix_module_control_instance`、`abix_module_control_set_name`；
+- `abix_lease_acquire` / `abix_lease_release` / `abix_lease_count`、`abix_wait_idle`；
+- `abix_interface_register` / `abix_interface_unregister`、`abix_interface_find` / `abix_interface_find_all`；
+- `abix_module_discover(module_handle, module_path, control, catalog)`。
+
+  0.6.0 的 catalog 容量固定为 64 个模块 / 512 个 interface，访问器会返回实际值。查找返回 `abix_interface_binding`，指向 provider 自己的方法表。调用期间必须持有 lease：它会在 OS 层 pin 住模块；只要还有 lease，`abix_interface_unregister` 就以 `ABIX_ERROR_BUSY` 失败。
+
+多态转发层保持 C++：`InterfaceRef`、`Proxy`、`Declaration` 只解析一次适配器，之后直接调用原生函数指针，因此刻意不进入 C ABI。
+
 ## Owner ABI
 
 Interface ABI 说明「怎么调用对象」，Owner ABI 说明「谁拥有、谁释放」。只正式化三种语义—— **borrowed / owned / copied**——且释放必须回到创建方的分配域：消费者不得 `free()`/`delete` 指针，也不得按地址或布局推断析构方式。

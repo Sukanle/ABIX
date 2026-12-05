@@ -463,6 +463,20 @@ Rules:
 - unload begins a drain (no new leases) and completes only after every lease is released, so a cached binding is never a dangling function pointer;
 - an unknown manifest version, or a malformed shape, fails clearly rather than being guessed at.
 
+## C ABI lifecycle: catalog, lease, discovery
+
+`SKL/ABIX/CABI/InterfaceLifecycle.h` is the compiled C half of the Interface layer; link `ABIX::capi_interface` (`libabix-interface-abi`). It owns the registry and lease state in one library, so C, Rust and Zig consumers and several DSOs share the same catalog.
+
+- `abix_interface_catalog_create` / `_destroy`, `abix_interface_catalog_module_count` / `_interface_count`, `_module_capacity` / `_interface_capacity`;
+- `abix_module_control_create` / `_destroy`, `abix_module_control_instance`, `abix_module_control_set_name`;
+- `abix_lease_acquire` / `abix_lease_release` / `abix_lease_count`, `abix_wait_idle`;
+- `abix_interface_register` / `abix_interface_unregister`, `abix_interface_find` / `abix_interface_find_all`;
+- `abix_module_discover(module_handle, module_path, control, catalog)`.
+
+The catalog capacity is fixed at 64 modules / 512 interfaces for 0.6.0; the accessors report it. A lookup returns an `abix_interface_binding` that points at the provider-owned method table. Hold a lease for the duration of a call: it pins the module at the OS level, and `abix_interface_unregister` fails with `ABIX_ERROR_BUSY` until every lease is released.
+
+The polymorphic forwarding layer stays C++: `InterfaceRef`, `Proxy` and `Declaration` resolve an adapter once and call the native pointer directly. They are deliberately absent from the C ABI.
+
 ## Owner ABI
 
 Interface ABI says how to call an object; the owner ABI says who owns it and who releases it. Only three modes are formalised — **borrowed**, **owned**, **copied** — and release always returns to the creator's allocation domain: a consumer never `free()`s or `delete`s the pointer, and never infers a deallocator from the address or the layout.
