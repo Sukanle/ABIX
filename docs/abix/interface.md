@@ -745,7 +745,7 @@ int main() {
     // The provider's object handle comes from its own exported symbol; the
     // interface table never exposes the layout.
     using InstanceFn = const void *(*)(void);
-    auto instance = reinterpret_cast<InstanceFn>(lib.resolve("canvas_instance"));
+    auto instance = reinterpret_cast<InstanceFn>(lib.find_symbol("canvas_instance"));
     void *object = const_cast<void *>(instance());
 
     {
@@ -816,7 +816,7 @@ using namespace skl::abix::poly;
 using AddFn = int (*)(const void *, int);
 
 using CreateFn = skl::abix::owner::handle (*)(int);
-auto create = reinterpret_cast<CreateFn>(lib.resolve("owner_counter_create"));
+auto create = reinterpret_cast<CreateFn>(lib.find_symbol("owner_counter_create"));
 const skl::abix::owner::handle raw = create(40);
 if (!skl::abix::owner::valid(raw)) return 1;
 
@@ -1213,7 +1213,7 @@ A signature mentions **TypeIDs**, not C++ types. For name-based identities, `mod
 | `char`                 | `prim:char_s` / `prim:char_u` | signedness is target-defined                                              |
 | `cv::Point`            | `cv::Point`                   | qualified record name                                                     |
 | `std::errc`            | `std::errc`                   | enum; `[[expose]]` rejects raw `std::*` parameters (see below)            |
-| `std::string`          | `abix_str_utf8`               | the `[[adapt]]` target; `std::string` itself is rejected                  |
+| `std::string`          | `abix_str8`                   | the `[[adapt]]` target; `std::string` itself is rejected                  |
 | `std::vector<int32_t>` | `abix_span_i32`               | via `[[adapt]]` / `[[instantiate]]`                                       |
 | `T*` / `const T*`      | Clang's pointer spelling      | not stable to hand-write; read it from `amc query` / `amc-dump`           |
 
@@ -1233,30 +1233,30 @@ If the contract passes `cv::Point*`, use the pointer's TypeID, not `cv::Point`'s
 ```toml
 [[adapt]]
 native = "std::string"
-target = "abix_str_utf8"
+target = "abix_str8"
 ```
 
-The thunk then takes `abix_str_utf8` (data + length + encoding), and the signature uses that boundary TypeID:
+The thunk then takes `abix_str8` (data + length + encoding), and the signature uses that boundary TypeID:
 
 ```cpp
 constexpr model::TypeId i32  = model::canonical_type_id("prim:i32");
-constexpr model::TypeId text = model::canonical_type_id("abix_str_utf8");
+constexpr model::TypeId text = model::canonical_type_id("abix_str8");
 constexpr model::TypeId open_params[] = {text};
 method_signature("label", text, nullptr, 0);       // returns a borrowed view
-method_signature("open", i32, open_params, 1);     // open(abix_str_utf8) -> status
+method_signature("open", i32, open_params, 1);     // open(abix_str8) -> status
 ```
 
 The adapter is generated and linked; it converts the boundary value to `std::string` / `std::string_view`. Only parameters are adapted. A returned view follows the borrow/own/copy ownership contract; a value the consumer keeps must be copied or owned.
 
 **Enums — `std::errc`.** An enum has a TypeID (`canonical_type_id("std::errc")`), but AMC's `[[expose]]` representability check rejects a raw `std::*` parameter. For an error status, pass the underlying integer (`prim:i32`) and describe it with `[[error]]` (`status`, `success`, `value`), or return an `abix_result_*` record; the error boundary carries `Result<T, E>` without exposing the enum layout. A hand-written provider/consumer pair may use the enum TypeID directly if both sides agree, but it will not match an AMC-generated `[[expose]]` thunk.
 
-**Complete example.** `draw()`, `move(cv::Point)`, `label() -> abix_str_utf8`, and `open(abix_str_utf8) -> int32_t` (a `std::errc` code):
+**Complete example.** `draw()`, `move(cv::Point)`, `label() -> abix_str8`, and `open(abix_str8) -> int32_t` (a `std::errc` code):
 
 ```cpp
 constexpr model::TypeId i32   = model::canonical_type_id("prim:i32");
 constexpr model::TypeId v     = model::canonical_type_id("prim:void");
 constexpr model::TypeId point = model::canonical_type_id("cv::Point");
-constexpr model::TypeId text  = model::canonical_type_id("abix_str_utf8");
+constexpr model::TypeId text  = model::canonical_type_id("abix_str8");
 constexpr model::TypeId move_params[] = {point};
 constexpr model::TypeId open_params[] = {text};
 

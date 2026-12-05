@@ -38,9 +38,9 @@ struct DsoProbe {
         const std::string pool_symbol = std::string("abix_test_runtime_pool_") + suffix;
         const std::string id_symbol = std::string("abix_test_runtime_next_id_") + suffix;
 
-        domain = reinterpret_cast<DomainFn>(lib.resolve(domain_symbol.c_str()));
-        pool = reinterpret_cast<PoolFn>(lib.resolve(pool_symbol.c_str()));
-        next_id = reinterpret_cast<NextIdFn>(lib.resolve(id_symbol.c_str()));
+        domain = reinterpret_cast<DomainFn>(lib.find_symbol(domain_symbol.c_str()));
+        pool = reinterpret_cast<PoolFn>(lib.find_symbol(pool_symbol.c_str()));
+        next_id = reinterpret_cast<NextIdFn>(lib.find_symbol(id_symbol.c_str()));
         REQUIRE(domain != nullptr);
         REQUIRE(pool != nullptr);
         REQUIRE(next_id != nullptr);

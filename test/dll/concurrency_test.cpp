@@ -74,7 +74,7 @@ TEST_CASE("33.writer_concurrent", "[writer][stress][concurrent]") {
         writers[i] = std::thread([&]() {
             while (!start.load(std::memory_order_acquire)) {}
             for (int r = 0; r < ROUNDS; ++r) {
-                bool ok = lib.reload(dll_path("math_dll").c_str());
+                skl::abix::Status ok = lib.reload(dll_path("math_dll").c_str());
                 if (ok) {
                     success_count.fetch_add(1, std::memory_order_relaxed);
                 }
@@ -298,7 +298,7 @@ TEST_CASE("35.tsan_race_verification", "[tsan][race][concurrent]") {
         });
 
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        bool unloaded = lib.unload();
+        skl::abix::Status unloaded = lib.unload();
         REQUIRE(reader_ok.load());
         REQUIRE(unloaded);
         reader.join();

@@ -73,8 +73,8 @@
 // The digits carry no `U` suffix: the stringification below turns them into the
 // version string verbatim.
 #define SKL_ABIX_VERSION_MAJOR 0
-#define SKL_ABIX_VERSION_MINOR 4
-#define SKL_ABIX_VERSION_PATCH 2
+#define SKL_ABIX_VERSION_MINOR 5
+#define SKL_ABIX_VERSION_PATCH 0
 
 #define SKL_ABIX_PROJECT_VERSION \
     SKL_ABIX_VERSION_NUMBER(SKL_ABIX_VERSION_MAJOR, SKL_ABIX_VERSION_MINOR, SKL_ABIX_VERSION_PATCH)

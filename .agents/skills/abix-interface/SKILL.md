@@ -41,7 +41,7 @@ Important include nuance: `Interface/Interface.h` is the umbrella and pulls `Dis
 CMake, runtime-linked path:
 
 ```cmake
-find_package(ABIX 0.4 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.5 CONFIG REQUIRED COMPONENTS runtime)
 target_link_libraries(app PRIVATE ABIX::runtime)
 ```
 

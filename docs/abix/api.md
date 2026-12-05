@@ -323,7 +323,7 @@ python3 tools/freestanding_size.py \
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `none`                | No error                                                                                                                                            |
 | `not_loaded`          | DLL is not loaded                                                                                                                                   |
-| `not_found`           | Function name not found in the export table                                                                                                         |
+| `not_found`           | Function name not found in the export table, or the raw symbol is absent                                                                            |
 | `sig_mismatch`        | Signature hash does not match                                                                                                                       |
 | `version_mismatch`    | Version token does not match                                                                                                                        |
 | `stale_handle`        | Cannot unload while live handles reference the module                                                                                               |
@@ -339,17 +339,19 @@ python3 tools/freestanding_size.py \
 There is no TLS error slot. Failures are returned by value as `Status`; the detailed `CallError` values remain available for branching:
 
 ```cpp
-Status error;
-if (!lib.load(path, error)) {
-    // error names the reason; lib is unchanged
+const Status loaded = lib.load(path);
+if (!loaded) {
+    // loaded names the reason; lib is unchanged
 }
 
-if (!lib.reload(path, error)) {
-    // error == load_failed; the previous image is still loaded
+const Status reloaded = lib.reload(path);
+if (!reloaded) {
+    // reloaded == load_failed; the previous image is still loaded
 }
 
-if (!lib.unload(error)) {
-    // error == stale_handle while a Function handle is alive
+const Status unloaded = lib.unload();
+if (!unloaded) {
+    // unloaded == stale_handle while a Function or RawFunction handle is alive
 }
 ```
 
@@ -357,29 +359,62 @@ if (!lib.unload(error)) {
 
 ### `dll::Object`
 
-| Method                       | Returns                 | Description                                                                                                                                                                                                                          |
-| ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `load(path)`                 | `bool`                  | Load a DLL/SO, resolve `abi_get_table()`, validate magic/version and build the hash index **with no lock held**, then publish the image under the writer lock. A failed load leaves the previous image in place (same as `reload()`) |
-| `load(path, error)`          | `bool`                  | Explicit form; writes `Status`                                                                                                                                                                                                       |
-| `unload()`                   | `bool`                  | Refuses with `stale_handle` while any `Function` handle is alive (`ref_count() != 0`); otherwise swaps the image out and retires it for the domain to reclaim after a grace period                                                   |
-| `unload(error)`              | `bool`                  | Explicit form; writes `Status`                                                                                                                                                                                                       |
-| `force_unload()`             | `void`                  | Detach and free the image immediately, bypassing the grace period (the caller must already have excluded readers)                                                                                                                    |
-| `reload(path)`               | `bool`                  | Load the new module and build its index with no lock held, swap it in atomically, then retire the previous image (EBR-protected, not a `force_unload` + `load`)                                                                      |
-| `reload(path, error)`        | `bool`                  | Explicit form; writes `Status`                                                                                                                                                                                                       |
-| `is_loaded()`                | `bool`                  | `state == rcu::State::active` and an image is published                                                                                                                                                                              |
-| `get_table()`                | `const runtime::Table*` | The validated export table of the current image                                                                                                                                                                                      |
-| `module()`                   | `module_handle`         | Raw OS module handle (`HMODULE` on Windows, `void*` on POSIX)                                                                                                                                                                        |
-| `module_path()`              | `const char*`           | Path this object was loaded from (POSIX takes a second OS reference with it)                                                                                                                                                         |
-| `resolve(name)`              | `void*`                 | Raw exported symbol lookup (fixed entry points such as `abi_get_table`); not the name+sig table, and no protection is held: valid only while the module stays loaded, so re-resolve after a reload instead of caching it             |
-| `image_acquire()`            | `Image*`                | Current image pointer (used by the unload path)                                                                                                                                                                                      |
-| `ref_count()`                | `uint32_t`              | Number of live `dll::Function` handles (strong references to the shared `Control`)                                                                                                                                                   |
-| `enter_read()`               | `const runtime::Table*` | Enter a read-side critical section and return the current table, or `nullptr` (setting `CallError::unloading`) when nothing is loaded                                                                                                |
-| `exit_read()`                | `void`                  | Leave the read-side critical section                                                                                                                                                                                                 |
-| `set_reclaim_timeout_ms(ms)` | `void`                  | Bound how long an operation waits for a retired image's grace period; a _duration_, derived fresh per operation, 0 = unbounded. See "Bounding a Reclaim Wait"                                                                        |
-| `reclaim_timeout_ms()`       | `uint64_t`              | The configured duration                                                                                                                                                                                                              |
-| `reclaim_outcome()`          | `ReclaimOutcome`        | What happened to the image retired by the most recent operation                                                                                                                                                                      |
+| Method                       | Returns                      | Description                                                                                                                                                                                                                                                           |
+| ---------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `load(path, options = {})`   | `Status`                     | Load a DLL/SO, resolve `abi_get_table()` according to `LoadOptions::mode`, validate magic/version and build the hash index **with no lock held**, then publish the image under the writer lock. A failed load leaves the previous image in place (same as `reload()`) |
+| `unload()`                   | `Status`                     | Refuses with `stale_handle` while any `Function` or `RawFunction` handle is alive; otherwise swaps the image out and retires it for the domain to reclaim after a grace period. `nodelete` releases the reference but keeps the image mapped                          |
+| `force_unload()`             | `void`                       | Detach and free the image immediately, bypassing the grace period (the caller must already have excluded readers)                                                                                                                                                     |
+| `reload(path)`               | `Status`                     | Load the new module with the current options and build its index with no lock held, swap it in atomically, then retire the previous image (EBR-protected, not a `force_unload` + `load`). A raw object stays raw                                                      |
+| `reload(path, options)`      | `Status`                     | Reload with explicit options; those become the inherited options on success                                                                                                                                                                                           |
+| `is_loaded()`                | `bool`                       | `state == rcu::State::active` and an image is published                                                                                                                                                                                                               |
+| `load_mode()`                | `LoadMode`                   | Actual mode of the current image (`automatic` resolves to `contract` or `raw`)                                                                                                                                                                                        |
+| `is_degraded()`              | `bool`                       | True only when `automatic` found no table and fell back to raw                                                                                                                                                                                                        |
+| `get_table()`                | `const runtime::Table*`      | The validated export table of the current image; `nullptr` in raw mode                                                                                                                                                                                                |
+| `module()`                   | `module_handle`              | Raw OS module handle (`HMODULE` on Windows, `void*` on POSIX)                                                                                                                                                                                                         |
+| `module_path()`              | `const char*`                | Path this object was loaded from (POSIX takes a second OS reference with it)                                                                                                                                                                                          |
+| `find_symbol(name)`          | `void*`                      | Untyped, unprotected OS symbol lookup (fixed entry points such as `abi_get_table`); not the name+sig table, and no protection is held: valid only while the module stays loaded, so re-resolve after a reload instead of caching it                                   |
+| `resolve_raw<Sig>(name)`     | `StatusOr<RawFunction<Sig>>` | Typed raw lookup inside an RCU read-side section. Performs no signature/version/layout validation; the handle pins the Control and fails with `table_changed` after a reload                                                                                          |
+| `image_acquire()`            | `Image*`                     | Current image pointer (used by the unload path)                                                                                                                                                                                                                       |
+| `ref_count()`                | `uint32_t`                   | Number of live `dll::Function` / `dll::RawFunction` handles (strong references to the shared `Control`)                                                                                                                                                               |
+| `enter_read()`               | `const runtime::Table*`      | Enter a read-side critical section and return the current table, or `nullptr` (setting `CallError::unloading`) when nothing is loaded                                                                                                                                 |
+| `exit_read()`                | `void`                       | Leave the read-side critical section                                                                                                                                                                                                                                  |
+| `set_reclaim_timeout_ms(ms)` | `void`                       | Bound how long an operation waits for a retired image's grace period; a _duration_, derived fresh per operation, 0 = unbounded. See "Bounding a Reclaim Wait"                                                                                                         |
+| `reclaim_timeout_ms()`       | `uint64_t`                   | The configured duration                                                                                                                                                                                                                                               |
+| `reclaim_outcome()`          | `ReclaimOutcome`             | What happened to the image retired by the most recent operation                                                                                                                                                                                                       |
 
 **Writer-lock scope.** `load`/`reload`/`unload` hold the per-`Object` Control writer lock **only for the image swap**: loading the module, building the index and waiting for a retired image's grace period all happen outside it (the image is retired after the lock is released). This keeps the wait for that lock O(one swap) instead of O(module load + index build + grace period). When `set_reclaim_timeout_ms()` is non-zero that duration also bounds the lock acquisition, which then reports `CallError::lock_timeout` and changes nothing; the default (0) waits indefinitely, as before.
+
+**Loader modes.** `LoadMode` selects the contract boundary; `LoadOptions` also carries the platform flags. The default is the historical contract-only, `NOW | LOCAL` load, so raw mode is always explicit.
+
+```cpp
+enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
+
+struct LoadOptions {
+    LoadMode mode = LoadMode::contract;
+    bool lazy = false;       // POSIX RTLD_LAZY; Windows no-op (/DELAYLOAD is link-time)
+    bool global = false;     // POSIX RTLD_GLOBAL; Windows no-op
+    bool nodelete = false;   // POSIX RTLD_NODELETE; Windows pins the module
+};
+```
+
+- `contract` requires a valid ABIX table. A missing getter, a null table or a bad magic/version fails with `load_failed`.
+- `raw` never calls the table getter, even when the module exports one. `get_table()` is `nullptr`.
+- `automatic` uses contract mode when a valid table is present; when the getter is absent it falls back to raw and reports `is_degraded() == true`. A present but malformed table is still a hard `load_failed`; a broken contract is never treated as "no contract".
+- `reload(path)` inherits the current options. `reload(path, options)` replaces them.
+- `nodelete` means "release the reference, keep the image mapped". It is not a leak: `unload()` succeeds, but the OS image is pinned for process lifetime.
+
+**Raw mode.** `resolve_raw<Sig>(name)` is the typed, lifetime-checked counterpart of `dll::Function` for modules without an ABIX table. `dlsym`/`GetProcAddress` only guarantee the name; the caller owns the signature, version and layout. The handle holds `SharedPtr<Control>` like a `Function`, so `unload()` is refused while it is alive, and an old handle fails with `table_changed` after a reload. `Function::raw()` returns `RawPointer<Fn>`, a non-callable pointer-plus-image snapshot; `RawFunction` is the callable handle.
+
+```cpp
+dll::Object lib;
+dll::LoadOptions options;
+options.mode = dll::LoadMode::raw;
+if (!lib.load("plain_plugin.so", options)) return;
+
+auto add = lib.resolve_raw<int(int, int)>("raw_add");
+if (!add) return;                    // not_loaded / not_found / runtime_unavailable
+auto result = add->call(2, 3);       // StatusOr<int>; no signature validation
+```
 
 **Usage Example:**
 
@@ -518,7 +553,8 @@ The counters keep apart what a single "RCU timeout" number would conflate:
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------- |
 | `dll::Function::call()`                                                                                                                                                                                                                                                                                                                                    | read-side section, entry revalidated per call            | the `dll::Function` handle (and `unload()` refuses while any handle is alive)    |
 | `dll::Function::raw()`                                                                                                                                                                                                                                                                                                                                     | none                                                     | nothing: re-resolve after a reload                                               |
-| `Object::resolve(name)`                                                                                                                                                                                                                                                                                                                                    | none                                                     | nothing: re-resolve after a reload                                               |
+| `Object::find_symbol(name)`                                                                                                                                                                                                                                                                                                                                | none                                                     | nothing: re-resolve after a reload                                               |
+| `Object::resolve_raw<Sig>(name)`                                                                                                                                                                                                                                                                                                                           | read-side section + bound image identity                 | the `RawFunction` handle (and `unload()` refuses while it is alive)              |
 | `runtime::Closure` (closure)                                                                                                                                                                                                                                                                                                                               | none                                                     | nothing: keep the module loaded yourself                                         |
 | `UniqueInterfaceProxy::call`                                                                                                                                                                                                                                                                                                                               | its own **lease** model (`ModuleControl`, `pin`/`unpin`) | the lease: "the binding stays valid exactly as long as the caller holds a lease" |
 
@@ -622,7 +658,7 @@ The primary template for typed function handles. Template parameters:
 | `operator bool()`               | `bool`              | Same as `valid()`                                                                                                                                     |
 | `index()`                       | `index_t`           | Entry index in the table                                                                                                                              |
 | `handle_id()`                   | `uint64_t`          | Opaque handle ID (stable across reload)                                                                                                               |
-| `raw()`                         | `RawFunction<Fn>`   | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                  |
+| `raw()`                         | `RawPointer<Fn>`    | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                  |
 | `bind()`                        | `BoundFunction<Fn>` | Validate name/hash/signature once and return a bound handle. The bound call skips `strcmp`; it still checks image identity and enters the RCU section |
 | `call(Args...)`                 | `StatusOr<R>`       | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                                          |
 | `call(guard, Args...)`          | `StatusOr<R>`       | Guarded call: skips the internal enter/exit but keeps the per-call image/entry validation. `guard` must protect `Domain::instance()` on this thread   |
@@ -700,11 +736,9 @@ auto log = dll::Function<void(const char*)>(lib, "log", SKL_ABIX_VERSION("1.0"))
 // Resolve with stdcall calling convention
 auto proc = dll::Function<void(int), SKL_ABIX_CCPICK(Stdcall)>(lib, "process");
 
-// Call
-int result = add(2, 3);
-if (!add.valid()) {
-    // Use try_call() for a recoverable error
-}
+// Call (checked; use try_call() for a recoverable error)
+if (!add.valid()) return;
+int result = *add.call(2, 3);
 ```
 
 ## 6. `SKL/ABIX/DLL/FnSig.h` — Compile-time Signature Hashing
@@ -933,7 +967,7 @@ runtime::Closure<void(int)> cb = [captured](int x) {
 
 // Pass to DLL
 auto reg = dll::Function<void(runtime::Closure<void(int)>)>(lib, "register_callback");
-reg(std::move(cb));
+reg.call(std::move(cb));
 ```
 
 ## 10. Smart Pointers (`SKL/ABIX/DLL/DLLPtr.h`)
@@ -1192,9 +1226,9 @@ SKL_ABIX_DEFINE_TABLE(
 void host_example() {
     // --- Load the DLL ---
     dll::Object lib;
-    dll::CallError error = dll::CallError::none;
-    if (!lib.load("math_dll.dll", error)) {
-        printf("Failed to load: error=%d\n", (int)error);
+    const Status loaded = lib.load("math_dll.dll");
+    if (!loaded) {
+        printf("Failed to load: error=%d\n", (int)loaded.error().value);
         return;
     }
 
@@ -1205,17 +1239,17 @@ void host_example() {
 
     // --- Call with type safety ---
     if (add.valid()) {
-        int result = add(10, 20);           // 30
+        int result = *add.call(10, 20);     // 30
         printf("add(10, 20) = %d\n", result);
     }
 
     if (mul.valid()) {
-        double result = mul(2.5, 4.0);      // 10.0
+        double result = *mul.call(2.5, 4.0);    // 10.0
         printf("multiply(2.5, 4.0) = %.1f\n", result);
     }
 
     if (ver.valid()) {
-        printf("DLL version: %s\n", ver());
+        printf("DLL version: %s\n", *ver.call());
     }
 
     // --- Signature mismatch detection ---
@@ -1232,8 +1266,8 @@ void host_example() {
     vlib.load("version_dll.dll");
     auto log_v1 = dll::Function<void(const char *)>(vlib, "log", SKL_ABIX_VERSION("1.0"));
     auto log_v2 = dll::Function<void(const char *, int)>(vlib, "log", SKL_ABIX_VERSION("2.0"));
-    log_v1("hello from v1 client");
-    log_v2("hello from v2 client", 7);
+    log_v1.call("hello from v1 client");
+    log_v2.call("hello from v2 client", 7);
 
     // --- Resource management with smart pointers ---
     dll::Object rlib;
@@ -1242,7 +1276,7 @@ void host_example() {
     auto destroy = dll::Function<void(Resource *)>(rlib, "destroy_resource");
 
     {
-        dll::UniquePtr<Resource> res(create(42), destroy.raw().fn);
+        dll::UniquePtr<Resource> res(*create.call(42), destroy.raw().fn);
         // Resource automatically destroyed when res goes out of scope
     }
 
@@ -1255,7 +1289,7 @@ void host_example() {
     runtime::Closure<void(int)> cb = [captured](int x) {
         printf("Callback: captured=%d, x=%d\n", captured, x);
     };
-    reg(std::move(cb));
+    reg.call(std::move(cb));
 
     // --- Hot-reload ---
     lib.reload("math_dll_v2.dll");  // Handle IDs remain stable

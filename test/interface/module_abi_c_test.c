@@ -41,7 +41,7 @@ _Static_assert(offsetof(abix_module_manifest, extensions) == 32, "extensions off
 
 _Static_assert(ABIX_C_API_VERSION == 1, "C ABI surface version");
 _Static_assert(ABIX_MANIFEST_VERSION == 1, "manifest ABI version");
-_Static_assert(SKL_ABIX_PROJECT_VERSION == SKL_ABIX_VERSION_NUMBER(0, 4, 2), "Version.h macros expand in C11");
+_Static_assert(SKL_ABIX_PROJECT_VERSION == SKL_ABIX_VERSION_NUMBER(0, 5, 0), "Version.h macros expand in C11");
 
 int main(void) {
     abix_module_manifest manifest;

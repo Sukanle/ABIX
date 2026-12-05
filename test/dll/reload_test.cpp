@@ -40,7 +40,7 @@ TEST_CASE("24.zombie_lifecycle", "[zombie][prompt24]") {
     REQUIRE(t != nullptr);
     lib.exit_read();
 
-    bool unloaded = lib.unload();
+    skl::abix::Status unloaded = lib.unload();
     REQUIRE(unloaded);
     REQUIRE(!lib.is_loaded());
     log_info("normal unload with no active readers: success");
@@ -237,7 +237,7 @@ TEST_CASE("31.unload_blocks_until_reader_exits", "[rcu][prompt31]") {
     log_info("reader held, calling unload (will block until reader exits)");
 
     std::thread unload_thread([&]() {
-        bool r = lib.unload();
+        bool r = lib.unload().ok();
         unload_done.store(r);
     });
 

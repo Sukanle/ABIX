@@ -34,7 +34,7 @@ TEST_CASE("12.interface discovery and dispatch across a DLL", "[interface]") {
     // The provider's object handle comes from its own exported symbol; the
     // interface table never exposes the counter layout.
     using InstanceFn = const void *(*)(void);
-    auto instance = reinterpret_cast<InstanceFn>(lib.resolve("interface_instance"));
+    auto instance = reinterpret_cast<InstanceFn>(lib.find_symbol("interface_instance"));
     REQUIRE(instance != nullptr);
     void *object = const_cast<void *>(instance());
     REQUIRE(object != nullptr);
@@ -79,7 +79,7 @@ TEST_CASE("12b.interface lease keeps the module mapped across unload", "[interfa
     REQUIRE(binding != nullptr);
 
     using InstanceFn = const void *(*)(void);
-    auto instance = reinterpret_cast<InstanceFn>(lib.resolve("interface_instance"));
+    auto instance = reinterpret_cast<InstanceFn>(lib.find_symbol("interface_instance"));
     REQUIRE(instance != nullptr);
     void *object = const_cast<void *>(instance());
 

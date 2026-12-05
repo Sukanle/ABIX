@@ -28,7 +28,7 @@ TEST_CASE("13.owner and interface across a DLL", "[interface][owner]") {
     // handle carries the creator's destroy entry; the consumer never sees the
     // Counter layout.
     using CreateFn = skl::abix::owner::handle (*)(int);
-    auto create = reinterpret_cast<CreateFn>(lib.resolve("owner_counter_create"));
+    auto create = reinterpret_cast<CreateFn>(lib.find_symbol("owner_counter_create"));
     REQUIRE(create != nullptr);
     const skl::abix::owner::handle raw = create(40);
     REQUIRE(skl::abix::owner::valid(raw));
@@ -84,7 +84,7 @@ TEST_CASE("13b.owner and interface across a cross-CRT MSVC DLL", "[interface][ow
     REQUIRE(binding != nullptr);
 
     using CreateFn = skl::abix::owner::handle (*)(int);
-    auto create = reinterpret_cast<CreateFn>(lib.resolve("owner_counter_create"));
+    auto create = reinterpret_cast<CreateFn>(lib.find_symbol("owner_counter_create"));
     REQUIRE(create != nullptr);
     const skl::abix::owner::handle raw = create(40);
     REQUIRE(skl::abix::owner::valid(raw));

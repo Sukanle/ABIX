@@ -628,6 +628,8 @@ if(BUILD_TESTING)
     abi_add_dll(reload_dll_b)
     abi_add_dll(edge_dll)
     abi_add_dll(edge_stdcall_dll)
+    abi_add_dll(raw_dll)
+    abi_add_dll(raw_bad_table_dll)
 
     # `hotcache_dll.cpp` is generated (and gitignored), so a plain CMake
     # configure must be able to produce it without the tools/run_build.py
@@ -669,6 +671,8 @@ if(BUILD_TESTING)
         reload_dll_b
         edge_dll
         edge_stdcall_dll
+        raw_dll
+        raw_bad_table_dll
         hotcache_dll
         closed_dll
         closed_dll_v2
@@ -814,9 +818,9 @@ if(ABIX_INSTALL)
         INSTALL_DESTINATION ${ABIX_CMAKE_INSTALL_DIR}
         PATH_VARS CMAKE_INSTALL_INCLUDEDIR CMAKE_INSTALL_DATAROOTDIR)
 
-    # v0.4.0 is a breaking STD layout boundary: a request for < 0.4.0 must fail
-    # even though the major version is unchanged. SameMinorVersion accepts
-    # 0.4.x requests and rejects both 0.3.x and 0.5.x.
+    # v0.5.0 is a source-breaking loader boundary: a request outside 0.5.x must
+    # fail even though the major version is unchanged. SameMinorVersion accepts
+    # 0.5.x requests and rejects both 0.4.x and 0.6.x.
     write_basic_package_version_file(
         ${CMAKE_CURRENT_BINARY_DIR}/ABIXConfigVersion.cmake
         VERSION ${PROJECT_VERSION}

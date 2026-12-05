@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.4.2-orange.svg" alt="Status: 0.4.2 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.5.0-orange.svg" alt="Status: 0.5.0 (unstable)">
 </p>
 
 <p align="center">
@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.4.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.5.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,7 +464,7 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 The package installs `SKL/ABIX`, MICS/HLMD and the CMake package. It does not require AMC, LLVM/Clang, fmt or static libraries. `ABIX::ABIX` is a convenience aggregate for the runtime.
 
-> **v0.4.0 layout boundary:** `abix_optional`, `abix_result` and `abix_str` use the explicit v0.4.0 layouts. A request below `0.4.0` is rejected; regenerating old `.abix` artifacts and generated bindings is required. See [`CHANGELOG.md`](CHANGELOG.md).
+> **v0.5.0 loader boundary:** the loader API returns `Status`, uses `LoadOptions`, renames `RawFunction` to `RawPointer`, and adds the callable `RawFunction` / `Object::resolve_raw`. The `abix_str_utf8` and `abix_owned_str_utf8` aliases are removed. A request outside `0.5.x` is rejected. The `.abix` format stays `400000` and `libabix-runtime` stays ABI `2`. See [`CHANGELOG.md`](CHANGELOG.md) for the migration table.
 
 ABIX installs its bundled MICS package by default. Set `-DABIX_INSTALL_BUNDLED_MICS=OFF` when MICS is provided separately. The package config resolves only `MICS`. `ABIX_INSTALL` defaults to ON for a top-level build and OFF when ABIX is added as a subproject.
 
@@ -543,7 +543,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 
 ## Current Status
 
-**ABIX 0.4.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
+**ABIX 0.5.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
 
 - **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` reader/writer (packed format version `400000`, CLE v2).
 - **ABI workflow**: inspection, query, context, diff, compatibility classification, verification, adapter generation and `.abic.toml` configuration.
@@ -554,7 +554,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.4.0` carries the process-wide runtime work: the RCU domain, module identity, hash-index pool and allocator table live in `libabix-runtime` so hidden-visibility DSOs share one process-wide state; guarded calls let one reader section cover a batch of `dll::Function` calls; and the reader bracket uses one locked store instead of two.
+`ABIX 0.5.0` finishes the loader API and adds raw mode. `Status` replaces the `bool + out-parameter` overloads, `LoadOptions` carries `contract` / `raw` / `automatic` plus the platform load flags, and `Object::resolve_raw<Sig>` gives a lifetime-checked callable for plain C-linkage modules. Raw mode is explicit and never the default: `dlsym` only guarantees the name, so the caller owns the signature contract. ABIX remains a contract and hot-reload layer, not a `boost::dll` replacement; the checked call is about 5.10 ns, the bound call about 4.0 ns and the raw pointer about 1.1 ns on the documented reference host.
 
 Current focus:
 
@@ -578,7 +578,8 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.2.3 — Runtime-only package** (installable `ABIX::runtime` without AMC/LLVM/fmt; host-owned diagnostics)
 - **ABIX 0.2.4 — No-exception runtime** (ABIX runtime without exceptions or RTTI; AMC keeps both)
 - **ABIX 0.3.0 — Ecosystem** (AMC split into an independent project, Interface devirtualization, LSP, package management; advanced MCP/agent tools under discussion)
-- **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (current; RCU layout validation and caller-scoped call batches)
+- **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (RCU layout validation and caller-scoped call batches)
+- **ABIX 0.5.0 — Loader API cleanup and raw mode** (current; `Status` + `LoadOptions`, `find_symbol`, `resolve_raw`, explicit contract / raw / automatic modes)
 
 ```mermaid
 graph LR

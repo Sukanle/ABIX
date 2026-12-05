@@ -172,7 +172,7 @@ TEST_CASE("lease.pin_keeps_the_loaded_mapping_after_file_replacement", "[lease][
 
     skl::abix::dll::Object lib;
     REQUIRE(lib.load(probe.c_str()));
-    void *original_table = lib.resolve("abi_get_table");
+    void *original_table = lib.find_symbol("abi_get_table");
     REQUIRE(original_table != nullptr);
 
     skl::abix::poly::ModuleControl control;

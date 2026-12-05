@@ -24,6 +24,9 @@ The trade-off is that the contract becomes manual: you write the adapter tables 
 | Owner ABI                                | `Owner.h`                                                                                    | No                                                                              |
 | Runtime table / descriptors              | `SKL/ABIX/Runtime/TypeRegistry.h`, `SKL/ABIX/Metadata/Descriptor.h`, `SKL_ABIX_DEFINE_TABLE` | No — the structures are public and can be written by hand                       |
 | ABIX's own type/layout digests           | `SKL/ABIX/Model/ABI.h`, `SKL/ABIX/Model/Compat.h`                                            | No — `canonical_type_id`, `canonical_layout_hash`, `abi_signature_hash`         |
+| Plain C `.so` / `.dll` without a table   | `SKL/ABIX/DLL/Object.h`                                                                      | No — `LoadMode::raw` + `resolve_raw<Sig>`; explicit and type-unsafe             |
+
+Raw mode is for modules that do not carry an ABIX table at all. `load(path, LoadOptions{LoadMode::raw})` skips the table getter, `resolve_raw<Sig>(name)` resolves a C-linkage symbol inside an RCU read-side section, and the returned handle keeps the same reload/unload lifetime rules as `Function`. Nothing validates the signature, version or layout: the caller owns that contract, exactly as with a bare `dlsym` call. Use `SKL_ABIX_ENTRY` / `SKL_ABIX_DEFINE_TABLE` when you want the checked path.
 
 The contract headers (`Contract.h` through `Owner.h`) stay header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. Only the loader-facing `Discovery.h` and `Runtime/ModuleId.h` drive the platform module handle and the process-wide instance counter.
 

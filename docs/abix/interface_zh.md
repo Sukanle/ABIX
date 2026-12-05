@@ -738,7 +738,7 @@ int main() {
 
     // provider 的对象句柄来自它自己的导出符号；接口表从不暴露布局。
     using InstanceFn = const void *(*)(void);
-    auto instance = reinterpret_cast<InstanceFn>(lib.resolve("canvas_instance"));
+    auto instance = reinterpret_cast<InstanceFn>(lib.find_symbol("canvas_instance"));
     void *object = const_cast<void *>(instance());
 
     {
@@ -809,7 +809,7 @@ using namespace skl::abix::poly;
 using AddFn = int (*)(const void *, int);
 
 using CreateFn = skl::abix::owner::handle (*)(int);
-auto create = reinterpret_cast<CreateFn>(lib.resolve("owner_counter_create"));
+auto create = reinterpret_cast<CreateFn>(lib.find_symbol("owner_counter_create"));
 const skl::abix::owner::handle raw = create(40);
 if (!skl::abix::owner::valid(raw)) return 1;
 
@@ -1202,7 +1202,7 @@ method_signature("resize", v, i32, i32);                  // 变参
 | `char`                 | `prim:char_s` / `prim:char_u` | 符号性由目标决定                                     |
 | `cv::Point`            | `cv::Point`                   | 限定名                                               |
 | `std::errc`            | `std::errc`                   | 枚举；`[[expose]]` 会拒绝裸 `std::*` 参数（见下）    |
-| `std::string`          | `abix_str_utf8`               | `[[adapt]]` 的 target；`std::string` 本身会被拒绝    |
+| `std::string`          | `abix_str8`                   | `[[adapt]]` 的 target；`std::string` 本身会被拒绝    |
 | `std::vector<int32_t>` | `abix_span_i32`               | 经 `[[adapt]]` / `[[instantiate]]`                   |
 | `T*` / `const T*`      | Clang 的指针拼写              | 不适合手写，从 `amc query` / `amc-dump` 读           |
 
@@ -1222,30 +1222,30 @@ method_signature("move", void_id, move_params, 1);   // move(cv::Point)
 ```toml
 [[adapt]]
 native = "std::string"
-target = "abix_str_utf8"
+target = "abix_str8"
 ```
 
-thunk 接收 `abix_str_utf8`（data + len + encoding），签名用这个边界 TypeID：
+thunk 接收 `abix_str8`（data + len + encoding），签名用这个边界 TypeID：
 
 ```cpp
 constexpr model::TypeId i32  = model::canonical_type_id("prim:i32");
-constexpr model::TypeId text = model::canonical_type_id("abix_str_utf8");
+constexpr model::TypeId text = model::canonical_type_id("abix_str8");
 constexpr model::TypeId open_params[] = {text};
 method_signature("label", text, nullptr, 0);       // 返回借用视图
-method_signature("open", i32, open_params, 1);     // open(abix_str_utf8) -> status
+method_signature("open", i32, open_params, 1);     // open(abix_str8) -> status
 ```
 
 适配器由 AMC 生成并链接，负责把边界值转成 `std::string`/`std::string_view`。只有参数会被适配；返回的视图遵循 borrow/own/copy 所有权契约，消费者要长期持有就必须复制或接管。
 
 **枚举 —— `std::errc`**：枚举有 TypeID（`canonical_type_id("std::errc")`），但 AMC 的 `[[expose]]` 可表示性检查会拒绝裸 `std::*` 参数。错误状态请传底层整数（`prim:i32`），并用 `[[error]]` （`status`/`success`/`value`）描述，或返回 `abix_result_*`；错误边界用 `Result<T, E>` 承载，不暴露枚举布局。手写 provider/consumer 双方约定一致时可以直接用枚举 TypeID，但它不会匹配 AMC `[[expose]]` 生成的 thunk。
 
-**完整示例**：`draw()`、`move(cv::Point)`、`label() -> abix_str_utf8`、`open(abix_str_utf8) -> int32_t`（`std::errc` 码）：
+**完整示例**：`draw()`、`move(cv::Point)`、`label() -> abix_str8`、`open(abix_str8) -> int32_t`（`std::errc` 码）：
 
 ```cpp
 constexpr model::TypeId i32   = model::canonical_type_id("prim:i32");
 constexpr model::TypeId v     = model::canonical_type_id("prim:void");
 constexpr model::TypeId point = model::canonical_type_id("cv::Point");
-constexpr model::TypeId text  = model::canonical_type_id("abix_str_utf8");
+constexpr model::TypeId text  = model::canonical_type_id("abix_str8");
 constexpr model::TypeId move_params[] = {point};
 constexpr model::TypeId open_params[] = {text};
 

@@ -258,11 +258,6 @@ ABIX_STR_DEFINE_TEXT_16(abix_text_utf16be);
 ABIX_STR_DEFINE_TEXT_32(abix_text_utf32le);
 ABIX_STR_DEFINE_TEXT_32(abix_text_utf32be);
 
-// Transitional alias.  It names the dynamic view, not the typed view: old code
-// keeps compiling with a runtime encoding field.  New code uses
-// abix_text_utf8 or abix_std::text<Encoding::utf8>.
-typedef abix_str8 abix_str_utf8;
-
 // --- layout assertions -----------------------------------------------------
 
 #define ABIX_STR_ASSERT_WIDTH_LAYOUT(name, unit)                                                                    \

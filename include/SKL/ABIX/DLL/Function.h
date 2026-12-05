@@ -36,9 +36,10 @@ class BoundFunctionCC;
 // A raw function pointer plus the image it was resolved from. A reload swaps
 // `Control::image`; `valid()` then reports false instead of letting a caller
 // invoke a pointer whose module may be on its way out. Take `.fn` only after
-// checking `valid()`.
+// checking `valid()`. This is a pointer snapshot, not a callable handle; use
+// `Object::resolve_raw<Sig>()` for the lifetime-checked callable form.
 template<typename FnPtr>
-struct RawFunction {
+struct RawPointer {
     FnPtr fn = nullptr;
     const Image *image = nullptr;
     const Control *control = nullptr;
@@ -48,6 +49,157 @@ struct RawFunction {
     }
     [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
 };
+
+// A callable, lifetime-checked handle for a C-linkage symbol resolved without an
+// ABIX table. It is the raw-mode counterpart of `Function`: the same RCU and
+// image-identity checks protect the call, but no name hash, signature, version,
+// layout or interface validation is performed. The caller owns that contract.
+template<typename Sig>
+class RawFunction;
+
+template<typename R, typename... Args>
+class RawFunction<R(Args...)> {
+    using FnPtr = R (*)(Args...);
+
+public:
+    RawFunction() noexcept = default;
+    RawFunction(const RawFunction &) noexcept = default;
+    RawFunction &operator=(const RawFunction &) noexcept = default;
+    RawFunction(RawFunction &&) noexcept = default;
+    RawFunction &operator=(RawFunction &&) noexcept = default;
+
+    [[nodiscard]] bool valid() const noexcept {
+        return _control
+            && _image
+            && _fn
+            && util::load_acquire(&_control->state) == static_cast<uint32_t>(rcu::State::active)
+            && util::load_acquire(&_control->image) == _image;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
+
+    template<typename U = R, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+    StatusOr<R> call(Args... args) const noexcept {
+        R result{};
+        const CallError error = invoke(&result, args...);
+        if (error != CallError::none) return StatusOr<R>::failure(to_error_code(error));
+        return StatusOr<R>{static_cast<R &&>(result)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status call(Args... args) const noexcept {
+        return Status{to_error_code(invoke(nullptr, args...))};
+    }
+
+    template<typename U = R, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+    StatusOr<R> call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return StatusOr<R>::failure(to_error_code(guard_error));
+        R result{};
+        const CallError error = invoke_guarded(&result, args...);
+        if (error != CallError::none) return StatusOr<R>::failure(to_error_code(error));
+        return StatusOr<R>{static_cast<R &&>(result)};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{to_error_code(guard_error)};
+        return Status{to_error_code(invoke_guarded(nullptr, args...))};
+    }
+
+    template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
+    Status try_call(Out &out, Args... args) const noexcept {
+        return Status{to_error_code(invoke(&out, args...))};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status try_call(Args... args) const noexcept {
+        return Status{to_error_code(invoke(nullptr, args...))};
+    }
+
+    template<typename Out, typename U = R, std::enable_if_t<!std::is_void_v<U> && std::is_same_v<Out, U>, int> = 0>
+    Status try_call(rcu::LockGuard &guard, Out &out, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{to_error_code(guard_error)};
+        return Status{to_error_code(invoke_guarded(&out, args...))};
+    }
+
+    template<typename U = R, std::enable_if_t<std::is_void_v<U>, int> = 0>
+    Status try_call(rcu::LockGuard &guard, Args... args) const noexcept {
+        const CallError guard_error = validate_guard(guard);
+        if (guard_error != CallError::none) return Status{to_error_code(guard_error)};
+        return Status{to_error_code(invoke_guarded(nullptr, args...))};
+    }
+
+    // Explicit pointer escape hatch. The same caveat as Function::raw(): the
+    // returned pointer has no lifetime protection.
+    [[nodiscard]] RawPointer<FnPtr> raw() const noexcept {
+        if (!valid()) return {};
+        return RawPointer<FnPtr>{_fn, _image, _control.get()};
+    }
+
+private:
+    friend class Object;
+
+    RawFunction(SharedPtr<Control> control, const Image *image, FnPtr fn) noexcept
+        : _control(static_cast<SharedPtr<Control> &&>(control))
+        , _image(image)
+        , _fn(fn) {}
+
+    static CallError validate_guard(const rcu::LockGuard &guard) noexcept {
+        if (!guard.valid()) return CallError::invalid;
+        if (&guard.domain() != &rcu::Domain::instance()) return CallError::invalid;
+        return CallError::none;
+    }
+
+    CallError invoke(R *out, Args... args) const noexcept {
+        if (!_control) return CallError::not_loaded;
+        rcu::LockGuard guard(rcu::Domain::instance());
+        if (!guard.valid()) return CallError::runtime_unavailable;
+        return invoke_guarded(out, args...);
+    }
+
+    CallError invoke_guarded(R *out, Args... args) const noexcept {
+        if (!_control || !_image || !_fn) return CallError::not_loaded;
+        if (util::load_acquire(&_control->state) != static_cast<uint32_t>(rcu::State::active))
+            return CallError::not_loaded;
+        const Image *image = util::load_acquire(&_control->image);
+        if (image == nullptr) return CallError::unloading;
+        if (image != _image) return CallError::table_changed;
+        if constexpr (std::is_void_v<R>) {
+            _fn(args...);
+        } else {
+            R result = _fn(args...);
+            *out = static_cast<R &&>(result);
+        }
+        return CallError::none;
+    }
+
+    SharedPtr<Control> _control;
+    const Image *_image = nullptr;
+    FnPtr _fn = nullptr;
+};
+
+template<typename Sig>
+StatusOr<RawFunction<Sig>> Object::resolve_raw(const char *name) noexcept {
+    using Handle = RawFunction<Sig>;
+    using FnPtr = typename Handle::FnPtr;
+    if (name == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::invalid));
+    if (!_c) return StatusOr<Handle>::failure(to_error_code(CallError::not_loaded));
+
+    // The lookup runs inside the read-side section: outside it, a concurrent
+    // reload could retire (and eventually unmap) the image between the symbol
+    // lookup and the returned handle.
+    rcu::LockGuard guard(rcu::Domain::instance());
+    if (!guard.valid()) return StatusOr<Handle>::failure(to_error_code(CallError::runtime_unavailable));
+    Image *image = util::load_acquire(&_c->image);
+    if (image == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::not_loaded));
+
+    void *symbol = detail::resolve_symbol(image->module, name);
+    if (symbol == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::not_found));
+    FnPtr fn = reinterpret_cast<FnPtr>(symbol);
+    return StatusOr<Handle>{Handle(_c, image, fn)};
+}
 
 template<cc::tag C, typename R, typename... Args>
 class FunctionCC<C, R(Args...)> {
@@ -151,7 +303,7 @@ public:
     // is still the current one. A `reload()` (or `unload()` from another thread)
     // invalidates it. Use `call()`, which revalidates on every call, or hold an
     // Interface lease, if the target has to stay valid across reloads.
-    RawFunction<FnPtr> raw() const noexcept {
+    RawPointer<FnPtr> raw() const noexcept {
         if (!valid()) return {};
         rcu::LockGuard guard(rcu::Domain::instance());
         auto *image = util::load_acquire(&_control->image);
@@ -160,7 +312,7 @@ public:
         const auto &e = image->export_table->entries[_index];
         FnPtr fn = nullptr;
         memcpy(&fn, &e.fnptr, sizeof(fn));
-        return RawFunction<FnPtr>{fn, image, _control.get()};
+        return RawPointer<FnPtr>{fn, image, _control.get()};
     }
 
     // Checked call. The non-void overload returns StatusOr<R> so a valid
