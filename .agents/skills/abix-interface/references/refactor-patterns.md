@@ -93,7 +93,7 @@ const ModuleManifest manifest = { /* manifest_version, module_abi, flags, ... */
 SKL_ABIX_DEFINE_MODULE_QUERY(&manifest)
 ```
 
-The macro defines the one fixed `extern "C"` entry `abix_module_query_v1`; do not also declare it by hand.
+The macro defines the one fixed `extern "C"` entry `abix_module_query`; do not also declare it by hand.
 
 Host:
 
@@ -116,7 +116,7 @@ auto bound = bind_interface<ShapeTraits>(*binding, object);
 Failure modes to test:
 
 - library missing / wrong path;
-- missing `abix_module_query_v1`;
+- missing `abix_module_query`;
 - unsupported manifest version;
 - malformed manifest (null table, duplicate slot, too many interfaces/methods);
 - duplicate `(interface_id, version)` in one module;

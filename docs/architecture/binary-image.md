@@ -121,13 +121,13 @@ Segments, imports and relocations are added only when a concrete ABIX workflow n
 ## Consumers
 
 - **AMC** — `amc metadata --from-elf`, `amc inspect`, `amc verify`, `amc publish` and the LLDB plugin go through a thin compatibility shim (`include/SKL/AMC/Core/ELF.h`) that now also handles PE.
-- **Interface auto-discovery (planned)** — scan `exports()` for `abix_module_query_v1`, pair it with the embedded region, and register the interface without the runtime ever knowing the container:
+- **Interface auto-discovery (planned)** — scan `exports()` for `abix_module_query`, pair it with the embedded region, and register the interface without the runtime ever knowing the container:
 
   ```text
   libfoo.so / foo.dll / libfoo.dylib
         │
         ▼
-  BinaryImage::parse ── exports()  ── abix_module_query_v1
+  BinaryImage::parse ── exports()  ── abix_module_query
         │              └ find_region(".abix.metadata") ── ModuleManifest
         ▼
   InterfaceCatalog → InterfaceId → native binding (resolve once)

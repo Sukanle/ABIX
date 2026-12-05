@@ -30,6 +30,7 @@
 - The C ABI headers move under `include/SKL/ABIX/CABI/` (`CAPI.h`, `Runtime.h`, `Allocator.h`, `Module.h`, `OwnerLease.h`, `Binary.h`, `Search.h`, `WASM.h`, `STD/*`, `WASM/*`). The old `*ABI.h` paths are removed; `SKL/ABIX/CAPI.h` remains a forwarding umbrella. The C++ owner/lease mapping moves to `Interface/OwnerLease.h`. `abix_str8/16/32` are now the canonical C structs from `CABI/STD/String.h`; `abix_std::abix_str<T>` is a separate layout template with the same layout.
 - `dll::LoadOptions` is an extensible record instead of a four-byte packed word: `abi_version` / `struct_size` lead it, the 0.7.0 `loader_id` / `resolver` / `integrity` fields are reserved now, and `Object` stores the canonical snapshot on `Control` so `reload()` inherits it. An unknown `abi_version`, a smaller `struct_size` or an invalid mode fails closed with `CallError::invalid`; `load_options()` returns the snapshot.
 - All published `_v1` C ABI names are removed without aliases. Fixed discovery symbols become `abix_module_query` / `abix_plugin_query` / `abix_cross_probe`; old names fail at compile/link time or return a fail-closed runtime lookup error. No `_v2` symbols are introduced.
+- A provider that still exports only `abix_module_query_v1` fails discovery: the removed identifier is poisoned at compile time, the new entry is the only lookup, and `DiscoveryResult::legacy_symbol` plus a log line explain the rebuild instead of silently reporting a missing manifest.
 
 ### Added
 

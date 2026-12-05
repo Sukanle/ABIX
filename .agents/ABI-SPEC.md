@@ -623,7 +623,7 @@ An interface is realised at the boundary through a provider-owned adapter table:
 
 ### 19.5 Discovery manifest
 
-A provider exposes one fixed entry (`abix_module_query_v1`) returning a versioned, self-describing manifest. The platform export table is consulted for that entry only; no mangled name is decoded and no interface meaning is inferred from a symbol. A consumer validates the manifest (version, bounds, non-zero ids, duplicate slot rejection) before registering anything; a malformed or unknown manifest fails clearly rather than being guessed at.
+A provider exposes one fixed entry (`abix_module_query`) returning a versioned, self-describing manifest. The platform export table is consulted for that entry only; no mangled name is decoded and no interface meaning is inferred from a symbol. A consumer validates the manifest (version, bounds, non-zero ids, duplicate slot rejection) before registering anything; a malformed or unknown manifest fails clearly rather than being guessed at.
 
 ## 20. 0.2.0 Cross-language Freeze
 

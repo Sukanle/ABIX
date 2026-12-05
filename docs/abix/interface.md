@@ -286,7 +286,7 @@ The macro roles are different: ABIX's `SKL_ABIX_INTERFACE_DECLARE` generates the
 | Binding                    | Runtime lookup once (`bind` / `bind_methods`), then cached slot entries                  | No registry or resolve step; the proxy is constructed from a pointer                             |
 | Dispatch                   | Slot-indexed native indirect call through a cached adapter                               | Facade-generated dispatch/accessor over a type-erased pointer                                    |
 | Versioning                 | Explicit contract version; exact/newest selection; `version_mismatch`                    | Source-level facade definition; no runtime version negotiation                                   |
-| Cross-language / cross-DLL | Stable C ABI, `abix_module_query_v1`, leases, cross-language consumers                   | C++ only; facade and implementation share the same C++ ABI/toolchain                             |
+| Cross-language / cross-DLL | Stable C ABI, `abix_module_query`, leases, cross-language consumers                      | C++ only; facade and implementation share the same C++ ABI/toolchain                             |
 | Ownership                  | Borrowed object handle; module `lease`; separate Owner ABI for owned handles             | Raw pointer (non-owning), `unique_ptr` / `shared_ptr`, or in-place `make_proxy`                  |
 | Failure model              | `InterfaceStatus` (`interface_not_found`, `version_mismatch`, `signature_mismatch`, ...) | Compile-time constraints; optional `rtti` / `bad_proxy_cast`; weak dispatch can be configured    |
 | Overloads                  | Separate slots/signatures; explicit member-pointer cast for overloaded members           | Native overload resolution across convention overloads                                           |
@@ -423,7 +423,7 @@ int x = axis(ref.object(), 0);
 
 ## Dynamic discovery across a module boundary
 
-A provider (a shared library) exposes one fixed entry, `abix_module_query_v1`, returning a stable `ModuleManifest` that lists the interfaces it implements. The platform export table is only consulted to find that entry: no mangled name is decoded and no interface meaning is inferred from a symbol.
+A provider (a shared library) exposes one fixed entry, `abix_module_query`, returning a stable `ModuleManifest` that lists the interfaces it implements. The platform export table is only consulted to find that entry: no mangled name is decoded and no interface meaning is inferred from a symbol.
 
 ```cpp
 const InterfaceMethod methods[] = {
@@ -761,7 +761,7 @@ int main() {
 }
 ```
 
-The point: `discover_module` consults the export table for the single symbol `abix_module_query_v1`; while a binding holds a lease the module cannot unload, so the cached `width` pointer can never dangle.
+The point: `discover_module` consults the export table for the single symbol `abix_module_query`; while a binding holds a lease the module cannot unload, so the cached `width` pointer can never dangle.
 
 ### Example 3 — several implementations of one interface, and versions
 
@@ -843,7 +843,7 @@ The symbols below come from `SKL/ABIX/ABIX.h`. Everything lives in namespace `sk
 | `SKL/ABIX/Interface/Contract.h`      | Interface identity, `InterfaceMethod` / `InterfaceImplementation`, `InterfaceStatus`, `interface_entry`                               |
 | `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` — binding-time registration and resolution                                                                         |
 | `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` — resolve once, call natively through a slot cache                                                                     |
-| `SKL/ABIX/Interface/Module.h`        | The fixed entry `abix_module_query_v1`, `ModuleManifest`, `validate_manifest`                                                         |
+| `SKL/ABIX/Interface/Module.h`        | The fixed entry `abix_module_query`, `ModuleManifest`, `validate_manifest`                                                            |
 | `SKL/ABIX/Interface/Lease.h`         | The `ModuleControl` state machine and the RAII `ModuleLease`                                                                          |
 | `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` — register and query discovered module interfaces                                                                     |
 | `SKL/ABIX/Interface/ModuleTable.h`   | `ModuleTable` — host instance table whose lock never spans a pin/unpin hook; `Reservation` gates unregister                           |
@@ -952,10 +952,10 @@ The provider's object must outlive the handle and must be the object the adapter
 | `ModuleInstanceId`                                           | `uint64_t`                        | Unique per load; the same file loaded twice, or reloaded, gets a new id; `0` is invalid                      |
 | `invalid_module_instance`                                    | constant                          |                                                                                                              |
 | `abix_manifest_version`                                      | `uint32_t`                        | Version of the manifest ABI itself; a consumer that does not know a version must refuse it rather than guess |
-| `abix_module_query_symbol`                                   | `const char*`                     | The fixed entry name `"abix_module_query_v1"`                                                                |
+| `abix_module_query_symbol`                                   | `const char*`                     | The fixed entry name `"abix_module_query"`                                                                   |
 | `abix_max_manifest_interfaces` / `abix_max_manifest_methods` | constants                         | Sanity bounds so a malformed manifest cannot drive an unbounded loop                                         |
 | `ModuleQueryFn`                                              | `const ModuleManifest* (*)(void)` | The fixed entry signature                                                                                    |
-| `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | macro                             | Defines the `extern "C"` `abix_module_query_v1`                                                              |
+| `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | macro                             | Defines the `extern "C"` `abix_module_query`                                                                 |
 | `ManifestStatus`                                             | diagnostics enum                  | Detail values behind a failed `validate_manifest`; `to_string` gives the name                                |
 | `validate_manifest(const ModuleManifest*)`                   | `Status`                          | Validates a manifest                                                                                         |
 
@@ -1031,10 +1031,10 @@ Several modules may implement one interface; queries return all of them and neve
 
 ### `Discovery.h` — load and discover
 
-| Symbol                                                                                                                                                   | Type              | Description                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `DiscoveryResult`                                                                                                                                        | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`            |
-| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query_v1` from a loaded module, validates it with `validate_manifest`, then `register_module` |
+| Symbol                                                                                                                                                   | Type              | Description                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DiscoveryResult`                                                                                                                                        | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`         |
+| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query` from a loaded module, validates it with `validate_manifest`, then `register_module` |
 
 The platform export table is consulted for **that one symbol only**: no other export is decoded and no interface meaning is inferred from a symbol. A missing entry, an unknown manifest version, a malformed manifest or a duplicate declaration all fail explicitly. On success `control` becomes `active`.
 
@@ -1607,7 +1607,7 @@ Be clear about the scope: ABIX Interface is header-only. `ShapeTraits` / `Shape`
 extern "C" SKL_ABIX_DLL_EXPORT const void *shape_instance(void);
 ```
 
-It exports symbols found by name (`abi_get_table`, `abix_module_query_v1`); the interface macro attribute decorates the generated `Traits` / proxy type.
+It exports symbols found by name (`abi_get_table`, `abix_module_query`); the interface macro attribute decorates the generated `Traits` / proxy type.
 
 #### 3. Generated proxy methods
 
