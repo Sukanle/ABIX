@@ -2,7 +2,7 @@
 
 All notable changes to ABIX are recorded here. Older releases are available in the GitHub release history.
 
-## v0.6.0 — Composable loader and MICS 0.6.0 baseline (unreleased)
+## v0.6.0 — Composable loader, lifetime and WASM baseline (2026-12-06)
 
 ### Added
 

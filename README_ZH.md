@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.5.0-orange.svg" alt="Status: 0.5.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.6.0-orange.svg" alt="Status: 0.6.0 (unstable)">
 </p>
 
 <p align="center">
@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.5.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,7 +464,7 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 包会安装 `SKL/ABIX`、MICS/HLMD 和 CMake 包，不需要 AMC、LLVM/Clang、fmt 或静态库。`ABIX::ABIX` 是 runtime 的便利聚合目标。
 
-> **v0.5.0 loader 边界：** loader API 统一返回 `Status`，引入 `LoadOptions`，旧 `RawFunction` 更名为 `RawPointer`，并新增可调用的 `RawFunction` / `Object::resolve_raw`。`abix_str_utf8` 与 `abix_owned_str_utf8` 别名已移除。`0.5.x` 之外的请求会被拒绝；`.abix` 格式仍为 `400000`，`libabix-runtime` 仍为 ABI `2`。迁移表见 [`CHANGELOG.md`](CHANGELOG.md)。
+> **v0.6.0 兼容性：** ABIX 公开源码保持 0.5.0 兼容，但随包的 MICS `FieldInfo` / `FnInfo` / `BaseInfo` 布局已变化，所有插件与生成代码宿主必须重新编译。`0.6.x` 之外的请求会被拒绝。`.abix` 格式仍为 `400000`，`libabix-runtime` 仍为 ABI `2`。0.6.0 新增 `ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 与 MICS 0.6.0 基线；破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时加 `-DABIX_INSTALL_BUNDLED_MICS=OFF`。包配置只解析 `MICS`。`ABIX_INSTALL` 在顶层构建时默认 ON，作为子项目时默认 OFF。
 
@@ -620,7 +620,7 @@ amc context build/demo/build/amc_test.abix --format llm
 
 ## 当前状态
 
-**ABIX 0.5.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
+**ABIX 0.6.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
 
 - **ABI 模型与 artifact**：`TypeID` / `LayoutHash` / `ABIHash`、规范化哈希、规范化布局编码，以及 `.abix` 读写（打包格式版本 `400000`，CLE v2）。
 - **ABI 工作流**：inspect、query、context、diff、兼容性分类、verify、adapter 生成与 `.abic.toml` 配置。
@@ -631,7 +631,7 @@ amc context build/demo/build/amc_test.abix --format llm
 - **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影，均由 AMC 工具链交付。
 - **Aue**：实验性 Lua 边界层与差分一致性测试。
 
-`ABIX 0.5.0` 完成 loader API 收敛并加入 raw 模式。`Status` 取代 `bool + 出参` 重载，`LoadOptions` 携带 `contract` / `raw` / `automatic` 与平台加载标志，`Object::resolve_raw<Sig>` 为普通 C 链接模块提供带生命周期检查的可调用句柄。raw 必须显式开启、绝不是默认行为：`dlsym` 只保证名字，签名契约由调用方负责。ABIX 仍是“契约 + 热重载”层，不是 boost::dll 的替代品；在文档给定的参考主机上，checked 调用约 5.10 ns、bound 约 4.0 ns、raw 指针约 1.1 ns。
+`ABIX 0.6.0` 让 loader 变为 runtime 可选，并升级到 MICS 0.6.0 基线。`ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 都可以独立于 `libabix-runtime` 消费；`dll::Object` 与 `dll::Function` 保持既有语义。WASM profile 现在提供 canonical 值类型、header-only codec、`wasm_contract_id` 与 `.wasmcontract/1` schema。MICS 描述符布局变化，消费者必须重新编译；`.abix` 格式仍为 `400000`，runtime ABI 仍为 `2`。
 
 当前重点：
 
@@ -656,7 +656,8 @@ ABIX 的发布按项目阶段划分，而不是功能清单：
 - **ABIX 0.2.4 — No-exception runtime** (ABIX runtime 无异常、无 RTTI；AMC 保留两者)
 - **ABIX 0.3.0 — Ecosystem** (AMC 拆分为独立工程、Interface 去分派、LSP、包管理；MCP/Agent 高级工具待议)
 - **ABIX 0.4.0 — Process-wide runtime、ABIX-STD 破坏式布局与高级跨语言契约** (进程级运行时、RCU 布局校验、调用方作用域 batch)
-- **ABIX 0.5.0 — Loader API 收敛与 raw 模式** (当前；`Status` + `LoadOptions`、`find_symbol`、`resolve_raw`、显式 contract / raw / automatic 模式)
+- **ABIX 0.5.0 — Loader API 收敛与 raw 模式** (已发布；`Status` + `LoadOptions`、`find_symbol`、`resolve_raw`、显式 contract / raw / automatic 模式)
+- **ABIX 0.6.0 — 可组合 loader、lifetime 与 WASM 基线** (当前；MICS 0.6.0 描述符、`ABIX::loader` / `contract` / `lifetime` / `wasm`、canonical WASM codec 与 contract id)
 
 ```mermaid
 graph LR

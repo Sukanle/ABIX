@@ -893,9 +893,9 @@ if(ABIX_INSTALL)
         INSTALL_DESTINATION ${ABIX_CMAKE_INSTALL_DIR}
         PATH_VARS CMAKE_INSTALL_INCLUDEDIR CMAKE_INSTALL_DATAROOTDIR)
 
-    # v0.5.0 is a source-breaking loader boundary: a request outside 0.5.x must
-    # fail even though the major version is unchanged. SameMinorVersion accepts
-    # 0.5.x requests and rejects both 0.4.x and 0.6.x.
+    # v0.6.0 is the composable loader and MICS baseline boundary: a request
+    # outside 0.6.x must fail even though the major version is unchanged.
+    # SameMinorVersion accepts 0.6.x requests and rejects 0.5.x and 0.7.x.
     write_basic_package_version_file(
         ${CMAKE_CURRENT_BINARY_DIR}/ABIXConfigVersion.cmake
         VERSION ${PROJECT_VERSION}
