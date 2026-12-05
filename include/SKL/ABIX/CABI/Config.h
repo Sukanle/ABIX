@@ -22,12 +22,14 @@
  * Every CABI header wraps its declarations in the same C-linkage bracket. The
  * macros keep that bracket out of each header and make the C11-only boundary
  * easy to audit: the only `extern "C"` text in the tree is here.
+ *
+ * `<assert.h>` is the C11 bridge for `static_assert`: it defines the macro as
+ * `_Static_assert`, so CABI headers spell the assertion the same way in C and
+ * C++. C23 makes `static_assert` a keyword and the include stays harmless.
  */
 
 #ifndef __cplusplus
-#  if __STDC_VERSION__ < 202'311L
-#    include <assert.h>
-#  endif
+#  include <assert.h>
 #  define ABIX_CABI_EXTERN_BEGIN
 #  define ABIX_CABI_EXTERN_END
 #else
