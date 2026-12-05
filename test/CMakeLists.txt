@@ -393,6 +393,21 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
             COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/interface/check_inline_only.py --include-dir
                     ${SKL_ABIX_INC_DIR})
         set_tests_properties(abix-interface-inline-only PROPERTIES TIMEOUT 30)
+
+        # The installed lease/owner metadata is generated from these headers and
+        # consumed by AMC; a stale ABI version makes the two sides disagree.
+        add_test(
+            NAME abix-metadata-lockstep
+            COMMAND
+                ${Python3_EXECUTABLE}
+                ${TEST_PROJ_DIR}/interface/check_metadata.py
+                --include-dir
+                ${SKL_ABIX_INC_DIR}
+                --cmake-dir
+                ${SKL_ABIX_PROJ_DIR}/cmake
+                --cc
+                ${CMAKE_C_COMPILER})
+        set_tests_properties(abix-metadata-lockstep PROPERTIES TIMEOUT 30)
     else()
         message(STATUS "Python 3 not found; skipping the ABIX-STD conformance fixture")
     endif()

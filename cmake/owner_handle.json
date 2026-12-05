@@ -2,6 +2,8 @@
   "abi": "abix.owner/1",
   "source": "SKL/ABIX/CABI/OwnerLease.h",
   "pointer_width": 64,
+  "abi_version": 100000,
+  "owner_lease_abi_version": 200000,
   "size": 32,
   "align": 8,
   "fields": [
