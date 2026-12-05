@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.7.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,7 +464,7 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 The package installs `SKL/ABIX`, MICS/HLMD and the CMake package. It does not require AMC, LLVM/Clang, fmt or static libraries. `ABIX::ABIX` is a convenience aggregate for the runtime.
 
-> **v0.7.0 compatibility:** the internal ABIs are packed `0.3.0`/`0.2.0`/`0.1.0` values and the runtime soname is now `.so.3`; every consumer, plugin and generated host must be rebuilt. Requests outside `0.7.x` are rejected. The `.abix` container stays `400000`, but the ABIX table format and module manifest moved from bare `1` to `0.1.0` packed (`100000`), so generated tables/manifests must use the macros. Hash-index build/lookup and the binary parser are now compiled C ABI libraries; types, templates, `constexpr` identities and `Function::call`/`LockGuard` remain header-only. See [`CHANGELOG.md`](CHANGELOG.md) for the full breaking list.
+> **v0.6.0 compatibility:** this is the super-refactor release. Internal ABIs are packed `0.3.0`/`0.2.0`/`0.1.0` values, the runtime-side support libraries use `.so.3` (including `libabix-binary`), and the C ABI headers are organized under `SKL/ABIX/CABI/`; every consumer, plugin and generated host must be rebuilt. Requests outside `0.6.x` are rejected. The `.abix` container stays `400000`, but the ABIX table format and module manifest moved from bare `1` to `0.1.0` packed (`100000`), so generated tables/manifests must use the macros. Published `_v1` C ABI names are removed without aliases and old names fail closed. Hash-index build/lookup and the binary parser are compiled C ABI libraries; types, templates, `constexpr` identities and `Function::call`/`LockGuard` remain header-only. v0.7.0 is additive: loader backend, custom images and integrity. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ABIX installs its bundled MICS package by default. Set `-DABIX_INSTALL_BUNDLED_MICS=OFF` when MICS is provided separately. The package config resolves only `MICS`. `ABIX_INSTALL` defaults to ON for a top-level build and OFF when ABIX is added as a subproject.
 
@@ -631,7 +631,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.7.0` moves the slow paths into versioned C ABI libraries and keeps the hot paths header-only. `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::wasm` can still be consumed independently of `libabix-runtime`; `dll::Object` and `dll::Function` keep their existing call semantics. The hash-index build/lookup and the ELF / Mach-O / PE parser are now compiled (`libabix-runtime-search`, `libabix-binary`), while the ABI model, templates, `constexpr` identities and the Function/LockGuard fast paths remain in headers. The `.abix` container remains `400000`; the runtime and table/manifest ABI versions are packed and require a rebuild.
+`ABIX 0.6.0` is the super-refactor release: it moves slow paths into versioned C ABI libraries, organizes the C surface under `SKL/ABIX/CABI/`, resets the internal ABI versions and keeps the hot paths header-only. `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::wasm` can still be consumed independently of `libabix-runtime`; the `Function::call` / `LockGuard` fast paths remain inline. The `.abix` container remains `400000`; the runtime and table/manifest ABI versions are packed and require a rebuild. `ABIX 0.7.0` is additive: third-party loader backend, custom images and integrity.
 
 Current focus:
 
@@ -657,7 +657,8 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.3.0 — Ecosystem** (AMC split into an independent project, Interface devirtualization, LSP, package management; advanced MCP/agent tools under discussion)
 - **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (RCU layout validation and caller-scoped call batches)
 - **ABIX 0.5.0 — Loader API cleanup and raw mode** (released; `Status` + `LoadOptions`, `find_symbol`, `resolve_raw`, explicit contract / raw / automatic modes)
-- **ABIX 0.6.0 — Composable loader, lifetime and WASM baseline** (current; MICS 0.6.0 descriptors, `ABIX::loader` / `contract` / `lifetime` / `wasm`, canonical WASM codec and contract id)
+- **ABIX 0.6.0 — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset** (current; CABI organization, P1 handles, `LoadOptions` layout, `libabix-runtime-search` / `libabix-binary`, MICS 0.6.0 baseline)
+- **ABIX 0.7.0 — Third-party loader backend and custom images** (planned; additive on 0.6.0)
 
 ```mermaid
 graph LR

@@ -259,7 +259,7 @@ inline const Table *make_table(const Entry (&arr)[N]) noexcept;
 
 ### 内存分配
 
-ABIX 的所有内部分配都经过 `SKL/ABIX/Util/Allocator.h` 中的进程级 `abix_allocator` 表。默认路径委托给 MICS 的对齐 malloc/free policy；安装表后仍保留 ABIX 自己的 set-once 与临时分配语义。宿主必须在第一次 ABIX 分配之前调用 `abix_allocator_set()` 安装自己的表；之后路径被冻结，避免 free 跨 allocator。
+ABIX 的所有内部分配都经过 `SKL/ABIX/CABI/Allocator.h` 中的进程级 `abix_allocator` 表。默认路径委托给 MICS 的对齐 malloc/free policy；安装表后仍保留 ABIX 自己的 set-once 与临时分配语义。宿主必须在第一次 ABIX 分配之前调用 `abix_allocator_set()` 安装自己的表；之后路径被冻结，避免 free 跨 allocator。
 
 | ABI 函数                                      | 说明                                                                  |
 | --------------------------------------------- | --------------------------------------------------------------------- |

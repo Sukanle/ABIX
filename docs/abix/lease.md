@@ -4,7 +4,7 @@
   English · <a href="lease_zh.md">中文</a>
 </p>
 
-> **Status: contract frozen for ABIX v0.3.x; ABIX header + mock-Host test implemented; AMC reference Host and C++/Rust/Zig interop verified on Linux, macOS and Windows (test matrix 1–10).** This document defines the ABIX-side C ABI contract for cross-language module leases. ABIX ships the C types and status mapping in `include/SKL/ABIX/Interface/OwnerLeaseABI.h` and a mock-Host contract test in `test/interface/lease_abi_test.cpp`. The Host (for example AMC) provides the function-table implementation and the registry. ABIX does not export global lease symbols and does not depend on AMC.
+> **Status: contract frozen for ABIX v0.3.x; ABIX header + mock-Host test implemented; AMC reference Host and C++/Rust/Zig interop verified on Linux, macOS and Windows (test matrix 1–10).** This document defines the ABIX-side C ABI contract for cross-language module leases. ABIX ships the C types and status mapping in `include/SKL/ABIX/Interface/OwnerLease.h` and a mock-Host contract test in `test/interface/lease_abi_test.cpp`. The Host (for example AMC) provides the function-table implementation and the registry. ABIX does not export global lease symbols and does not depend on AMC.
 
 ## Purpose
 
@@ -227,7 +227,7 @@ ABIX must not depend on AMC implementation details. AMC must not expose `ModuleC
 
 | Layer                          | Status                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| ABIX C ABI header              | `include/SKL/ABIX/Interface/OwnerLeaseABI.h`                                                         |
+| ABIX C ABI header              | `include/SKL/ABIX/Interface/OwnerLease.h`                                                            |
 | ABIX status mapping            | `abix::to_error_code(abix_status)`                                                                   |
 | ABIX contract test             | `test/interface/lease_abi_test.cpp` with a mock Host registry                                        |
 | Host registry / function table | AMC reference implementation in `tests/interop/lease/`; interop verified on Linux, macOS and Windows |

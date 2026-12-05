@@ -116,14 +116,14 @@ The formal schema is [`abix.wasmcontract.schema.json`](abix.wasmcontract.schema.
 
 ## 5. Header API
 
-`include/SKL/ABIX/WASM/ABI.h` is C11/C++17 and has no runtime/MICS/STL dependency:
+`include/SKL/ABIX/CABI/WASM/ABI.h` is C11/C++17 and has no runtime/MICS/STL dependency:
 
 - `abix_wasm_str`, `abix_wasm_span`, `abix_wasm_handle`, `abix_wasm_error`, `abix_wasm_interface`, `abix_wasm_event`;
 - `ABIX_WASM_PROFILE_VERSION`, `ABIX_WASM_CONTRACT_VERSION`, `ABIX_WASM_GUEST_POINTER_BITS`;
 - `ABIX_WASM_CONTRACT_DOMAIN` and `ABIX_WASM_CONTRACT_DOMAIN_TAG`;
 - `abix_wasm_check_contract(expected, actual)` for the load gate.
 
-`include/SKL/ABIX/WASM/Codec.h` provides static-inline canonical encode/decode for scalars, strings, spans, POD, handle, error, interface and event. `include/SKL/ABIX/WASM/Contract.h` provides `abix_wasm_contract_id(profile, contract_version, body, size)`.
+`include/SKL/ABIX/CABI/WASM/Codec.h` provides static-inline canonical encode/decode for scalars, strings, spans, POD, handle, error, interface and event. `include/SKL/ABIX/CABI/WASM/Contract.h` provides `abix_wasm_contract_id(profile, contract_version, body, size)`.
 
 ## 6. Evolution
 

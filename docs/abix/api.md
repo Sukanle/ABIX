@@ -259,7 +259,7 @@ Creates a static `Table` from a compile-time entry array. Used internally by `SK
 
 ### Memory Allocation
 
-All ABIX-internal allocation goes through the process-wide `abix_allocator` table in `SKL/ABIX/Util/Allocator.h`. The default path delegates to MICS's aligned `malloc`/`free` policy; the installed-table path keeps ABIX's own set-once and temporary-pair semantics. A host installs its own table with `abix_allocator_set()` before the first ABIX allocation; after that the path is frozen so a free never crosses allocators.
+All ABIX-internal allocation goes through the process-wide `abix_allocator` table in `SKL/ABIX/CABI/Allocator.h`. The default path delegates to MICS's aligned `malloc`/`free` policy; the installed-table path keeps ABIX's own set-once and temporary-pair semantics. A host installs its own table with `abix_allocator_set()` before the first ABIX allocation; after that the path is frozen so a free never crosses allocators.
 
 | ABI function                                  | Description                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------- |

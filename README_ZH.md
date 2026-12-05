@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.7.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,7 +464,7 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 包会安装 `SKL/ABIX`、MICS/HLMD 和 CMake 包，不需要 AMC、LLVM/Clang、fmt 或静态库。`ABIX::ABIX` 是 runtime 的便利聚合目标。
 
-> **v0.7.0 兼容性：** 内部 ABI 改为打包的 `0.3.0`/`0.2.0`/`0.1.0` 值，runtime soname 升到 `.so.3`；所有消费者、插件与生成代码宿主必须重新编译。`0.7.x` 之外的请求会被拒绝。`.abix` 容器仍为 `400000`，但 ABIX table format 与 module manifest 从裸 `1` 改为打包的 `0.1.0`（`100000`），生成的 table/manifest 必须使用宏。hash-index build/lookup 与 binary parser 现在是编译期 C ABI 库；类型、模板、`constexpr` 身份以及 `Function::call`/`LockGuard` 仍留头文件。完整破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
+> **v0.6.0 兼容性：** 这是超大重构版本。内部 ABI 改为打包的 `0.3.0`/`0.2.0`/`0.1.0` 值，runtime-side 支持库统一到 `.so.3`（包括 `libabix-binary`），C ABI 头统一到 `SKL/ABIX/CABI/`；所有消费者、插件与生成代码宿主必须重新编译。`0.6.x` 之外的请求会被拒绝。`.abix` 容器仍为 `400000`，但 ABIX table format 与 module manifest 从裸 `1` 改为打包的 `0.1.0`（`100000`），生成的 table/manifest 必须使用宏。已发布的 `_v1` C ABI 名字直接删除、不保留 alias，旧名字 fail-closed。hash-index build/lookup 与 binary parser 现在是编译期 C ABI 库；类型、模板、`constexpr` 身份以及 `Function::call`/`LockGuard` 仍留头文件。v0.7.0 只做加法：loader backend、自定义镜像与完整性。完整破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时加 `-DABIX_INSTALL_BUNDLED_MICS=OFF`。包配置只解析 `MICS`。`ABIX_INSTALL` 在顶层构建时默认 ON，作为子项目时默认 OFF。
 
@@ -631,7 +631,7 @@ amc context build/demo/build/amc_test.abix --format llm
 - **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影，均由 AMC 工具链交付。
 - **Aue**：实验性 Lua 边界层与差分一致性测试。
 
-`ABIX 0.7.0` 把慢路径迁入版本化 C ABI 库，热路径仍留头文件。`ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 仍可独立于 `libabix-runtime` 消费；`dll::Object` 与 `dll::Function` 保持既有调用语义。hash-index build/lookup 与 ELF / Mach-O / PE parser 现在由 `libabix-runtime-search`、`libabix-binary` 编译提供；ABI 模型、模板、`constexpr` 身份以及 Function/LockGuard 快路径仍留在头文件。`.abix` 容器仍为 `400000`；runtime 与 table/manifest ABI 版本改为打包值，需要重新编译。
+`ABIX 0.6.0` 是超大重构版本：把慢路径迁入版本化 C ABI 库，把 C 面统一到 `SKL/ABIX/CABI/`，重置内部 ABI 版本，热路径仍留头文件。`ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 仍可独立于 `libabix-runtime` 消费；`Function::call` / `LockGuard` 快路径仍为 inline。`.abix` 容器仍为 `400000`；runtime 与 table/manifest ABI 版本改为打包值，需要重新编译。`ABIX 0.7.0` 只做加法：第三方 loader backend、自定义镜像与完整性。
 
 当前重点：
 
@@ -657,7 +657,8 @@ ABIX 的发布按项目阶段划分，而不是功能清单：
 - **ABIX 0.3.0 — Ecosystem** (AMC 拆分为独立工程、Interface 去分派、LSP、包管理；MCP/Agent 高级工具待议)
 - **ABIX 0.4.0 — Process-wide runtime、ABIX-STD 破坏式布局与高级跨语言契约** (进程级运行时、RCU 布局校验、调用方作用域 batch)
 - **ABIX 0.5.0 — Loader API 收敛与 raw 模式** (已发布；`Status` + `LoadOptions`、`find_symbol`、`resolve_raw`、显式 contract / raw / automatic 模式)
-- **ABIX 0.6.0 — 可组合 loader、lifetime 与 WASM 基线** (当前；MICS 0.6.0 描述符、`ABIX::loader` / `contract` / `lifetime` / `wasm`、canonical WASM codec 与 contract id)
+- **ABIX 0.6.0 — 超大重构：packed 内部 ABI、编译慢路径、C ABI 重置** (当前；CABI 组织、P1 句柄、`LoadOptions` 布局、`libabix-runtime-search` / `libabix-binary`、MICS 0.6.0 基线)
+- **ABIX 0.7.0 — 第三方 loader backend 与自定义镜像** (计划；在 0.6.0 上加法)
 
 ```mermaid
 graph LR

@@ -116,14 +116,14 @@ id         = Hash128(domain, input)
 
 ## 5. Header API
 
-`include/SKL/ABIX/WASM/ABI.h` 是 C11/C++17，不依赖 runtime/MICS/STL：
+`include/SKL/ABIX/CABI/WASM/ABI.h` 是 C11/C++17，不依赖 runtime/MICS/STL：
 
 - `abix_wasm_str`、`abix_wasm_span`、`abix_wasm_handle`、`abix_wasm_error`、`abix_wasm_interface`、`abix_wasm_event`；
 - `ABIX_WASM_PROFILE_VERSION`、`ABIX_WASM_CONTRACT_VERSION`、`ABIX_WASM_GUEST_POINTER_BITS`；
 - `ABIX_WASM_CONTRACT_DOMAIN` 与 `ABIX_WASM_CONTRACT_DOMAIN_TAG`；
 - `abix_wasm_check_contract(expected, actual)` 作为加载门禁。
 
-`include/SKL/ABIX/WASM/Codec.h` 提供 scalar、string、span、POD、handle、error、interface、event 的 static-inline canonical encode/decode。`include/SKL/ABIX/WASM/Contract.h` 提供 `abix_wasm_contract_id(profile, contract_version, body, size)`。
+`include/SKL/ABIX/CABI/WASM/Codec.h` 提供 scalar、string、span、POD、handle、error、interface、event 的 static-inline canonical encode/decode。`include/SKL/ABIX/CABI/WASM/Contract.h` 提供 `abix_wasm_contract_id(profile, contract_version, body, size)`。
 
 ## 6. 演进
 
