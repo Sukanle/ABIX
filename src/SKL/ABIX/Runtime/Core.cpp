@@ -29,6 +29,7 @@
 
 #include <cstddef>
 #include <new>
+#include <thread>
 
 #include "SKL/ABIX/RCU/Domain.h"
 #include "SKL/ABIX/CABI/Allocator.h"
@@ -159,6 +160,10 @@ bool Domain::synchronize_until_impl(Deadline deadline) noexcept {
                 proven = false;
                 break;
             }
+            // A bounded wait must not monopolize a CPU: on a single-core or
+            // oversubscribed host the reader needs CPU time to leave its
+            // section, otherwise the writer only ever sees its own deadline.
+            if ((polls & 0x3FFu) == 0) std::this_thread::yield();
         }
 
         if constexpr (stats_enabled()) {
