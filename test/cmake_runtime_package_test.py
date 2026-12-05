@@ -230,6 +230,11 @@ def main() -> int:
             configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
         if args.cc:
             configure.append(f"-DCMAKE_C_COMPILER={args.cc}")
+        # Debian/Ubuntu link with --as-needed by default. Force it here so the
+        # package test proves the installed libraries carry their own $ORIGIN
+        # rpath instead of relying on the consumer's direct NEEDED set.
+        if sys.platform.startswith("linux"):
+            configure.append("-DCMAKE_EXE_LINKER_FLAGS=-Wl,--as-needed")
         run(configure)
         run([cmake, "--build", os.path.join(consumer, "build")])
         consumer_env = runtime_env(os.path.join(prefix, "bin"))

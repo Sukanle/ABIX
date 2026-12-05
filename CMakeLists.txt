@@ -435,11 +435,23 @@ function(abix_add_runtime_library name source export_name)
     else()
         set(_abix_runtime_module_dir ${CMAKE_BINARY_DIR}/lib)
     endif()
+    # An installed support library must find its siblings through its own
+    # location: Debian/Ubuntu link with --as-needed, so libabix-runtime-pool can
+    # be a NEEDED of libabix-runtime-search rather than of the consumer, and an
+    # executable's DT_RUNPATH is not used for a dependency's dependencies.
+    set(_abix_module_rpath "")
+    if(APPLE)
+        set(_abix_module_rpath "@loader_path")
+    elseif(UNIX)
+        set(_abix_module_rpath "$ORIGIN")
+    endif()
     set_target_properties(
         ${name}
         PROPERTIES
             EXPORT_NAME
             ${export_name}
+            INSTALL_RPATH
+            "${_abix_module_rpath}"
             LIBRARY_OUTPUT_DIRECTORY
             ${_abix_runtime_module_dir}
             RUNTIME_OUTPUT_DIRECTORY
@@ -523,11 +535,19 @@ function(abix_add_binary_library name source export_name)
     else()
         set(_abix_binary_module_dir ${CMAKE_BINARY_DIR}/lib)
     endif()
+    set(_abix_binary_rpath "")
+    if(APPLE)
+        set(_abix_binary_rpath "@loader_path")
+    elseif(UNIX)
+        set(_abix_binary_rpath "$ORIGIN")
+    endif()
     set_target_properties(
         ${name}
         PROPERTIES
             EXPORT_NAME
             ${export_name}
+            INSTALL_RPATH
+            "${_abix_binary_rpath}"
             LIBRARY_OUTPUT_DIRECTORY
             ${_abix_binary_module_dir}
             RUNTIME_OUTPUT_DIRECTORY
