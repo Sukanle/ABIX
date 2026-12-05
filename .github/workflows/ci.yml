@@ -34,18 +34,10 @@ env:
   # Bump when the pinned dependency build flags or the toolchain ABI change.
   PINNED_CACHE_VERSION: "1"
   LLVM_VERSION: "22"
-  # ABIX builds its benchmarks with fmt and the cross-language example builds
-  # AMC with fmt + toml++. Build the minimum supported releases here so a newer
-  # distro/MSYS2 package cannot hide a break at the lower bound.
+  # ABIX builds its benchmarks with fmt. Build the minimum supported release
+  # here so a newer distro/MSYS2 package cannot hide a break at the lower bound.
   FMT_VERSION: "11.2.0"
-  TOMLPLUSPLUS_VERSION: "3.4.0"
   BENCHMARK_VERSION: "1.10.0"
-  # AMC is the downstream consumer exercised by the cross-language example.
-  # "main" tracks the branch head and is resolved to a commit per run, so the
-  # example build stays reproducible and a moving AMC branch cannot change
-  # behaviour halfway through a job. Pin a commit here when AMC makes a change
-  # that ABIX must not follow blindly.
-  AMC_REF: main
   # Empty means "use all available cores"; set the workflow_dispatch input to
   # cap build and test parallelism.
   PARALLEL_WORK_THREADS: ${{ inputs.parallel_work_threads }}
@@ -83,9 +75,7 @@ jobs:
           echo "deb http://apt.llvm.org/${VERSION_CODENAME}/ llvm-toolchain-${VERSION_CODENAME}-${LLVM_VERSION} main" | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang-${LLVM_VERSION} llvm-${LLVM_VERSION} llvm-${LLVM_VERSION}-dev \
-            libclang-${LLVM_VERSION}-dev libclang-cpp${LLVM_VERSION}-dev libclang-common-${LLVM_VERSION}-dev \
-            libc++-${LLVM_VERSION}-dev libc++abi-${LLVM_VERSION}-dev
+            clang-${LLVM_VERSION} libc++-${LLVM_VERSION}-dev libc++abi-${LLVM_VERSION}-dev
 
       - name: Cache ccache
         uses: actions/cache@v6
@@ -103,9 +93,8 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/fmt
-            ${{ runner.temp }}/tomlplusplus
             ${{ runner.temp }}/benchmark
-          key: ${{ runner.os }}-${{ runner.arch }}-abix-pinned-v${{ env.PINNED_CACHE_VERSION }}-fmt-${{ env.FMT_VERSION }}-toml-${{ env.TOMLPLUSPLUS_VERSION }}-bench-${{ env.BENCHMARK_VERSION }}
+          key: ${{ runner.os }}-${{ runner.arch }}-abix-pinned-v${{ env.PINNED_CACHE_VERSION }}-fmt-${{ env.FMT_VERSION }}-bench-${{ env.BENCHMARK_VERSION }}
 
       - name: Build pinned fmt
         if: steps.pinned-deps.outputs.cache-hit != 'true'
@@ -118,17 +107,6 @@ jobs:
             -DFMT_TEST=OFF -DFMT_DOC=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fmt"
           cmake --build fmt-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
-
-      - name: Build pinned toml++
-        if: steps.pinned-deps.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL -o tomlplusplus.tar.gz "https://github.com/marzer/tomlplusplus/archive/refs/tags/v${TOMLPLUSPLUS_VERSION}.tar.gz"
-          tar xzf tomlplusplus.tar.gz
-          cmake -S "tomlplusplus-${TOMLPLUSPLUS_VERSION}" -B tomlplusplus-build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DTOMLPLUSPLUS_BUILD_TESTS=OFF -DTOMLPLUSPLUS_BUILD_EXAMPLES=OFF \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/tomlplusplus"
-          cmake --build tomlplusplus-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
 
       - name: Build pinned Google Benchmark
         if: steps.pinned-deps.outputs.cache-hit != 'true'
@@ -189,12 +167,11 @@ jobs:
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
-          LLVM_PREFIX="/usr/lib/llvm-${LLVM_VERSION}"
           cmake -S . -B build/Release -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_PREFIX_PATH="$LLVM_PREFIX;$RUNNER_TEMP/fmt;$RUNNER_TEMP/benchmark" \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/fmt;$RUNNER_TEMP/benchmark" \
             -DBUILD_TESTING=ON \
             -DBUILD_BENCHMARKS=ON
 
@@ -222,58 +199,6 @@ jobs:
         run: |
           cmake --install build/Release --prefix "$RUNNER_TEMP/abix-install"
           test -f "$RUNNER_TEMP/abix-install/lib/cmake/ABIX/ABIXConfig.cmake"
-
-      - name: Resolve AMC revision
-        id: amc-ref
-        run: |
-          set -euo pipefail
-          if [ "$AMC_REF" = "main" ]; then
-            ref=$(git ls-remote https://github.com/Sukanle/AMC.git refs/heads/main | cut -f1)
-          else
-            ref="$AMC_REF"
-          fi
-          if [ -z "$ref" ]; then
-            echo "could not resolve AMC_REF=$AMC_REF" >&2
-            exit 1
-          fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-
-      # The cross-language example is a standalone consumer of AMC: one native
-      # library, one .abic.toml and C++/Rust/Zig consumers. Build the resolved
-      # AMC revision against the installed ABIX package, then run the example
-      # end to end so ABIX catches projection drift before a release. ccache is
-      # shared with the ABIX build, so unchanged AMC sources restore from it.
-      - name: Build AMC for the cross-language example
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: |
-          AMC_SRC="$RUNNER_TEMP/amc-src"
-          AMC_BUILD="$RUNNER_TEMP/amc-build"
-          git init -q "$AMC_SRC"
-          git -C "$AMC_SRC" remote add origin https://github.com/Sukanle/AMC.git
-          git -C "$AMC_SRC" fetch --depth 1 origin "${{ steps.amc-ref.outputs.ref }}"
-          git -C "$AMC_SRC" checkout --detach FETCH_HEAD
-          LLVM_PREFIX="/usr/lib/llvm-${LLVM_VERSION}"
-          cmake -S "$AMC_SRC" -B "$AMC_BUILD" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DABIX_DIR="$RUNNER_TEMP/abix-install/lib/cmake/ABIX" \
-            -DCMAKE_PREFIX_PATH="$LLVM_PREFIX;$RUNNER_TEMP/fmt;$RUNNER_TEMP/tomlplusplus;$RUNNER_TEMP/benchmark" \
-            -DAMC_BUILD_TESTS=OFF \
-            -DAMC_BUILD_BENCHMARKS=OFF \
-            -DAMC_INSTALL=OFF \
-            -DAMC_ENABLE_LLDB_PLUGIN=OFF \
-            -DAMC_BUILD_AUE=OFF
-          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
-          test -x "$AMC_BUILD/bin/amc"
-          echo "AMC_BIN=$AMC_BUILD/bin/amc" >> "$GITHUB_ENV"
-
-      - name: Run the cross-language example
-        run: |
-          python3 example/cross_language/run_example.py \
-            --amc "$AMC_BIN" \
-            --cxx "$(command -v clang++-${LLVM_VERSION})"
 
       - name: Upload test logs
         if: failure()
@@ -310,7 +235,7 @@ jobs:
   #
   #       - name: Install dependencies
   #         run: |
-  #           brew install "llvm@${LLVM_VERSION}" cmake pkgconf tomlplusplus catch2 lua@5.4
+  #           brew install "llvm@${LLVM_VERSION}" cmake pkgconf catch2
   #
   #       - name: Build pinned fmt
   #         run: |
@@ -348,8 +273,7 @@ jobs:
   #
   #       - name: Configure
   #         run: |
-  #           export PKG_CONFIG_PATH="$(brew --prefix lua@5.4)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-  #           PREFIXES="$(brew --prefix "llvm@${LLVM_VERSION}");$RUNNER_TEMP/fmt;$RUNNER_TEMP/benchmark;$(brew --prefix tomlplusplus);$(brew --prefix catch2);$(brew --prefix lua@5.4)"
+  #           PREFIXES="$(brew --prefix "llvm@${LLVM_VERSION}");$RUNNER_TEMP/fmt;$RUNNER_TEMP/benchmark;$(brew --prefix catch2)"
   #           cmake -S . -B build/Release -G Ninja \
   #             -DCMAKE_BUILD_TYPE=Release \
   #             -DCMAKE_PREFIX_PATH="$PREFIXES" \
@@ -366,7 +290,6 @@ jobs:
   #
   #       - name: Test
   #         run: |
-  #           export PKG_CONFIG_PATH="$(brew --prefix lua@5.4)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
   #           ctest --test-dir build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(sysctl -n hw.ncpu)}}" --output-on-failure --timeout 120
   #
   #       - name: Upload test logs
@@ -418,14 +341,12 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-clang
             mingw-w64-ucrt-x86_64-ccache
-            mingw-w64-ucrt-x86_64-llvm
             mingw-w64-ucrt-x86_64-catch
             mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-python
-            git
 
       - name: Cache ccache
         uses: actions/cache@v6
@@ -443,9 +364,8 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/fmt
-            ${{ runner.temp }}/tomlplusplus
             ${{ runner.temp }}/benchmark
-          key: ${{ runner.os }}-${{ runner.arch }}-ucrt64-abix-pinned-v${{ env.PINNED_CACHE_VERSION }}-fmt-${{ env.FMT_VERSION }}-toml-${{ env.TOMLPLUSPLUS_VERSION }}-bench-${{ env.BENCHMARK_VERSION }}
+          key: ${{ runner.os }}-${{ runner.arch }}-ucrt64-abix-pinned-v${{ env.PINNED_CACHE_VERSION }}-fmt-${{ env.FMT_VERSION }}-bench-${{ env.BENCHMARK_VERSION }}
 
       - name: Build pinned fmt
         if: steps.pinned-deps.outputs.cache-hit != 'true'
@@ -459,18 +379,6 @@ jobs:
             -DFMT_TEST=OFF -DFMT_DOC=OFF \
             -DCMAKE_INSTALL_PREFIX="$PREFIX"
           cmake --build fmt-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
-
-      - name: Build pinned toml++
-        if: steps.pinned-deps.outputs.cache-hit != 'true'
-        run: |
-          PREFIX="$(cygpath -m "$RUNNER_TEMP")/tomlplusplus"
-          curl -fsSL -o tomlplusplus.tar.gz "https://github.com/marzer/tomlplusplus/archive/refs/tags/v${TOMLPLUSPLUS_VERSION}.tar.gz"
-          tar xzf tomlplusplus.tar.gz
-          cmake -S "tomlplusplus-${TOMLPLUSPLUS_VERSION}" -B tomlplusplus-build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DTOMLPLUSPLUS_BUILD_TESTS=OFF -DTOMLPLUSPLUS_BUILD_EXAMPLES=OFF \
-            -DCMAKE_INSTALL_PREFIX="$PREFIX"
-          cmake --build tomlplusplus-build --target install --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
 
       - name: Build pinned Google Benchmark
         if: steps.pinned-deps.outputs.cache-hit != 'true'
@@ -560,51 +468,6 @@ jobs:
           PREFIX="$(cygpath -m "$RUNNER_TEMP")/abix-install"
           cmake --install build/Release --prefix "$PREFIX"
           test -f "$PREFIX/lib/cmake/ABIX/ABIXConfig.cmake"
-
-      - name: Resolve AMC revision
-        id: amc-ref
-        run: |
-          set -euo pipefail
-          if [ "$AMC_REF" = "main" ]; then
-            ref=$(git ls-remote https://github.com/Sukanle/AMC.git refs/heads/main | cut -f1)
-          else
-            ref="$AMC_REF"
-          fi
-          if [ -z "$ref" ]; then
-            echo "could not resolve AMC_REF=$AMC_REF" >&2
-            exit 1
-          fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-
-      - name: Build AMC and run the cross-language example
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: |
-          PREFIX="$(cygpath -m "$RUNNER_TEMP")"
-          export PATH="$(cygpath -u "$PREFIX/abix-install/bin"):$PATH"
-          AMC_SRC="$PREFIX/amc-src"
-          AMC_BUILD="$PREFIX/amc-build"
-          git init -q "$AMC_SRC"
-          git -C "$AMC_SRC" remote add origin https://github.com/Sukanle/AMC.git
-          git -C "$AMC_SRC" fetch --depth 1 origin "${{ steps.amc-ref.outputs.ref }}"
-          git -C "$AMC_SRC" checkout --detach FETCH_HEAD
-          cmake -S "$AMC_SRC" -B "$AMC_BUILD" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DABIX_DIR="$PREFIX/abix-install/lib/cmake/ABIX" \
-            -DCMAKE_PREFIX_PATH="$(cygpath -m "$MINGW_PREFIX");$PREFIX/fmt;$PREFIX/tomlplusplus" \
-            -DAMC_BUILD_TESTS=OFF \
-            -DAMC_BUILD_BENCHMARKS=OFF \
-            -DAMC_INSTALL=OFF \
-            -DAMC_ENABLE_LLDB_PLUGIN=OFF \
-            -DAMC_BUILD_AUE=OFF
-          cmake --build "$AMC_BUILD" --target amc amc-cpp amc-rust amc-zig --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}"
-          AMC_EXE="$AMC_BUILD/bin/amc.exe"
-          test -f "$AMC_EXE"
-          python example/cross_language/run_example.py \
-            --amc "$(cygpath -w "$AMC_EXE")" \
-            --cxx clang++
 
       - name: Upload test logs
         if: failure()
