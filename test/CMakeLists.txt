@@ -166,6 +166,7 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
         interface/interface_dispatch_test.cpp
         interface/interface_dll_test.cpp
         interface/legacy_query_test.cpp
+        interface/interface_abi_test.cpp
         interface/interface_module_test.cpp
         interface/lease_abi_test.cpp
         interface/lease_pin_test.cpp
@@ -198,6 +199,7 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
 
     add_executable(test_all ${ABIX_TEST_SOURCES})
     abi_configure_test_target(test_all)
+    target_link_libraries(test_all PRIVATE abix-interface-abi)
     # The deterministic RT-02 regression uses the enter hook; enabling it for the
     # suite only adds a null check on the read path, which is irrelevant to tests.
     target_compile_definitions(test_all PRIVATE SKL_ABIX_RCU_TEST_HOOKS=1)
@@ -233,6 +235,19 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
         target_compile_options(module_abi_c_test PRIVATE -pedantic-errors)
     endif()
     add_test(NAME abix-module-abi-c COMMAND module_abi_c_test)
+
+    # The Interface lifecycle C ABI must be usable from C11: catalog, control,
+    # register/find, lease and unregister, with no C++ in the header.
+    add_executable(interface_lifecycle_c_test interface/interface_abi_c_test.c)
+    target_include_directories(interface_lifecycle_c_test PRIVATE ${SKL_ABIX_INC_DIR})
+    target_link_libraries(interface_lifecycle_c_test PRIVATE abix-interface-abi)
+    set_target_properties(
+        interface_lifecycle_c_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin C_STANDARD 11
+                                              C_STANDARD_REQUIRED ON)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(interface_lifecycle_c_test PRIVATE -pedantic-errors)
+    endif()
+    add_test(NAME abix-interface-lifecycle-c COMMAND interface_lifecycle_c_test)
 
     # String encoding is a C ABI contract: the negative cases must be written in C,
     # because a C++ text<E> only proves the C++ wrapper.
@@ -358,7 +373,9 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
                         --search
                         $<TARGET_FILE:abix-runtime-search>
                         --binary
-                        $<TARGET_FILE:abix-binary>)
+                        $<TARGET_FILE:abix-binary>
+                        --interface
+                        $<TARGET_FILE:abix-interface-abi>)
             endif()
         endif()
 

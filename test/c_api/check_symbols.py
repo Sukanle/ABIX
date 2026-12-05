@@ -52,6 +52,28 @@ ALLOWED = {
         "abix_binary_parse",
         "abix_binary_read_region",
     },
+    "interface": {
+        "abix_interface_catalog_create",
+        "abix_interface_catalog_destroy",
+        "abix_interface_catalog_interface_capacity",
+        "abix_interface_catalog_interface_count",
+        "abix_interface_catalog_module_capacity",
+        "abix_interface_catalog_module_count",
+        "abix_interface_find",
+        "abix_interface_find_all",
+        "abix_interface_lifecycle_version",
+        "abix_interface_register",
+        "abix_interface_unregister",
+        "abix_lease_acquire",
+        "abix_lease_count",
+        "abix_lease_release",
+        "abix_module_control_create",
+        "abix_module_control_destroy",
+        "abix_module_control_instance",
+        "abix_module_control_set_name",
+        "abix_module_discover",
+        "abix_wait_idle",
+    },
 }
 
 
@@ -80,10 +102,17 @@ def main():
     parser.add_argument("--pool", required=True, help="libabix-runtime-pool shared library")
     parser.add_argument("--search", required=True, help="libabix-runtime-search shared library")
     parser.add_argument("--binary", required=True, help="libabix-binary shared library")
+    parser.add_argument("--interface", required=True, help="libabix-interface-abi shared library")
     args = parser.parse_args()
 
     failed = False
-    for role, library in (("rcu", args.rcu), ("pool", args.pool), ("search", args.search), ("binary", args.binary)):
+    for role, library in (
+        ("rcu", args.rcu),
+        ("pool", args.pool),
+        ("search", args.search),
+        ("binary", args.binary),
+        ("interface", args.interface),
+    ):
         actual = exported_symbols(args.nm, library)
         if actual is None:
             failed = True

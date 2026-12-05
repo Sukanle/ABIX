@@ -551,6 +551,14 @@ endfunction()
 abix_add_binary_library(abix-binary ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Binary/Binary.cpp binary)
 target_link_libraries(libabix-runtime INTERFACE abix-binary)
 
+# Interface lifecycle C ABI: catalog, module lease and discovery. It wraps the
+# header-only C++ templates (ModuleCatalog / ModuleLease / discover_module) and
+# owns the state in one library so C, Rust or Zig consumers and several DSOs
+# share the same registry and lease accounting.
+abix_add_runtime_library(abix-interface-abi ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Interface/InterfaceABI.cpp interface_abi)
+target_compile_definitions(abix-interface-abi PRIVATE ABIX_INTERFACE_BUILDING=1)
+target_link_libraries(abix-interface-abi PUBLIC abix-runtime-rcu ${CMAKE_DL_LIBS})
+
 # ---------------------------------------------------------------------------
 # Composable header-only layers.
 #
@@ -643,6 +651,10 @@ add_library(ABIX::capi_search ALIAS abix-capi-search)
 abi_add_capi_target(abix-capi-wasm capi_wasm)
 add_library(ABIX::capi_wasm ALIAS abix-capi-wasm)
 
+abi_add_capi_target(abix-capi-interface capi_interface)
+target_link_libraries(abix-capi-interface INTERFACE abix-interface-abi)
+add_library(ABIX::capi_interface ALIAS abix-capi-interface)
+
 add_library(abix-c INTERFACE)
 target_link_libraries(abix-c INTERFACE abix-capi abix-capi-binary abix-capi-search abix-capi-wasm)
 set_target_properties(abix-c PROPERTIES EXPORT_NAME c)
@@ -726,6 +738,8 @@ if(ABIX_INSTALL)
         abix-capi-binary
         abix-capi-search
         abix-capi-wasm
+        abix-capi-interface
+        abix-interface-abi
         abix-lifetime-rcu
         EXPORT ABIXTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
