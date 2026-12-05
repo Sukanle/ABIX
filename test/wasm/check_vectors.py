@@ -74,8 +74,8 @@ def main() -> int:
     manifest = load_json(VECTORS / "manifest.json")
     if manifest.get("profile") != "abix-wasm/1":
         fail("manifest profile must be abix-wasm/1")
-    if manifest.get("wasm_profile_version") != 1:
-        fail("manifest wasm_profile_version must be 1")
+    if manifest.get("wasm_profile_version") != 100000:
+        fail("manifest wasm_profile_version must be 0.1.0 packed")
     if manifest.get("endianness") != "little":
         fail("manifest endianness must be little")
     if manifest.get("record_layout") != "packed":

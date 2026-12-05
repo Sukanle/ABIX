@@ -67,13 +67,18 @@
 #define SKL_ABIX_STRINGIFY_DETAIL(value) #value
 #define SKL_ABIX_STRINGIFY(value) SKL_ABIX_STRINGIFY_DETAIL(value)
 
+// Build a "MAJOR.MINOR.PATCH" string from a component's triple. The triple
+// must be plain decimal macro values so the stringification stays valid in C11.
+#define SKL_ABIX_VERSION_STRING_TRIPLE(major, minor, patch) \
+    SKL_ABIX_STRINGIFY(major) "." SKL_ABIX_STRINGIFY(minor) "." SKL_ABIX_STRINGIFY(patch)
+
 // Project version. Bump the triple and re-run the build; the CMake project
 // version, `ABIX_VERSION` and `SKL_ABIX_PROJECT_VERSION_STRING` follow
 // automatically.
 // The digits carry no `U` suffix: the stringification below turns them into the
 // version string verbatim.
 #define SKL_ABIX_VERSION_MAJOR 0
-#define SKL_ABIX_VERSION_MINOR 6
+#define SKL_ABIX_VERSION_MINOR 7
 #define SKL_ABIX_VERSION_PATCH 0
 
 #define SKL_ABIX_PROJECT_VERSION \
@@ -92,5 +97,9 @@
 
 #define SKL_ABIX_FORMAT_VERSION \
     SKL_ABIX_VERSION_NUMBER(SKL_ABIX_FORMAT_VERSION_MAJOR, SKL_ABIX_FORMAT_VERSION_MINOR, SKL_ABIX_FORMAT_VERSION_PATCH)
+
+#define SKL_ABIX_FORMAT_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(    \
+        SKL_ABIX_FORMAT_VERSION_MAJOR, SKL_ABIX_FORMAT_VERSION_MINOR, SKL_ABIX_FORMAT_VERSION_PATCH)
 
 #endif   // SKL_ABIX_UTIL_VERSION_H

@@ -323,7 +323,11 @@ if(Python3_Interpreter_FOUND)
                     --rcu
                     $<TARGET_FILE:abix-runtime-rcu>
                     --pool
-                    $<TARGET_FILE:abix-runtime-pool>)
+                    $<TARGET_FILE:abix-runtime-pool>
+                    --search
+                    $<TARGET_FILE:abix-runtime-search>
+                    --binary
+                    $<TARGET_FILE:abix-binary>)
         endif()
     endif()
 else()

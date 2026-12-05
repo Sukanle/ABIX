@@ -16,12 +16,14 @@
 #ifndef SKL_ABIX_RUNTIME_SEARCH_H
 #define SKL_ABIX_RUNTIME_SEARCH_H
 
+#include <stddef.h>
 #include <string.h>
 
 #include <new>
 
 #include "SKL/ABIX/Contract/Result.h"
 #include "SKL/ABIX/Runtime/RuntimeABI.h"
+#include "SKL/ABIX/Runtime/SearchABI.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/Tsan.h"
@@ -38,6 +40,11 @@ using LookupResult = ::skl::abix::contract::LookupResult;
 // ============================================================
 // Hash index — runtime-only, open-addressing with linear probing
 // ============================================================
+//
+// The algorithm lives in `abix-runtime-search`; this header owns the shared
+// layout and the inline wrappers. Build and lookup are bind/reload-time work,
+// not a per-call path, so crossing the versioned C ABI here does not put an
+// indirect call inside `Function::call`.
 
 #define SKL_ABIX_HASHSLOT_EMPTY ~skl::abix::runtime::index_t{0}
 #define SKL_ABIX_HASH_THRESHOLD 64
@@ -105,9 +112,9 @@ inline constexpr bool in_slot_pool_window(uint32_t capacity) noexcept {
 // requires the caller to have excluded readers. The pool is deliberately *not*
 // behind the per-Object writer lock: `destroy` also runs from RCU reclaim on the
 // reclaiming thread and outside that lock, so the pool carries its own.
-// Runtime-support accessor implemented in src/runtime.cpp. It is the only place
-// that owns the process-wide SlotPool; keeping the storage out of this header is
-// what prevents a hidden DSO from instantiating its own recycle bin.
+// Runtime-support accessor implemented in Pool.cpp. It is the only place that
+// owns the process-wide SlotPool; keeping the storage out of this header is what
+// prevents a hidden DSO from instantiating its own recycle bin.
 struct RuntimeAccess;
 
 struct SlotPool {
@@ -115,7 +122,7 @@ struct SlotPool {
     uint32_t capacity = 0;
     uint32_t lock = 0;
 
-    // The process-wide pool is owned by libabix-runtime.
+    // The process-wide pool is owned by `abix-runtime-pool`.
     static SlotPool &instance() noexcept {
         return *static_cast<SlotPool *>(::abix_runtime_slot_pool(::abix_runtime_process()));
     }
@@ -187,50 +194,13 @@ struct HashIndex {
 
     bool valid() const noexcept { return slots != nullptr; }
 
-    void build(const Table &t) noexcept {
-        release();   // defensive: a rebuilt index must not leak its old buffer
-        capacity = next_pow2(t.count * 2);
-        mask = capacity - 1;
-        if (in_slot_pool_window(capacity)) slots = SlotPool::instance().take(capacity);
-        if (!slots) {
-            slots =
-                static_cast<HashSlot *>(::skl::abix::mem::alloc_array(capacity, sizeof(HashSlot), alignof(HashSlot)));
-            if (!slots) {
-                capacity = 0;
-                mask = 0;
-                return;
-            }
-        }
+    void build(const Table &t) noexcept { ::abix_hash_index_build(::abix_runtime_process(), c_record(), c_table(t)); }
 
-        // One bulk zero: 0 already means "empty" for the index_plus1 encoding.
-        memset(slots, 0, sizeof(HashSlot) * capacity);
-
-        for (index_t i = 0; i < t.count; ++i) {
-            const Entry &e = t.entries[i];
-            uint32_t pos = e.name_hash & mask;
-            while (slots[pos].index_plus1 != 0)
-                pos = (pos + 1) & mask;
-            slots[pos].hash = e.name_hash;
-            slots[pos].index_plus1 = i + 1;
-        }
-    }
-
-    void destroy() noexcept {
-        release();
-        capacity = 0;
-        mask = 0;
-    }
+    void destroy() noexcept { ::abix_hash_index_destroy(::abix_runtime_process(), c_record()); }
 
 private:
-    void release() noexcept {
-        if (slots) {
-            if (in_slot_pool_window(capacity))
-                SlotPool::instance().offer(slots, capacity);
-            else
-                ::skl::abix::mem::dealloc(slots);
-            slots = nullptr;
-        }
-    }
+    ::abix_hash_index *c_record() noexcept { return reinterpret_cast<::abix_hash_index *>(this); }
+    const ::abix_table *c_table(const Table &t) noexcept { return reinterpret_cast<const ::abix_table *>(&t); }
 };
 
 // ============================================================
@@ -242,24 +212,8 @@ private:
 // overload below hashes `name` first.
 inline LookupResult find_linear(
     const Table &t, const char *name, name_hash_t nh, sig_t sig, version_t ver, index_t &out) noexcept {
-    if (!name || t.magic != SKL_ABIX_TABLE_MAGIC) {
-        out = ~index_t{0};
-        return LookupResult::bad_Table;
-    }
-    for (index_t i = 0; i < t.count; ++i) {
-        const Entry &e = t.entries[i];
-        if (e.name_hash != nh) continue;
-        if (strcmp(e.name, name) != 0) continue;
-        if (ver != 0 && e.version != 0 && e.version != ver) continue;
-        if (e.sig != sig) {
-            out = i;
-            return LookupResult::sig_mismatch;
-        }
-        out = i;
-        return LookupResult::ok;
-    }
-    out = ~index_t{0};
-    return LookupResult::not_found;
+    return static_cast<LookupResult>(::abix_lookup_find_index(
+        ::abix_runtime_process(), reinterpret_cast<const ::abix_table *>(&t), nullptr, name, nh, sig, ver, &out));
 }
 
 inline LookupResult find_linear(const Table &t, const char *name, sig_t sig, version_t ver, index_t &out) noexcept {
@@ -271,14 +225,8 @@ inline LookupResult find_linear(const Table &t, const char *name, sig_t sig, ver
 }
 
 inline const Entry *lookup_linear(const Table &t, const char *name, name_hash_t nh, sig_t sig) noexcept {
-    if (!name || t.magic != SKL_ABIX_TABLE_MAGIC) return nullptr;
-    for (index_t i = 0; i < t.count; ++i) {
-        const Entry &e = t.entries[i];
-        if (e.name_hash != nh) continue;
-        if (e.sig != sig) continue;
-        if (strcmp(e.name, name) == 0) return &e;
-    }
-    return nullptr;
+    return reinterpret_cast<const Entry *>(::abix_lookup_find_entry(
+        ::abix_runtime_process(), reinterpret_cast<const ::abix_table *>(&t), nullptr, name, nh, sig));
 }
 
 // ============================================================
@@ -287,34 +235,13 @@ inline const Entry *lookup_linear(const Table &t, const char *name, name_hash_t 
 
 inline LookupResult find_hash(const Table &t, const HashIndex &idx, const char *name, name_hash_t nh, sig_t sig,
     version_t ver, index_t &out) noexcept {
-    if (!name || t.magic != SKL_ABIX_TABLE_MAGIC || !idx.valid()) {
+    if (!idx.valid()) {
         out = ~index_t{0};
         return LookupResult::bad_Table;
     }
-    uint32_t pos = nh & idx.mask;
-    while (idx.slots[pos].index_plus1 != 0) {
-        if (idx.slots[pos].hash == nh) {
-            index_t i = idx.slots[pos].index_plus1 - 1;
-            const Entry &e = t.entries[i];
-            if (strcmp(e.name, name) != 0) {
-                pos = (pos + 1) & idx.mask;
-                continue;
-            }
-            if (ver != 0 && e.version != 0 && e.version != ver) {
-                out = i;
-                return LookupResult::version_mismatch;
-            }
-            if (e.sig != sig) {
-                out = i;
-                return LookupResult::sig_mismatch;
-            }
-            out = i;
-            return LookupResult::ok;
-        }
-        pos = (pos + 1) & idx.mask;
-    }
-    out = ~index_t{0};
-    return LookupResult::not_found;
+    return static_cast<LookupResult>(
+        ::abix_lookup_find_index(::abix_runtime_process(), reinterpret_cast<const ::abix_table *>(&t),
+            reinterpret_cast<const ::abix_hash_index *>(&idx), name, nh, sig, ver, &out));
 }
 
 inline LookupResult find_hash(
@@ -328,16 +255,9 @@ inline LookupResult find_hash(
 
 inline const Entry *lookup_hash(
     const Table &t, const HashIndex &idx, const char *name, name_hash_t nh, sig_t sig) noexcept {
-    if (!name || t.magic != SKL_ABIX_TABLE_MAGIC || !idx.valid()) return nullptr;
-    uint32_t pos = nh & idx.mask;
-    while (idx.slots[pos].index_plus1 != 0) {
-        if (idx.slots[pos].hash == nh) {
-            const Entry &e = t.entries[idx.slots[pos].index_plus1 - 1];
-            if (e.sig == sig && strcmp(e.name, name) == 0) return &e;
-        }
-        pos = (pos + 1) & idx.mask;
-    }
-    return nullptr;
+    if (!idx.valid()) return nullptr;
+    return reinterpret_cast<const Entry *>(::abix_lookup_find_entry(::abix_runtime_process(),
+        reinterpret_cast<const ::abix_table *>(&t), reinterpret_cast<const ::abix_hash_index *>(&idx), name, nh, sig));
 }
 
 // ============================================================
@@ -346,8 +266,9 @@ inline const Entry *lookup_hash(
 
 inline LookupResult find_index(const Table &t, const HashIndex &idx, const char *name, name_hash_t nh, sig_t sig,
     version_t ver, index_t &out) noexcept {
-    if (idx.valid()) return find_hash(t, idx, name, nh, sig, ver, out);
-    return find_linear(t, name, nh, sig, ver, out);
+    return static_cast<LookupResult>(
+        ::abix_lookup_find_index(::abix_runtime_process(), reinterpret_cast<const ::abix_table *>(&t),
+            reinterpret_cast<const ::abix_hash_index *>(&idx), name, nh, sig, ver, &out));
 }
 
 inline LookupResult find_index(
@@ -358,6 +279,37 @@ inline LookupResult find_index(
     }
     return find_index(t, idx, name, name_hash(name), sig, ver, out);
 }
+
+// The C records are the wire layout of the C++ records above. A mismatch is a
+// build break instead of a silent reinterpretation at the C ABI boundary.
+static_assert(sizeof(HashSlot) == sizeof(::abix_hash_slot), "HashSlot must match abix_hash_slot");
+static_assert(sizeof(HashIndex) == sizeof(::abix_hash_index), "HashIndex must match abix_hash_index");
+static_assert(offsetof(HashIndex, slots) == offsetof(::abix_hash_index, slots), "HashIndex::slots offset changed");
+static_assert(
+    offsetof(HashIndex, capacity) == offsetof(::abix_hash_index, capacity), "HashIndex::capacity offset changed");
+static_assert(offsetof(HashIndex, mask) == offsetof(::abix_hash_index, mask), "HashIndex::mask offset changed");
+static_assert(sizeof(Entry) == sizeof(::abix_table_entry), "Entry must match abix_table_entry");
+static_assert(offsetof(Entry, name) == offsetof(::abix_table_entry, name), "Entry::name offset changed");
+static_assert(offsetof(Entry, sig) == offsetof(::abix_table_entry, sig), "Entry::sig offset changed");
+static_assert(offsetof(Entry, version) == offsetof(::abix_table_entry, version), "Entry::version offset changed");
+static_assert(offsetof(Entry, fnptr) == offsetof(::abix_table_entry, fnptr), "Entry::fnptr offset changed");
+static_assert(offsetof(Entry, name_hash) == offsetof(::abix_table_entry, name_hash), "Entry::name_hash offset changed");
+static_assert(offsetof(Entry, flags) == offsetof(::abix_table_entry, flags), "Entry::flags offset changed");
+static_assert(sizeof(Table) == sizeof(::abix_table), "Table must match abix_table");
+static_assert(offsetof(Table, count) == offsetof(::abix_table, count), "Table::count offset changed");
+static_assert(offsetof(Table, magic) == offsetof(::abix_table, magic), "Table::magic offset changed");
+static_assert(
+    offsetof(Table, format_version) == offsetof(::abix_table, format_version), "Table::format_version offset changed");
+static_assert(offsetof(Table, entries) == offsetof(::abix_table, entries), "Table::entries offset changed");
+static_assert(static_cast<uint8_t>(LookupResult::ok) == ABIX_LOOKUP_OK, "LookupResult::ok value changed");
+static_assert(
+    static_cast<uint8_t>(LookupResult::not_found) == ABIX_LOOKUP_NOT_FOUND, "LookupResult::not_found value changed");
+static_assert(static_cast<uint8_t>(LookupResult::sig_mismatch) == ABIX_LOOKUP_SIG_MISMATCH,
+    "LookupResult::sig_mismatch value changed");
+static_assert(static_cast<uint8_t>(LookupResult::version_mismatch) == ABIX_LOOKUP_VERSION_MISMATCH,
+    "LookupResult::version_mismatch value changed");
+static_assert(
+    static_cast<uint8_t>(LookupResult::bad_Table) == ABIX_LOOKUP_BAD_TABLE, "LookupResult::bad_Table value changed");
 
 }   // namespace skl::abix::runtime
 #endif

@@ -202,24 +202,26 @@ void test_decode() {
 void test_contract() {
     uint8_t body[256];
     const size_t empty_size = parse_hex("00000000000000000000000000000000", body, sizeof(body));
-    const abix_wasm_hash128 empty = abix_wasm_contract_id(1, 1, body, empty_size);
-    check(empty.lo == 0xd1a2882bf38e8f2cULL && empty.hi == 0xddbbeb28e38f8f1cULL, "empty contract id");
+    const abix_wasm_hash128 empty =
+        abix_wasm_contract_id(ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, body, empty_size);
+    check(empty.lo == 0x0cfa9fe2f83f9f20ULL && empty.hi == 0x7ac68e909199c140ULL, "empty contract id");
 
     const size_t function_size = parse_hex(
         "000000000000000100000003616464111111111111111122222222222222220000000200000000000000010000000000000000"
         "00000000000000010000000000000000000000000000000100000000000000000000000000000000",
         body, sizeof(body));
-    const abix_wasm_hash128 function_id = abix_wasm_contract_id(1, 1, body, function_size);
-    check(function_id.lo == 0xfa36643b7941c278ULL && function_id.hi == 0xaa5528a88a25f6c7ULL, "function contract id");
+    const abix_wasm_hash128 function_id =
+        abix_wasm_contract_id(ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, body, function_size);
+    check(function_id.lo == 0xd9423ba9c01c8a64ULL && function_id.hi == 0x33e9e73b3a754663ULL, "function contract id");
 
-    abix_wasm_identity expected{1, 1, empty};
-    abix_wasm_identity actual{1, 1, empty};
+    abix_wasm_identity expected{ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, empty};
+    abix_wasm_identity actual{ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, empty};
     check(abix_wasm_check_contract(expected, actual) == ABIX_WASM_OK, "contract ok");
-    actual.profile_version = 2;
+    actual.profile_version = ABIX_WASM_PROFILE_VERSION + 1;
     check(abix_wasm_check_contract(expected, actual) == ABIX_WASM_UNSUPPORTED_PROFILE, "profile reject");
-    actual = {1, 2, empty};
+    actual = {ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION + 1, empty};
     check(abix_wasm_check_contract(expected, actual) == ABIX_WASM_UNSUPPORTED_CONTRACT, "contract version reject");
-    actual = {1, 1, function_id};
+    actual = {ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, function_id};
     check(abix_wasm_check_contract(expected, actual) == ABIX_WASM_CONTRACT_MISMATCH, "contract id reject");
 }
 

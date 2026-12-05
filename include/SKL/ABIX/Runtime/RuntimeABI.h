@@ -36,16 +36,28 @@
 #include <stdint.h>
 
 #include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/Util/Version.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// v2: the runtime is split into `abix-runtime-rcu` and `abix-runtime-pool`,
-// `ModuleControl` is fully opaque, and the owner/lease boundary is the merged
-// `abix_owner_lease` record. A v1 consumer must be rebuilt; there is no dual
-// layout.
-#define ABIX_RUNTIME_ABI_VERSION UINT32_C(2)
+// Runtime ABI v0.3.0. Internal ABI versions are packed with
+// SKL_ABIX_VERSION_NUMBER after the v0.7.0 break: the component version is
+// independent from the project version, `minor` is the breaking axis while
+// 0.x, and `patch` is reserved for compatible fixes. A v0.2 consumer must be
+// rebuilt; there is no dual layout.
+#define ABIX_RUNTIME_ABI_VERSION_MAJOR 0
+#define ABIX_RUNTIME_ABI_VERSION_MINOR 3
+#define ABIX_RUNTIME_ABI_VERSION_PATCH 0
+
+#define ABIX_RUNTIME_ABI_VERSION \
+    SKL_ABIX_VERSION_NUMBER(     \
+        ABIX_RUNTIME_ABI_VERSION_MAJOR, ABIX_RUNTIME_ABI_VERSION_MINOR, ABIX_RUNTIME_ABI_VERSION_PATCH)
+
+#define ABIX_RUNTIME_ABI_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(     \
+        ABIX_RUNTIME_ABI_VERSION_MAJOR, ABIX_RUNTIME_ABI_VERSION_MINOR, ABIX_RUNTIME_ABI_VERSION_PATCH)
 
 #if defined(_WIN32) || defined(__CYGWIN__)
 #  if defined(ABIX_RUNTIME_BUILDING)
@@ -98,14 +110,50 @@ ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime);
 //
 // The table is process-wide and is never freed. A consumer must check
 // `abi_version` and `struct_size` before using an entry.
-#define ABIX_DOMAIN_API_VERSION UINT32_C(1)
+#define ABIX_DOMAIN_API_VERSION_MAJOR 0
+#define ABIX_DOMAIN_API_VERSION_MINOR 2
+#define ABIX_DOMAIN_API_VERSION_PATCH 0
+
+#define ABIX_DOMAIN_API_VERSION \
+    SKL_ABIX_VERSION_NUMBER(ABIX_DOMAIN_API_VERSION_MAJOR, ABIX_DOMAIN_API_VERSION_MINOR, ABIX_DOMAIN_API_VERSION_PATCH)
+
+#define ABIX_DOMAIN_API_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(    \
+        ABIX_DOMAIN_API_VERSION_MAJOR, ABIX_DOMAIN_API_VERSION_MINOR, ABIX_DOMAIN_API_VERSION_PATCH)
 
 typedef struct abix_domain_api {
     uint32_t abi_version;
     uint32_t struct_size;
     uint8_t (*enter)(abix_domain *domain);
     void (*exit)(abix_domain *domain);
+    // Retire queues an object in the support library's process-wide batch. Both
+    // the queue and the thread-local batch live in abix-runtime-rcu; a caller
+    // in another DSO must not keep its own copy.
+    void (*retire)(abix_domain *domain, void *object, void (*reclaim)(void *object));
+    void (*retire_eager)(abix_domain *domain, void *object, void (*reclaim)(void *object));
+    uint64_t (*retire_token)(abix_domain *domain, void *object, void (*reclaim)(void *object));
+    // Writer-side slow path. These run on reload/unload, never per call.
+    void (*synchronize)(abix_domain *domain);
+    void (*synchronize_eager)(abix_domain *domain);
+    uint8_t (*synchronize_until)(abix_domain *domain, uint64_t deadline_at);
+    void (*try_collect)(abix_domain *domain);
+    void (*stats)(abix_domain *domain, struct abix_rcu_stats *out);
+    void (*reset_stats)(abix_domain *domain);
 } abix_domain_api;
+
+// Snapshot of the optional RCU advancement diagnostics. Mirrors
+// `rcu::Domain::Stats`; both sides are fixed-width counters and gauges.
+typedef struct abix_rcu_stats {
+    uint64_t advance_attempts;
+    uint64_t advance_contentions;
+    uint64_t advance_retries;
+    uint64_t advance_timeouts;
+    uint64_t advance_max_wait_ns;
+    uint64_t grace_period_timeouts;
+    uint64_t retired_backlog;
+    uint64_t retired_oldest_age_ns;
+    uint64_t registered_threads;
+} abix_rcu_stats;
 
 ABIX_RUNTIME_API abix_domain *abix_runtime_domain_handle(abix_runtime *runtime);
 ABIX_RUNTIME_API const abix_domain_api *abix_runtime_domain_api(void);
@@ -122,7 +170,17 @@ ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime)
 // every image, but the Domain object is process-wide: a mismatch would make one
 // image index another image's reader table with the wrong stride. A consumer
 // compares this record with its own constants before it enters a section.
-#define ABIX_RUNTIME_RCU_LAYOUT_VERSION UINT32_C(1)
+#define ABIX_RUNTIME_RCU_LAYOUT_VERSION_MAJOR 0
+#define ABIX_RUNTIME_RCU_LAYOUT_VERSION_MINOR 1
+#define ABIX_RUNTIME_RCU_LAYOUT_VERSION_PATCH 0
+
+#define ABIX_RUNTIME_RCU_LAYOUT_VERSION                                                                   \
+    SKL_ABIX_VERSION_NUMBER(ABIX_RUNTIME_RCU_LAYOUT_VERSION_MAJOR, ABIX_RUNTIME_RCU_LAYOUT_VERSION_MINOR, \
+        ABIX_RUNTIME_RCU_LAYOUT_VERSION_PATCH)
+
+#define ABIX_RUNTIME_RCU_LAYOUT_VERSION_STRING                                                                   \
+    SKL_ABIX_VERSION_STRING_TRIPLE(ABIX_RUNTIME_RCU_LAYOUT_VERSION_MAJOR, ABIX_RUNTIME_RCU_LAYOUT_VERSION_MINOR, \
+        ABIX_RUNTIME_RCU_LAYOUT_VERSION_PATCH)
 
 typedef struct abix_rcu_layout {
     uint32_t version;
@@ -140,11 +198,14 @@ ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void);
 #endif
 
 #ifdef __cplusplus
-static_assert(ABIX_RUNTIME_ABI_VERSION == 2, "the frozen runtime ABI version is 2");
-static_assert(ABIX_DOMAIN_API_VERSION == 1, "the portable domain API version is 1");
+static_assert(ABIX_RUNTIME_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 3, 0), "the frozen runtime ABI version is 0.3.0");
+static_assert(ABIX_DOMAIN_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 2, 0), "the portable domain API version is 0.2.0");
 static_assert(offsetof(abix_domain_api, enter) == sizeof(uint32_t) * 2, "abix_domain_api layout changed");
+static_assert(offsetof(abix_domain_api, synchronize) == sizeof(uint32_t) * 2 + sizeof(void *) * 5,
+    "abix_domain_api layout changed");
 #  if UINTPTR_MAX == UINT64_MAX
-static_assert(sizeof(abix_domain_api) == 24, "abix_domain_api layout changed");
+static_assert(sizeof(abix_domain_api) == 96, "abix_domain_api layout changed");
+static_assert(sizeof(abix_rcu_stats) == 72, "abix_rcu_stats layout changed");
 #  endif
 #endif
 

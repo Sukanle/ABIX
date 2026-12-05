@@ -145,6 +145,10 @@ public:
         uint64_t registered_threads = 0;
     };
 
+    static_assert(sizeof(Stats) == sizeof(abix_rcu_stats), "Stats must match abix_rcu_stats");
+    static_assert(offsetof(Stats, registered_threads) == offsetof(abix_rcu_stats, registered_threads),
+        "Stats::registered_threads offset changed");
+
     // Whether this build collects the diagnostics above. When false, `stats()`
     // returns an all-zero snapshot without taking the writer lock.
     static constexpr bool stats_enabled() noexcept { return SKL_ABIX_RCU_ENABLE_STATS != 0; }
@@ -245,20 +249,18 @@ public:
     }
 #endif
 
-    void retire(void *object, ReclaimFn reclaim) noexcept { retire_impl(object, reclaim, ReclaimClass::batched); }
+    void retire(void *object, ReclaimFn reclaim) noexcept;
 
     // Reclaimed on the next `synchronize_eager()` rather than on the next batched
     // epoch advancement. Use it for objects whose only value is becoming reusable
     // soon (a retired index slot array); use `retire` for objects whose deferral is
     // itself useful (a module image that keeps a file mapped).
-    void retire_eager(void *object, ReclaimFn reclaim) noexcept { retire_impl(object, reclaim, ReclaimClass::eager); }
+    void retire_eager(void *object, ReclaimFn reclaim) noexcept;
 
     // The epoch a retired object was queued at ("token"). Together with
     // `reclaimed_through` it answers "has the domain already released that object?"
     // without the caller having to observe its own reclaim callback.
-    uint64_t retire_token(void *object, ReclaimFn reclaim) noexcept {
-        return retire_impl(object, reclaim, ReclaimClass::batched);
-    }
+    uint64_t retire_token(void *object, ReclaimFn reclaim) noexcept;
 
     // Whether the given class has already been collected through `token`, i.e. every
     // object retired at or before that epoch has had its reclaim callback run.
@@ -296,38 +298,7 @@ public:
     // the domain consistent and later synchronizations keep working.
     bool synchronize_until(Deadline deadline) noexcept;
 
-    void try_collect() noexcept {
-        if (!shared_layout_ok()) return;
-        // Reclaim callbacks run outside the writer lock; a callback that calls
-        // back into the domain must not start a nested collection.
-        if (in_reclaim()) return;
-        if (!try_lock_writer()) return;
-
-        publish_local_batch_locked();
-
-        uint64_t current_epoch = util::load_relaxed(&_epoch.global);
-        unlock_writer();
-
-        uint64_t min_epoch = current_epoch;
-        const uint32_t high_water = util::load_acquire(&_reader.high_water);
-        for (uint32_t i = 0; i < high_water && i < reader_capacity(); ++i) {
-            const ThreadState &t = _threads[i];
-            if (util::load_acquire(&t.state) == 0) continue;
-            const uint64_t e = util::load_acquire(&t.epoch);
-            if (e != 0 && e < min_epoch) min_epoch = e;
-        }
-
-        if (min_epoch > 1) {
-            RetiredBatch eager;
-            RetiredBatch batched;
-            lock_writer();
-            eager = take_retired_locked(min_epoch - 1, ReclaimClass::eager);
-            batched = take_retired_locked(min_epoch - 1, ReclaimClass::batched);
-            unlock_writer();
-            run_reclaim(eager);
-            run_reclaim(batched);
-        }
-    }
+    void try_collect() noexcept;
 
     uint64_t global_epoch() const noexcept { return util::load_relaxed(&_epoch.global); }
 
@@ -380,6 +351,11 @@ public:
     // loads (they are advisory, not a synchronisation primitive); the two gauges
     // are taken under the writer lock so the retired list cannot change while it
     // is walked. Cheap enough for a diagnostics endpoint, not for a hot loop.
+    //
+    // Kept inline on purpose: `SKL_ABIX_RCU_ENABLE_STATS` is a compile-time
+    // policy, so the consumer's build (not the already-compiled support library)
+    // decides whether counters exist. The C ABI exposes the library's own
+    // snapshot for foreign consumers.
     Stats stats() noexcept {
         Stats snapshot;
         if (!shared_layout_ok()) return snapshot;
@@ -400,9 +376,6 @@ public:
                     if (age > snapshot.retired_oldest_age_ns) snapshot.retired_oldest_age_ns = age;
                 }
             }
-            // Active claimed reader slots. Slots are reused after thread exit, so
-            // this does not grow with the number of threads the host has ever
-            // created.
             snapshot.registered_threads = util::load_relaxed(&_reader.active);
             unlock_writer();
         }
@@ -424,6 +397,15 @@ public:
     }
 
 private:
+    friend struct DomainAccess;
+
+    // Compiled writer-side implementations. The public entry points above are
+    // inline wrappers that cross the versioned `abix_domain_api` table, so the
+    // algorithm is not duplicated in every DSO.
+    void try_collect_impl() noexcept;
+    Stats stats_impl() noexcept;
+    void reset_stats_impl() noexcept;
+    bool synchronize_until_impl(Deadline deadline) noexcept;
     // Queues an object for reclamation and returns the epoch it was queued at, or 0
     // when the node could not be allocated (nothing was queued in that case).
     uint64_t retire_impl(void *object, ReclaimFn reclaim, ReclaimClass cls) noexcept {
@@ -768,12 +750,13 @@ inline GuardLedger &guard_ledger() noexcept {
 // virtual functions and no path through the C ABI. Debug ownership state lives in
 // a thread-local ledger outside the object, so its layout is the same in every
 // build configuration.
-#ifdef ABIX_PORTABLE_DOMAIN
 namespace detail {
 
 // Cached once per image: the process-wide operation table and the opaque domain
 // handle it expects. The first call still resolves the table through the
-// runtime C ABI; later guards pay one indirect call per enter/exit.
+// runtime C ABI; later calls pay one indirect call. The enter/exit entries are
+// used by `LockGuard` only under ABIX_PORTABLE_DOMAIN, but the slow-path entries
+// are used by every build.
 struct DomainApiCache {
     const abix_domain_api *api = nullptr;
     abix_domain *handle = nullptr;
@@ -790,7 +773,16 @@ inline const DomainApiCache &domain_api() noexcept {
             || api->abi_version != ABIX_DOMAIN_API_VERSION
             || api->struct_size < sizeof(abix_domain_api)
             || api->enter == nullptr
-            || api->exit == nullptr)
+            || api->exit == nullptr
+            || api->retire == nullptr
+            || api->retire_eager == nullptr
+            || api->retire_token == nullptr
+            || api->synchronize == nullptr
+            || api->synchronize_eager == nullptr
+            || api->synchronize_until == nullptr
+            || api->try_collect == nullptr
+            || api->stats == nullptr
+            || api->reset_stats == nullptr)
             return DomainApiCache{};
         return DomainApiCache{api, handle};
     }();
@@ -798,7 +790,6 @@ inline const DomainApiCache &domain_api() noexcept {
 }
 
 }   // namespace detail
-#endif
 
 class LockGuard {
 public:
@@ -873,119 +864,43 @@ private:
 #endif
 };
 
-inline void Domain::synchronize_impl(bool eager) noexcept {
-    if (!shared_layout_ok()) return;
-    if (in_reclaim()) return;
-    lock_writer();
-    publish_local_batch_locked();
-
-    if (util::load_relaxed(&_epoch.sync) != 0) {
-        // Counted as an attempt: the caller asked for a synchronize and found the
-        // advancement held. (For the batched entry point we cannot know whether the
-        // batch gate would have let it advance without disturbing `_sync_count`, so
-        // this is counted as an attempt even when the cadence was not yet due.)
-        if constexpr (stats_enabled()) {
-            util::inc_relaxed(&_counters.advance_attempts);
-            util::inc_relaxed(&_counters.advance_contentions);
-        }
-        unlock_writer();
-        while (util::load_acquire(&_epoch.sync) != 0) {}
-        return;
-    }
-
-    if (!eager) {
-        ++_sync_count;
-        if (_sync_count < SKL_ABIX_RCU_EPOCH_BATCH) {
-            unlock_writer();
-            return;
-        }
-        _sync_count = 0;
-    }
-
-    if constexpr (stats_enabled()) {
-        util::inc_relaxed(&_counters.advance_attempts);
-    }
-
-    uint64_t old_epoch = util::load_seq_cst(&_epoch.global);
-    util::inc_seq_cst(&_epoch.global);
-    util::store_release(&_epoch.sync, old_epoch + 1);
-    unlock_writer();
-
-    while (!readers_passed(old_epoch)) {}
-
-    RetiredBatch batch;
-    lock_writer();
-    batch = take_retired_locked(old_epoch, eager ? ReclaimClass::eager : ReclaimClass::batched);
-    util::store_release(&_epoch.sync, 0);
-    unlock_writer();
-    run_reclaim(batch);
+// Public writer-side entry points. The algorithm is compiled into
+// `abix-runtime-rcu`; these wrappers keep the allocation-free call shape and
+// share one process-wide implementation through `abix_domain_api`.
+inline void Domain::retire(void *object, ReclaimFn reclaim) noexcept {
+    const detail::DomainApiCache &cache = detail::domain_api();
+    if (cache.valid()) cache.api->retire(cache.handle, object, reclaim);
 }
 
-inline void Domain::synchronize() noexcept { synchronize_impl(false); }
+inline void Domain::retire_eager(void *object, ReclaimFn reclaim) noexcept {
+    const detail::DomainApiCache &cache = detail::domain_api();
+    if (cache.valid()) cache.api->retire_eager(cache.handle, object, reclaim);
+}
 
-inline void Domain::synchronize_eager() noexcept { synchronize_impl(true); }
+inline uint64_t Domain::retire_token(void *object, ReclaimFn reclaim) noexcept {
+    const detail::DomainApiCache &cache = detail::domain_api();
+    return cache.valid() ? cache.api->retire_token(cache.handle, object, reclaim) : 0;
+}
+
+inline void Domain::synchronize() noexcept {
+    const detail::DomainApiCache &cache = detail::domain_api();
+    if (cache.valid()) cache.api->synchronize(cache.handle);
+}
+
+inline void Domain::synchronize_eager() noexcept {
+    const detail::DomainApiCache &cache = detail::domain_api();
+    if (cache.valid()) cache.api->synchronize_eager(cache.handle);
+}
 
 inline bool Domain::synchronize_until(Deadline deadline) noexcept {
-    if (!shared_layout_ok()) return false;
-    if (in_reclaim()) return false;
-    // Diagnostics: the wait for the advancement is timed from the first contended
-    // attempt, so a first-try success records nothing (there was no wait). Only the
-    // bounded caller is timed at all; the unbounded `synchronize()` path does not
-    // pay for this.
-    bool waiting = false;
-    uint64_t wait_start_ns = 0;
+    const detail::DomainApiCache &cache = detail::domain_api();
+    if (!cache.valid()) return false;
+    return cache.api->synchronize_until(cache.handle, deadline.units()) != 0;
+}
 
-    for (;;) {
-        uint64_t old_epoch = 0;
-        if (!begin_advance(old_epoch)) {
-            // Another writer owns the advancement: this thread waits, retries, or
-            // gives up, and it never clears a `sync` it does not own.
-            if constexpr (stats_enabled()) {
-                if (!waiting) {
-                    waiting = true;
-                    wait_start_ns = detail::monotonic_now_ns();
-                }
-                util::inc_relaxed(&_counters.advance_retries);
-            }
-            if (deadline.bounded() && deadline.expired()) {
-                // Timed out waiting for the advancement itself: distinct from a
-                // grace-period timeout, which means the advancement was ours.
-                if constexpr (stats_enabled()) {
-                    util::inc_relaxed(&_counters.advance_timeouts);
-                    note_max_wait_ns(detail::monotonic_now_ns() - wait_start_ns);
-                }
-                return false;
-            }
-            continue;
-        }
-
-        if constexpr (stats_enabled()) {
-            if (waiting) note_max_wait_ns(detail::monotonic_now_ns() - wait_start_ns);
-        }
-
-        // This thread owns the advancement from here on and must clear `sync` on
-        // every path out. The clock is polled rather than read per iteration so an
-        // unbounded wait costs nothing: `expired()` on a `never()` deadline is a
-        // single register compare.
-        unsigned polls = 0;
-        bool proven = true;
-        while (!readers_passed(old_epoch)) {
-            if ((++polls & 0xFFu) == 0 && deadline.expired()) {
-                proven = false;
-                break;
-            }
-        }
-
-        if constexpr (stats_enabled()) {
-            if (!proven) util::inc_relaxed(&_counters.grace_period_timeouts);
-        }
-
-        // On a proven grace period both classes are collected (the return value still
-        // promises only the grace period: `collect` may early-out on its watermark, and
-        // callbacks run for as long as they run).
-        end_advance(old_epoch, /*collect_now=*/proven);
-        return proven;
-    }
+inline void Domain::try_collect() noexcept {
+    const detail::DomainApiCache &cache = detail::domain_api();
+    if (cache.valid()) cache.api->try_collect(cache.handle);
 }
 
 }   // namespace skl::abix::rcu

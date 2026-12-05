@@ -83,7 +83,7 @@ v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再�
 
 `loader::Module` 持有一个 OS 模块引用，复制路径用于诊断；默认使用 malloc/free，调用方可以注入 `AllocatorOps`。它等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后符号失效。
 
-`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`，它们留在 dll 层供大表使用。
+`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`；build/lookup 算法已编译进 `libabix-runtime-search`，通过 `Runtime/SearchABI.h` 供大表使用。
 
 `ABIX::lifetime` 为每个 slot 发布一个对象，并显式选择策略。`RcuSlot`（`Lifetime/Rcu.h`）等待真正的 grace period，链接时需要 RCU domain，使用 `ABIX::lifetime_rcu`。`RwLockSlot`（`Lifetime/RwLock.h`）使用共享/独占锁，读者之间不串行，writer 等待。`RefCountSlot`（`Lifetime/RefCount.h`）在调用活跃时返回 `busy`，不等待。`UnsafeSlot`（`Lifetime/None.h`）没有保护，命名即提示风险。只有 `RcuSlot` 是 `ABIX::dll` 的默认路径。
 
@@ -196,11 +196,11 @@ ABIX Runtime 和 AMC core metadata 均有可重复的 self-description 测试。
 
 ### 常量
 
-| 常量                            | 值            | 说明             |
-| ------------------------------- | ------------- | ---------------- |
-| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U` | 表魔数，用于校验 |
-| `SKL_ABIX_TABLE_FORMAT_VERSION` | `1U`          | 表格式版本       |
-| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`      | 热点条目标志     |
+| 常量                            | 值             | 说明             |
+| ------------------------------- | -------------- | ---------------- |
+| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U`  | 表魔数，用于校验 |
+| `SKL_ABIX_TABLE_FORMAT_VERSION` | `0.1.0` packed | 表格式版本       |
+| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`       | 热点条目标志     |
 
 ### `runtime::Entry` — 函数表条目
 
@@ -872,6 +872,8 @@ constexpr sig_t int_sig = type_sig<int>();
 ## 8. `SKL/ABIX/Runtime/Search.h` — 表查找函数
 
 **命名空间：** `skl::abix`
+
+> hash-index build 与 lookup 算法已编译进 `libabix-runtime-search`，通过 `Runtime/SearchABI.h` 导出（`abix_hash_index_build`、`abix_lookup_find_index`、`abix_lookup_find_entry`）。本头文件只保留共享布局、`constexpr` 辅助和 inline 包装。索引是 bind/reload 期结构；`dll::Function::call` 不经过该 ABI。C 消费者可以只 include `SearchABI.h`，不需要任何 C++ 头文件。
 
 > `LookupResult` 现在定义在 `SKL/ABIX/Contract/Result.h`（`skl::abix::contract::LookupResult`），contract 层无需 include 本头文件即可检查表。`runtime::LookupResult` 是兼容别名。
 

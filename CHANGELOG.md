@@ -2,6 +2,37 @@
 
 All notable changes to ABIX are recorded here. Older releases are available in the GitHub release history.
 
+## v0.7.0 — Compiled slow paths, packed internal ABIs (2026-12-06)
+
+### Breaking
+
+- Internal ABI versions are now packed `MAJOR.MINOR.PATCH` values from `SKL_ABIX_VERSION_NUMBER`, with a matching `*_VERSION_STRING`. `ABIX_RUNTIME_ABI_VERSION` moves from the bare `2` to `0.3.0`; `ABIX_DOMAIN_API_VERSION` to `0.2.0`; allocator, owner, lease, manifest, C API, WASM profile/contract, bootstrap format and table format to `0.1.0`; owner+lease stays on the `0.2.0` line. Consumers comparing against the old bare numbers must be rebuilt.
+- The runtime soname now uses the breaking axis (`ABIX_RUNTIME_ABI_VERSION_MINOR`), so 0.7.0 installs `libabix-runtime-*.so.3`; a 0.6 consumer fails closed at load time instead of reading a new layout.
+- `abix_domain_api` grows from two entries to the full writer-side slow path: `retire` / `retire_eager` / `retire_token`, `synchronize` / `synchronize_eager` / `synchronize_until`, `try_collect`, `stats` and `reset_stats`. `enter` / `exit` remain the only hot-path entries. A consumer that cached the v0.1 table must re-check `abi_version` and `struct_size`.
+- `rcu::Domain::retire*`, `synchronize*`, `try_collect` and reader-batch publication now execute in `libabix-runtime-rcu`; their inline wrappers call the domain table. The process-wide retired batch is therefore shared by every DSO. `rcu::Domain::stats()` stays inline because `SKL_ABIX_RCU_ENABLE_STATS` is a consumer build-time policy; the support library always records the counters so a stats-enabled consumer sees real data.
+- `SKL_ABIX_TABLE_FORMAT_VERSION` and `ABIX_MANIFEST_VERSION` changed value from `1` to `0.1.0` packed (`100000`). Providers, manifests and generated tables must use the macros, not a literal `1`. The `.abix` container stays `SKL_ABIX_FORMAT_VERSION` `0.4.0` (`400000`).
+- WASM contract ids are recomputed from the packed profile/contract versions; the `test/wasm/vectors/*.json` goldens were regenerated.
+- `binary::OperatingSystem::linux` is renamed `gnu_linux` because the GNU preprocessor defines the `linux` macro in extension modes.
+
+### Added
+
+- `libabix-runtime-search` and `Runtime/SearchABI.h`: the hash-index build and lookup algorithms are compiled, with a versioned C ABI (`abix_hash_index_build`, `abix_lookup_find_index`, `abix_lookup_find_entry`). `Runtime/Search.h` keeps the shared layout and inline wrappers; the index is a bind/reload-time structure, not a per-call path.
+- `libabix-binary` and `Binary/BinaryABI.h`: ELF / Mach-O / PE parsing now lives in the library and can be consumed through plain C records (`abix_binary_parse`, `abix_binary_info`, `abix_binary_read_region`). `BinaryImage.h` keeps the MICS-backed C++ model and copies the C records once at parse time; `abix-binary` links no runtime.
+- The C ABI allowlist now covers all four support libraries (`abix-c-api-symbols`), and the cross-compiler matrix continues to exercise GCC / Clang / libc++ mixed host, runtime and provider builds.
+- `abix_domain_api` exposes `abix_rcu_stats`, so a C consumer can read the advancement diagnostics without the C++ class.
+
+### Changed
+
+- `Runtime/Search.h`, `BinaryImage.h` and the ELF/Mach-O/PE headers no longer carry the parser/hash-index implementations; only the shared types, probes, `constexpr` helpers and hot-path wrappers remain.
+- `test/c_api/check_symbols.py` takes `--search` and `--binary` and keeps one allowlist per library.
+- The package test now requests `ABIX 0.7.0`; `SameMinorVersion` rejects the 0.6 line and future 0.8 requests.
+
+### Compatibility
+
+- `.abix` container format remains `400000`.
+- `dll::Function::call` and `rcu::LockGuard` do not cross the new C ABI; the new entries are bind/reload/unload-time operations.
+- `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::wasm` still do not link `libabix-runtime`.
+
 ## v0.6.0 — Composable loader, lifetime and WASM baseline (2026-12-06)
 
 ### Added

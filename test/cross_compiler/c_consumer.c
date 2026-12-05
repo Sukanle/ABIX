@@ -23,7 +23,9 @@
  * abix_module_query_v1 through the C structs and calls the raw adapter.
  */
 
+#include "SKL/ABIX/Binary/BinaryABI.h"
 #include "SKL/ABIX/CAPI.h"
+#include "SKL/ABIX/Runtime/SearchABI.h"
 
 #include "cross_probe.h"
 
@@ -44,10 +46,12 @@ _Static_assert(offsetof(abix_owner_handle, module_instance) == 24, "abix_owner_h
 _Static_assert(sizeof(abix_owner_lease) == 40, "abix_owner_lease must stay 40 bytes on 64-bit targets");
 #endif
 
-_Static_assert(ABIX_RUNTIME_ABI_VERSION == 2, "runtime ABI v2");
-_Static_assert(ABIX_DOMAIN_API_VERSION == 1, "domain API v1");
-_Static_assert(ABIX_OWNER_LEASE_ABI_VERSION == 2, "owner/lease ABI v2");
-_Static_assert(ABIX_MANIFEST_VERSION == 1, "manifest ABI v1");
+_Static_assert(ABIX_RUNTIME_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 3, 0), "runtime ABI v0.3.0");
+_Static_assert(ABIX_DOMAIN_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 2, 0), "domain API v0.2.0");
+_Static_assert(ABIX_OWNER_LEASE_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 2, 0), "owner/lease ABI v0.2.0");
+_Static_assert(ABIX_MANIFEST_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "manifest ABI v0.1.0");
+_Static_assert(ABIX_SEARCH_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "search API v0.1.0");
+_Static_assert(ABIX_BINARY_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "binary API v0.1.0");
 _Static_assert(ABIX_SUCCESS == 0, "abix_status success value");
 
 static int g_fail;
@@ -139,6 +143,8 @@ int main(int argc, char **argv) {
     abix_runtime *runtime = abix_runtime_process();
     check(runtime != NULL, "abix_runtime_process");
     check(abix_runtime_abi_version() == ABIX_RUNTIME_ABI_VERSION, "abix_runtime_abi_version");
+    check(abix_search_abi_version() == ABIX_SEARCH_API_VERSION, "abix_search_abi_version");
+    check(abix_binary_abi_version() == ABIX_BINARY_ABI_VERSION, "abix_binary_abi_version");
 
     const abix_rcu_layout *layout = abix_runtime_rcu_layout();
     check(layout != NULL, "abix_runtime_rcu_layout");

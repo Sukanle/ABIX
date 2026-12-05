@@ -321,7 +321,7 @@ The core architectural rule:
 
 > **There should be one source of ABI truth.** The runtime may use a projection of the ABI model, but must not independently redefine ABI semantics.
 
-The ABIX runtime is a composition of small shared libraries under the `libabix-runtime` umbrella (`ABIX::runtime`): `libabix-runtime-rcu` owns the RCU domain, reader registry and module-instance counter; `libabix-runtime-pool` owns the hash-index buffer recycle pool. Algorithms, types, templates and contracts remain header-based. Each DLL boundary is a state owner, which is what makes two `-fvisibility=hidden` DSOs share one domain without turning the whole library into a DLL. The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
+The ABIX runtime is a composition of small shared libraries under the `libabix-runtime` umbrella (`ABIX::runtime`): `libabix-runtime-rcu` owns the RCU domain, reader registry and module-instance counter; `libabix-runtime-pool` owns the hash-index buffer recycle pool; `libabix-runtime-search` owns the compiled hash-index build/lookup; `libabix-binary` owns the compiled ELF / Mach-O / PE parser. Types, templates, `constexpr` identities and the hot paths remain header-based. Each DLL boundary is either a state owner or a versioned C ABI, which is what makes two `-fvisibility=hidden` DSOs share one domain without turning the whole library into a DLL. The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
 
 ---
 
@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.7.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,7 +464,7 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 The package installs `SKL/ABIX`, MICS/HLMD and the CMake package. It does not require AMC, LLVM/Clang, fmt or static libraries. `ABIX::ABIX` is a convenience aggregate for the runtime.
 
-> **v0.6.0 compatibility:** ABIX public source stays 0.5.0-compatible, but the bundled MICS `FieldInfo` / `FnInfo` / `BaseInfo` layout changed, so every plugin and generated host must be rebuilt. Requests outside `0.6.x` are rejected. The `.abix` format stays `400000` and `libabix-runtime` stays ABI `2`. 0.6.0 adds `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime`, `ABIX::wasm` and the MICS 0.6.0 baseline; see [`CHANGELOG.md`](CHANGELOG.md) for the breaking list.
+> **v0.7.0 compatibility:** the internal ABIs are packed `0.3.0`/`0.2.0`/`0.1.0` values and the runtime soname is now `.so.3`; every consumer, plugin and generated host must be rebuilt. Requests outside `0.7.x` are rejected. The `.abix` container stays `400000`, but the ABIX table format and module manifest moved from bare `1` to `0.1.0` packed (`100000`), so generated tables/manifests must use the macros. Hash-index build/lookup and the binary parser are now compiled C ABI libraries; types, templates, `constexpr` identities and `Function::call`/`LockGuard` remain header-only. See [`CHANGELOG.md`](CHANGELOG.md) for the full breaking list.
 
 ABIX installs its bundled MICS package by default. Set `-DABIX_INSTALL_BUNDLED_MICS=OFF` when MICS is provided separately. The package config resolves only `MICS`. `ABIX_INSTALL` defaults to ON for a top-level build and OFF when ABIX is added as a subproject.
 
@@ -631,7 +631,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.6.0` makes the loader runtime-optional and adds the MICS 0.6.0 baseline. `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::wasm` can be consumed independently of `libabix-runtime`; `dll::Object` and `dll::Function` keep their existing semantics. The WASM profile now ships canonical value types, a header-only codec, `wasm_contract_id` and the `.wasmcontract/1` schema. MICS descriptors changed layout, so consumers must rebuild; the `.abix` format remains `400000` and the runtime ABI remains `2`.
+`ABIX 0.7.0` moves the slow paths into versioned C ABI libraries and keeps the hot paths header-only. `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::wasm` can still be consumed independently of `libabix-runtime`; `dll::Object` and `dll::Function` keep their existing call semantics. The hash-index build/lookup and the ELF / Mach-O / PE parser are now compiled (`libabix-runtime-search`, `libabix-binary`), while the ABI model, templates, `constexpr` identities and the Function/LockGuard fast paths remain in headers. The `.abix` container remains `400000`; the runtime and table/manifest ABI versions are packed and require a rebuild.
 
 Current focus:
 

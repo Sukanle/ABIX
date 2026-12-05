@@ -99,8 +99,8 @@ Excluded:
 ```json
 {
   "schema": "abix.wasmcontract/1",
-  "wasm_profile_version": 1,
-  "wasm_contract_version": 1,
+  "wasm_profile_version": 100000,
+  "wasm_contract_version": 100000,
   "host_abi_id": "0x547f888792e5210863c346191a96c3a9",
   "host_image_id": "0xf8f892fa9e71a205281c99cdc73e4301",
   "wasm_contract_id": "0x...:0x...",

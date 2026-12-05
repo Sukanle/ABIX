@@ -321,7 +321,7 @@ graph TD
 
 > **ABI 事实只能有一个来源。** 运行时可以使用 ABI 模型的投影，但不得自行重新定义 ABI 语义。
 
-ABIX runtime 是 `libabix-runtime` 聚合目标（`ABIX::runtime`）下的一组小型共享库：`libabix-runtime-rcu` 持有 RCU Domain、读者注册表和模块实例计数器；`libabix-runtime-pool` 持有 hash-index 缓冲回收池。算法、类型、模板和契约仍以头文件提供。每个 DLL 边界对应一个状态所有者，因此两个 `-fvisibility=hidden` 的 DSO 能共享同一个 Domain，而不必把整个库变成 DLL。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
+ABIX runtime 是 `libabix-runtime` 聚合目标（`ABIX::runtime`）下的一组小型共享库：`libabix-runtime-rcu` 持有 RCU Domain、读者注册表和模块实例计数器；`libabix-runtime-pool` 持有 hash-index 缓冲回收池；`libabix-runtime-search` 持有编译期 hash-index build/lookup；`libabix-binary` 持有编译期 ELF / Mach-O / PE parser。类型、模板、`constexpr` 身份和热路径仍以头文件提供。每个 DLL 边界要么是状态所有者，要么是版本化 C ABI，因此两个 `-fvisibility=hidden` 的 DSO 能共享同一个 Domain，而不必把整个库变成 DLL。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
 
 ---
 
@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.7.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,7 +464,7 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 包会安装 `SKL/ABIX`、MICS/HLMD 和 CMake 包，不需要 AMC、LLVM/Clang、fmt 或静态库。`ABIX::ABIX` 是 runtime 的便利聚合目标。
 
-> **v0.6.0 兼容性：** ABIX 公开源码保持 0.5.0 兼容，但随包的 MICS `FieldInfo` / `FnInfo` / `BaseInfo` 布局已变化，所有插件与生成代码宿主必须重新编译。`0.6.x` 之外的请求会被拒绝。`.abix` 格式仍为 `400000`，`libabix-runtime` 仍为 ABI `2`。0.6.0 新增 `ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 与 MICS 0.6.0 基线；破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
+> **v0.7.0 兼容性：** 内部 ABI 改为打包的 `0.3.0`/`0.2.0`/`0.1.0` 值，runtime soname 升到 `.so.3`；所有消费者、插件与生成代码宿主必须重新编译。`0.7.x` 之外的请求会被拒绝。`.abix` 容器仍为 `400000`，但 ABIX table format 与 module manifest 从裸 `1` 改为打包的 `0.1.0`（`100000`），生成的 table/manifest 必须使用宏。hash-index build/lookup 与 binary parser 现在是编译期 C ABI 库；类型、模板、`constexpr` 身份以及 `Function::call`/`LockGuard` 仍留头文件。完整破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时加 `-DABIX_INSTALL_BUNDLED_MICS=OFF`。包配置只解析 `MICS`。`ABIX_INSTALL` 在顶层构建时默认 ON，作为子项目时默认 OFF。
 
@@ -631,7 +631,7 @@ amc context build/demo/build/amc_test.abix --format llm
 - **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影，均由 AMC 工具链交付。
 - **Aue**：实验性 Lua 边界层与差分一致性测试。
 
-`ABIX 0.6.0` 让 loader 变为 runtime 可选，并升级到 MICS 0.6.0 基线。`ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 都可以独立于 `libabix-runtime` 消费；`dll::Object` 与 `dll::Function` 保持既有语义。WASM profile 现在提供 canonical 值类型、header-only codec、`wasm_contract_id` 与 `.wasmcontract/1` schema。MICS 描述符布局变化，消费者必须重新编译；`.abix` 格式仍为 `400000`，runtime ABI 仍为 `2`。
+`ABIX 0.7.0` 把慢路径迁入版本化 C ABI 库，热路径仍留头文件。`ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 仍可独立于 `libabix-runtime` 消费；`dll::Object` 与 `dll::Function` 保持既有调用语义。hash-index build/lookup 与 ELF / Mach-O / PE parser 现在由 `libabix-runtime-search`、`libabix-binary` 编译提供；ABI 模型、模板、`constexpr` 身份以及 Function/LockGuard 快路径仍留在头文件。`.abix` 容器仍为 `400000`；runtime 与 table/manifest ABI 版本改为打包值，需要重新编译。
 
 当前重点：
 

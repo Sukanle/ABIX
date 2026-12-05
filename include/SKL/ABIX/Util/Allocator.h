@@ -43,11 +43,23 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "SKL/ABIX/Util/Version.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define ABIX_ALLOCATOR_ABI_VERSION UINT32_C(1)
+#define ABIX_ALLOCATOR_ABI_VERSION_MAJOR 0
+#define ABIX_ALLOCATOR_ABI_VERSION_MINOR 1
+#define ABIX_ALLOCATOR_ABI_VERSION_PATCH 0
+
+#define ABIX_ALLOCATOR_ABI_VERSION \
+    SKL_ABIX_VERSION_NUMBER(       \
+        ABIX_ALLOCATOR_ABI_VERSION_MAJOR, ABIX_ALLOCATOR_ABI_VERSION_MINOR, ABIX_ALLOCATOR_ABI_VERSION_PATCH)
+
+#define ABIX_ALLOCATOR_ABI_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(       \
+        ABIX_ALLOCATOR_ABI_VERSION_MAJOR, ABIX_ALLOCATOR_ABI_VERSION_MINOR, ABIX_ALLOCATOR_ABI_VERSION_PATCH)
 
 #if defined(_WIN32) || defined(__CYGWIN__)
 #  if defined(ABIX_ALLOCATOR_BUILDING)
@@ -108,7 +120,7 @@ ABIX_ALLOCATOR_API void abix_allocator_free_temporary(void *ptr);
 #endif
 
 #ifdef __cplusplus
-static_assert(ABIX_ALLOCATOR_ABI_VERSION == 1, "allocator ABI v1");
+static_assert(ABIX_ALLOCATOR_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "allocator ABI v0.1.0");
 static_assert(sizeof(abix_allocator) == sizeof(uint32_t) * 2 + sizeof(void *) * 6, "abix_allocator layout changed");
 #endif
 

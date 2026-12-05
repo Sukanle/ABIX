@@ -38,7 +38,7 @@ i32 abix_wasm_add(i32 a, i32 b);
 AbixWasmPoint abix_wasm_make_point(i32 x, i32 y);
 ```
 
-Regenerate it with the AMC checkout that matches `wasm_profile_version = 1`:
+Regenerate it with the AMC checkout that matches `wasm_profile_version = 0.1.0 packed (100000)`:
 
 ```bash
 amc build -c test/wasm/fixtures/wasm_fixture.abic.toml -B test/wasm/fixtures
@@ -50,7 +50,7 @@ The generated artifact must keep `magic = "ABIX"` and `format_version = 400000`.
 
 `manifest.json` pins:
 
-- `profile = "abix-wasm/1"` and `wasm_profile_version = 1`;
+- `profile = "abix-wasm/1"` and `wasm_profile_version = 0.1.0 packed (100000)`;
 - little-endian byte order and packed records;
 - each case's `type`, `value`, `file`, and `bytes_hex`.
 

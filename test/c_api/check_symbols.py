@@ -2,9 +2,9 @@
 """Freeze the exported C ABI of the runtime shared libraries.
 
 The C surface is small on purpose: every dynamic symbol in
-`libabix-runtime-rcu` and `libabix-runtime-pool` must be on this list. A new
-export is an ABI decision, so it has to update the list (and the relevant
-version macro) explicitly.
+`libabix-runtime-rcu`, `libabix-runtime-pool`, `libabix-runtime-search` and
+`libabix-binary` must be on this list. A new export is an ABI decision, so it
+has to update the list (and the relevant version macro) explicitly.
 
 Linux only: `nm -D --defined-only --format=posix` is the portable spelling for
 the ELF case. macOS uses a different nm invocation and is left to the platform
@@ -35,6 +35,23 @@ ALLOWED = {
     "pool": {
         "abix_runtime_slot_pool",
     },
+    "search": {
+        "abix_hash_index_build",
+        "abix_hash_index_destroy",
+        "abix_lookup_find_entry",
+        "abix_lookup_find_index",
+        "abix_search_abi_version",
+    },
+    "binary": {
+        "abix_binary_abi_version",
+        "abix_binary_free",
+        "abix_binary_info",
+        "abix_binary_is_elf",
+        "abix_binary_is_macho",
+        "abix_binary_is_pe",
+        "abix_binary_parse",
+        "abix_binary_read_region",
+    },
 }
 
 
@@ -61,10 +78,12 @@ def main():
     parser.add_argument("--nm", required=True, help="nm executable")
     parser.add_argument("--rcu", required=True, help="libabix-runtime-rcu shared library")
     parser.add_argument("--pool", required=True, help="libabix-runtime-pool shared library")
+    parser.add_argument("--search", required=True, help="libabix-runtime-search shared library")
+    parser.add_argument("--binary", required=True, help="libabix-binary shared library")
     args = parser.parse_args()
 
     failed = False
-    for role, library in (("rcu", args.rcu), ("pool", args.pool)):
+    for role, library in (("rcu", args.rcu), ("pool", args.pool), ("search", args.search), ("binary", args.binary)):
         actual = exported_symbols(args.nm, library)
         if actual is None:
             failed = True

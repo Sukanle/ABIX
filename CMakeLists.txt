@@ -20,17 +20,19 @@ math(
     "(${ABIX_VERSION_MAJOR} % 100) * 10000000 + (${ABIX_VERSION_MINOR} % 100) * 100000 + (${ABIX_VERSION_PATCH} % 100000)"
 )
 
-# The runtime shared libraries carry the runtime ABI major in their soname, so
-# a consumer linked against ABI 2 is not silently handed ABI 3. Keep this value
-# in lockstep with RuntimeABI.h; the header also freezes it with a static_assert.
+# The runtime shared libraries carry the runtime ABI breaking axis in their
+# soname, so a consumer linked against ABI 0.2 is not silently handed 0.3.
+# Internal ABI versions are packed triples after the 0.7.0 break; before 1.0.0
+# the minor component is the breaking axis, so it is the SOVERSION. Keep this in
+# lockstep with RuntimeABI.h, which freezes the packed value with a static_assert.
 file(
     STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/SKL/ABIX/Runtime/RuntimeABI.h" _abix_runtime_abi_lines
-    REGEX "^#define ABIX_RUNTIME_ABI_VERSION UINT32_C\\([0-9]+\\)"
+    REGEX "^#define ABIX_RUNTIME_ABI_VERSION_MINOR [0-9]+"
 )
-string(REGEX MATCH "UINT32_C\\(([0-9]+)\\)" _abix_runtime_abi_match "${_abix_runtime_abi_lines}")
+string(REGEX MATCH "ABIX_RUNTIME_ABI_VERSION_MINOR ([0-9]+)" _abix_runtime_abi_match "${_abix_runtime_abi_lines}")
 set(ABIX_RUNTIME_ABI_SOVERSION "${CMAKE_MATCH_1}")
 if(NOT ABIX_RUNTIME_ABI_SOVERSION)
-    message(FATAL_ERROR "ABIX_RUNTIME_ABI_VERSION is missing from Runtime/RuntimeABI.h")
+    message(FATAL_ERROR "ABIX_RUNTIME_ABI_VERSION_MINOR is missing from Runtime/RuntimeABI.h")
 endif()
 
 project(AbiCrossDllTests VERSION ${ABIX_VERSION_MAJOR}.${ABIX_VERSION_MINOR}.${ABIX_VERSION_PATCH} LANGUAGES C CXX)
@@ -412,13 +414,15 @@ endif()
 
 # Runtime support libraries. The runtime is split by state ownership, not by
 # source convenience: each real shared library below owns one kind of process
-# state and exports its part of Runtime/RuntimeABI.h.
+# state and exports its part of Runtime/RuntimeABI.h or its own C ABI.
 #
 #   abix-runtime-rcu          one epoch domain, reader registry, module ids
 #   abix-runtime-pool         one hash-index slot-buffer recycle bin
+#   abix-runtime-search       compiled hash-index build/lookup (stateless)
+#   abix-binary               ELF/Mach-O/PE parsing (stateless)
 #
 # `libabix-runtime` is the aggregate INTERFACE target consumers link
-# (`ABIX::runtime`); types, templates and algorithms remain header-only.
+# (`ABIX::runtime`); types and hot-path algorithms remain header-only.
 function(abix_add_runtime_library name source export_name)
     add_library(${name} SHARED ${source})
     target_compile_features(${name} PUBLIC cxx_std_17)
@@ -470,6 +474,12 @@ function(abix_add_runtime_library name source export_name)
 endfunction()
 
 abix_add_runtime_library(abix-runtime-rcu ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Core.cpp runtime_rcu)
+# The writer-side algorithm now lives in this library, so the shared domain must
+# always record its counters: a consumer compiled with
+# SKL_ABIX_RCU_ENABLE_STATS=1 reads them through the domain it shares with the
+# library. The option still controls whether an inline consumer includes the
+# diagnostic code; it no longer removes the counters from the process state.
+target_compile_definitions(abix-runtime-rcu PRIVATE SKL_ABIX_RCU_ENABLE_STATS=1)
 # The allocator table is part of the rcu library; only that TU exports it.
 target_compile_definitions(abix-runtime-rcu PRIVATE ABIX_ALLOCATOR_BUILDING=1)
 abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Pool.cpp runtime_pool)
@@ -477,6 +487,12 @@ abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Run
 # library, so the pool carries an explicit link dependency instead of relying on
 # the final executable to provide the symbol.
 target_link_libraries(abix-runtime-pool PUBLIC abix-runtime-rcu)
+
+# Hash-index build/lookup. It is a separate deployment unit because it owns no
+# process state: it uses the pool for recycled slot buffers and the rcu library
+# for the allocator, but its algorithms are stateless.
+abix_add_runtime_library(abix-runtime-search ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Search.cpp runtime_search)
+target_link_libraries(abix-runtime-search PUBLIC abix-runtime-pool)
 
 if(ABIX_RUNTIME_PROFILE STREQUAL "c")
     # A linked, runnable smoke for the profile: lease acquire/release + idle wait,
@@ -541,13 +557,54 @@ add_library(libabix-runtime INTERFACE)
 target_compile_features(libabix-runtime INTERFACE cxx_std_17)
 target_include_directories(
     libabix-runtime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool)
+target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool abix-runtime-search)
 if(SKL_RUNTIME_PROFILE STREQUAL "c")
     target_compile_definitions(libabix-runtime INTERFACE SKL_ABIX_PROFILE_C=1)
     target_link_libraries(libabix-runtime INTERFACE Threads::Threads)
 endif()
 set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
 add_library(ABIX::runtime ALIAS libabix-runtime)
+
+# Native container parsing. It owns no process state and links no runtime: the
+# public `BinaryImage.h` keeps the C++ model and calls the versioned C ABI in
+# this library for ELF / Mach-O / PE parsing.
+function(abix_add_binary_library name source export_name)
+    add_library(${name} SHARED ${source})
+    target_compile_features(${name} PUBLIC cxx_std_17)
+    target_include_directories(
+        ${name} PUBLIC $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(${name} PUBLIC MICS::MICS)
+    target_compile_definitions(${name} PRIVATE ABIX_BINARY_BUILDING=1)
+    if(WIN32)
+        set(_abix_binary_module_dir ${CMAKE_BINARY_DIR}/bin)
+    else()
+        set(_abix_binary_module_dir ${CMAKE_BINARY_DIR}/lib)
+    endif()
+    set_target_properties(
+        ${name}
+        PROPERTIES
+            EXPORT_NAME
+            ${export_name}
+            LIBRARY_OUTPUT_DIRECTORY
+            ${_abix_binary_module_dir}
+            RUNTIME_OUTPUT_DIRECTORY
+            ${_abix_binary_module_dir}
+            ARCHIVE_OUTPUT_DIRECTORY
+            ${CMAKE_BINARY_DIR}/lib
+            CXX_VISIBILITY_PRESET
+            hidden
+            VISIBILITY_INLINES_HIDDEN
+            ON
+            VERSION
+            ${PROJECT_VERSION}
+            # The binary ABI has its own 0.x breaking axis.
+            SOVERSION
+            1)
+    abix_apply_runtime_contract(${name})
+endfunction()
+
+abix_add_binary_library(abix-binary ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Binary/Binary.cpp binary)
+target_link_libraries(libabix-runtime INTERFACE abix-binary)
 
 # ---------------------------------------------------------------------------
 # Composable header-only layers.
@@ -616,7 +673,7 @@ add_library(abix-c INTERFACE)
 target_compile_features(abix-c INTERFACE c_std_11)
 target_include_directories(
     abix-c INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(abix-c INTERFACE abix-runtime-rcu abix-runtime-pool)
+target_link_libraries(abix-c INTERFACE abix-runtime-rcu abix-runtime-pool abix-runtime-search)
 set_target_properties(abix-c PROPERTIES EXPORT_NAME c)
 add_library(ABIX::c ALIAS abix-c)
 
@@ -785,7 +842,8 @@ if(ABIX_BUILD_CROSS_COMPILER_FIXTURE)
 
     add_executable(abix_cross_c_consumer ${_abix_cross_dir}/c_consumer.c)
     target_include_directories(abix_cross_c_consumer PRIVATE ${SKL_ABIX_INC_DIR})
-    target_link_libraries(abix_cross_c_consumer PRIVATE abix-runtime-rcu ${CMAKE_DL_LIBS})
+    target_link_libraries(
+        abix_cross_c_consumer PRIVATE abix-runtime-rcu abix-runtime-search abix-binary ${CMAKE_DL_LIBS})
     set_target_properties(
         abix_cross_c_consumer PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin C_STANDARD 11
                                          C_STANDARD_REQUIRED ON)
@@ -858,7 +916,9 @@ if(ABIX_INSTALL)
         TARGETS
         abix-runtime-rcu
         abix-runtime-pool
+        abix-runtime-search
         libabix-runtime
+        abix-binary
         abix-dll
         abix
         abix-c

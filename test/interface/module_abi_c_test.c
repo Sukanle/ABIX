@@ -39,9 +39,9 @@ _Static_assert(offsetof(abix_module_manifest, interfaces) == 16, "interfaces off
 _Static_assert(offsetof(abix_module_manifest, extensions) == 32, "extensions offset");
 #endif
 
-_Static_assert(ABIX_C_API_VERSION == 1, "C ABI surface version");
-_Static_assert(ABIX_MANIFEST_VERSION == 1, "manifest ABI version");
-_Static_assert(SKL_ABIX_PROJECT_VERSION == SKL_ABIX_VERSION_NUMBER(0, 6, 0), "Version.h macros expand in C11");
+_Static_assert(ABIX_C_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "C ABI surface version");
+_Static_assert(ABIX_MANIFEST_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "manifest ABI version");
+_Static_assert(SKL_ABIX_PROJECT_VERSION == SKL_ABIX_VERSION_NUMBER(0, 7, 0), "Version.h macros expand in C11");
 
 int main(void) {
     abix_module_manifest manifest;
@@ -49,7 +49,7 @@ int main(void) {
     manifest.manifest_version = ABIX_MANIFEST_VERSION;
     manifest.module_abi_version = 1;
 
-    if (manifest.manifest_version != 1u) return 1;
+    if (manifest.manifest_version != ABIX_MANIFEST_VERSION) return 1;
     if (manifest.module_abi_version != 1u) return 2;
     if (manifest.interface_count != 0u) return 3;
 

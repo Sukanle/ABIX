@@ -39,6 +39,11 @@
  *     separately when a consumer needs them;
  *   - Error/Status/Log C++ types.
  *
+ * The compiled slow-path records have their own headers:
+ *   - `SKL/ABIX/Runtime/SearchABI.h` for the hash-index build/lookup;
+ *   - `SKL/ABIX/Binary/BinaryABI.h` for the ELF/Mach-O/PE parser.
+ * Each has its own `abi_version` probe; a consumer checks the ones it uses.
+ *
  * Versioning: `ABIX_C_API_VERSION` is the compile-time surface version. The
  * individual contracts keep their own versions (`ABIX_RUNTIME_ABI_VERSION`,
  * `ABIX_ALLOCATOR_ABI_VERSION`, `ABIX_DOMAIN_API_VERSION`,
@@ -62,14 +67,22 @@
 extern "C" {
 #endif
 
-#define ABIX_C_API_VERSION 1U
+#define ABIX_C_API_VERSION_MAJOR 0
+#define ABIX_C_API_VERSION_MINOR 1
+#define ABIX_C_API_VERSION_PATCH 0
+
+#define ABIX_C_API_VERSION \
+    SKL_ABIX_VERSION_NUMBER(ABIX_C_API_VERSION_MAJOR, ABIX_C_API_VERSION_MINOR, ABIX_C_API_VERSION_PATCH)
+
+#define ABIX_C_API_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(ABIX_C_API_VERSION_MAJOR, ABIX_C_API_VERSION_MINOR, ABIX_C_API_VERSION_PATCH)
 
 #ifdef __cplusplus
 }
 #endif
 
-#if ABIX_C_API_VERSION != 1U
-#  error the C ABI surface version is 1
+#if ABIX_C_API_VERSION != SKL_ABIX_VERSION_NUMBER(0, 1, 0)
+#  error the C ABI surface version is 0.1.0
 #endif
 
 #endif /* SKL_ABIX_CAPI_H */

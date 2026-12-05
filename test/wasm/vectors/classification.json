@@ -1,6 +1,6 @@
 {
   "profile": "abix-wasm/1",
-  "wasm_profile_version": 1,
+  "wasm_profile_version": 100000,
   "fixture": "../fixtures/abix_wasm_fixture.abix",
   "fixture_classification": "safe",
   "fixture_contract_vector": "contract_id.json",

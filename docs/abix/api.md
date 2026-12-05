@@ -83,7 +83,7 @@ v0.6.0 splits the loader stack so a host no longer has to link ABIX's private ru
 
 `loader::Module` owns one OS module reference, copies its path for diagnostics and uses malloc/free unless the caller injects `AllocatorOps`. It is the boost::dll-equivalent layer: it does not promise reload safety, and a symbol is invalid after `close()`.
 
-`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; those stay in the dll layer for large tables.
+`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; the build/lookup algorithm is compiled into `libabix-runtime-search` and called through `Runtime/SearchABI.h` for large tables.
 
 `ABIX::lifetime` publishes one object per slot with an explicit policy. `RcuSlot` (`Lifetime/Rcu.h`) waits for a real grace period and needs the RCU domain at link time; use `ABIX::lifetime_rcu` for it. `RwLockSlot` (`Lifetime/RwLock.h`) uses a shared/exclusive lock, so readers do not serialize and a writer waits. `RefCountSlot` (`Lifetime/RefCount.h`) returns `busy` instead of waiting while a call is active. `UnsafeSlot` (`Lifetime/None.h`) has no protection and is named to make that visible. Only `RcuSlot` is the default `ABIX::dll` path.
 
@@ -196,11 +196,11 @@ ABIX Runtime and AMC core metadata are covered by reproducible self-description 
 
 ### Constants
 
-| Constant                        | Value         | Description                       |
-| ------------------------------- | ------------- | --------------------------------- |
-| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U` | Table magic number for validation |
-| `SKL_ABIX_TABLE_FORMAT_VERSION` | `1U`          | Table format version              |
-| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`      | Hot entry flag                    |
+| Constant                        | Value          | Description                       |
+| ------------------------------- | -------------- | --------------------------------- |
+| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U`  | Table magic number for validation |
+| `SKL_ABIX_TABLE_FORMAT_VERSION` | `0.1.0` packed | Table format version              |
+| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`       | Hot entry flag                    |
 
 ### `runtime::Entry` — Function Table Entry
 
@@ -858,6 +858,8 @@ Register a custom type tag for user type `T`, enabling stable cross-compiler typ
 ## 8. `SKL/ABIX/Runtime/Search.h` — Table Search Functions
 
 **Namespace:** `skl::abix::runtime`
+
+> The hash-index build and lookup algorithms are compiled into `libabix-runtime-search` and exported through `Runtime/SearchABI.h` (`abix_hash_index_build`, `abix_lookup_find_index`, `abix_lookup_find_entry`). This header keeps the shared layout, `constexpr` helpers and inline wrappers. The index is bind/reload-time work; `dll::Function::call` does not cross this ABI. A C consumer can include `SearchABI.h` without any C++ header.
 
 > `LookupResult` now lives in `SKL/ABIX/Contract/Result.h` (`skl::abix::contract::LookupResult`), so the contract layer can inspect a table without including this header. `runtime::LookupResult` is a compatibility alias.
 

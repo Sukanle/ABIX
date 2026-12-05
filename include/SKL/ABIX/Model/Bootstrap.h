@@ -11,9 +11,22 @@
 
 #include <stdint.h>
 
+#include "SKL/ABIX/Util/Version.h"
+
 namespace skl::abix::model {
 
-#define SKL_ABIX_BOOTSTRAP_FORMAT_VERSION 0X1U
+#define SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_MAJOR 0
+#define SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_MINOR 1
+#define SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_PATCH 0
+
+#define SKL_ABIX_BOOTSTRAP_FORMAT_VERSION                                                                     \
+    SKL_ABIX_VERSION_NUMBER(SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_MAJOR, SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_MINOR, \
+        SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_PATCH)
+
+#define SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_STRING                                                                     \
+    SKL_ABIX_VERSION_STRING_TRIPLE(SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_MAJOR, SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_MINOR, \
+        SKL_ABIX_BOOTSTRAP_FORMAT_VERSION_PATCH)
+
 #define SKL_ABIX_BOOTSTRAP_LITTLE_ENDIAN 0X1U
 
 // These records intentionally use only fixed-width fields and a pointer to

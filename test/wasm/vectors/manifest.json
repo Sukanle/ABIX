@@ -1,6 +1,6 @@
 {
   "profile": "abix-wasm/1",
-  "wasm_profile_version": 1,
+  "wasm_profile_version": 100000,
   "endianness": "little",
   "record_layout": "packed",
   "abi_fixture": "../fixtures/abix_wasm_fixture.abix",

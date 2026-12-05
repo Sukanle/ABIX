@@ -31,13 +31,23 @@
 #include <stdint.h>
 
 #include "SKL/ABIX/Util/Config.h"
+#include "SKL/ABIX/Util/Version.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Version of the manifest ABI itself, not of the provider's interfaces. */
-#define ABIX_MANIFEST_VERSION 1u
+#define ABIX_MANIFEST_VERSION_MAJOR 0
+#define ABIX_MANIFEST_VERSION_MINOR 1
+#define ABIX_MANIFEST_VERSION_PATCH 0
+
+#define ABIX_MANIFEST_VERSION \
+    SKL_ABIX_VERSION_NUMBER(ABIX_MANIFEST_VERSION_MAJOR, ABIX_MANIFEST_VERSION_MINOR, ABIX_MANIFEST_VERSION_PATCH)
+
+#define ABIX_MANIFEST_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(  \
+        ABIX_MANIFEST_VERSION_MAJOR, ABIX_MANIFEST_VERSION_MINOR, ABIX_MANIFEST_VERSION_PATCH)
 
 /* The fixed export a provider exposes; the platform export table is only
  * consulted for this symbol. */

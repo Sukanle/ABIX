@@ -114,6 +114,12 @@ public:
     // Whether this deadline is bounded at all (i.e. not `never()`).
     constexpr bool bounded() const noexcept { return _at != 0; }
 
+    // The raw clock reading, for the C ABI. 0 means `never()`.
+    constexpr uint64_t units() const noexcept { return _at; }
+
+    // Reconstruct a deadline from a raw clock reading received over the C ABI.
+    static constexpr Deadline from_units(uint64_t at) noexcept { return Deadline{at}; }
+
     // A `never()` deadline is never expired; a bounded one is once the clock reaches
     // it. Reads the clock, so callers poll it rather than checking it in a hot loop.
     bool expired() const noexcept { return _at != 0 && detail::monotonic_now() >= _at; }
