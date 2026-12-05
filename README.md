@@ -470,6 +470,78 @@ ABIX installs its bundled MICS package by default. Set `-DABIX_INSTALL_BUNDLED_M
 
 The artifact libraries (`format`/`abi`/`metadata`/`tools`) are owned by the standalone AMC package and are exported there as `AMC::format`, `AMC::abi`, `AMC::metadata` and `AMC::tools`.
 
+#### Composable targets (v0.6.0)
+
+The loader, contract and lifetime layers are independent of `libabix-runtime`:
+
+```cmake
+find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime)
+
+# OS module only: dlopen/dlsym, no RCU, no ABIX table, no MICS.
+target_link_libraries(loader_app PRIVATE ABIX::loader)
+
+# Name+sig table view: no OS loader and no runtime support library.
+target_link_libraries(contract_app PRIVATE ABIX::contract)
+
+# rwlock / refcount / none lifetime policies: no runtime link.
+target_link_libraries(lifetime_app PRIVATE ABIX::lifetime)
+
+# RcuSlot additionally needs the process-wide RCU domain.
+target_link_libraries(rcu_lifetime_app PRIVATE ABIX::lifetime_rcu)
+
+# Full dll::Object / dll::Function layer (still the default).
+target_link_libraries(app PRIVATE ABIX::dll)
+```
+
+```cpp
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *fn = reinterpret_cast<int (*)(int, int)>(module->symbol("add"));
+if (fn) return fn(1, 2);
+```
+
+`ABIX::loader` is a boost::dll-equivalent layer: it does **not** promise reload safety, and modules / symbols are invalid after `close()`. `ABIX::contract` borrows a table and never owns or unloads a module. `ABIX::dll` keeps the existing RCU-protected `dll::Object` semantics and now uses the same OS loader and contract view internally.
+
+The middle layer is loader + contract:
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+`View` is non-owning: keep the module open for as long as the table or any resolved entry is used.
+
+`ABIX::lifetime` provides the same publish/acquire/reclaim shape for four policies:
+
+| Header                | Policy         | Reload/unload safety                            |
+| --------------------- | -------------- | ----------------------------------------------- |
+| `Lifetime/Rcu.h`      | `RcuSlot`      | Full grace period; update waits, then reclaims  |
+| `Lifetime/RwLock.h`   | `RwLockSlot`   | Full; writer blocks until current readers leave |
+| `Lifetime/RefCount.h` | `RefCountSlot` | Fails with `busy` while any call is active      |
+| `Lifetime/None.h`     | `UnsafeSlot`   | None; the caller owns all synchronisation       |
+
+`RcuSlot` includes `RCU/Domain.h` and therefore needs the RCU domain at link time: use `ABIX::lifetime_rcu` (which adds `ABIX::runtime`), or link the runtime yourself. The other three headers link nothing beyond `ABIX::lifetime`. `ABIX::dll` still uses the RCU path and keeps `dll::Object`'s existing semantics.
+
+> **MICS 0.6.0 baseline:** the bundled MICS descriptors (`FieldInfo` / `FnInfo` / `BaseInfo`) changed layout and `cc::tag` moved to `SKL/ABIX/Util/AbiHash.h`. Rebuild every plugin and generated host against the same MICS revision; do not mix old descriptors with the new ones. `ABIX::loader` and `ABIX::contract` do not depend on MICS reflection.
+
 ### Try it
 
 Build and install AMC separately first (see the [AMC repository](https://github.com/Sukanle/AMC)), then use `amc`:

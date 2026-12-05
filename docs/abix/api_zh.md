@@ -9,6 +9,7 @@
 <summary>目录</summary>
 
 - [架构概览](#架构概览)
+- [可组合的 loader 与 contract（v0.6.0）](#可组合的-loader-与-contractv060)
 - [ABI 元数据运行时与 AMC](#abi-元数据运行时与-amc)
 - [1. `SKL/ABIX/Util/Config.h` — 平台检测与核心枚举](#1-abixutilconfigh--平台检测与核心枚举)
 - [2. `SKL/ABIX/Runtime/Type.h` — 核心类型](#2-abixruntimetypeh--核心类型)
@@ -65,6 +66,49 @@ flowchart TB
 
     D --- D3["*_dll_ptr<br/>智能指针体系"]
 ```
+
+## 可组合的 loader 与 contract（v0.6.0）
+
+v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再被迫链接 ABIX 的私有 runtime。
+
+| 目标             | 提供                                                        | 不依赖                                                            |
+| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| `ABIX::loader`   | `loader::Module`、`loader::Options`、`loader::AllocatorOps` | RCU、ABIX 表、MICS、`libabix-runtime`                             |
+| `ABIX::contract` | `contract::View`、`AbixTableView`、`NullContract`           | OS loader、RCU、`libabix-runtime`                                 |
+| `ABIX::lifetime` | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`       | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
+| `ABIX::dll`      | `dll::Object`、`dll::Function`、RCU 生命周期                | —                                                                 |
+| `ABIX::runtime`  | allocator、domain 与进程级状态                              | OS loader、ABIX 表                                                |
+| `ABIX::ABIX`     | dll 层与 runtime 的伞形目标                                 | —                                                                 |
+
+`loader::Module` 持有一个 OS 模块引用，复制路径用于诊断；默认使用 malloc/free，调用方可以注入 `AllocatorOps`。它等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后符号失效。
+
+`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`，它们留在 dll 层供大表使用。
+
+`ABIX::lifetime` 为每个 slot 发布一个对象，并显式选择策略。`RcuSlot`（`Lifetime/Rcu.h`）等待真正的 grace period，链接时需要 RCU domain，使用 `ABIX::lifetime_rcu`。`RwLockSlot`（`Lifetime/RwLock.h`）使用共享/独占锁，读者之间不串行，writer 等待。`RefCountSlot`（`Lifetime/RefCount.h`）在调用活跃时返回 `busy`，不等待。`UnsafeSlot`（`Lifetime/None.h`）没有保护，命名即提示风险。只有 `RcuSlot` 是 `ABIX::dll` 的默认路径。
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+现有 `dll::Object` API 不变；内部已改为通过 `loader::Module` 加载，并通过同一 OS 层解析 raw 符号。
 
 ## ABI 元数据运行时与 AMC
 
@@ -825,6 +869,8 @@ constexpr sig_t int_sig = type_sig<int>();
 ## 8. `SKL/ABIX/Runtime/Search.h` — 表查找函数
 
 **命名空间：** `skl::abix`
+
+> `LookupResult` 现在定义在 `SKL/ABIX/Contract/Result.h`（`skl::abix::contract::LookupResult`），contract 层无需 include 本头文件即可检查表。`runtime::LookupResult` 是兼容别名。
 
 ### `runtime::LookupResult` 枚举
 

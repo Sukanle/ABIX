@@ -2,6 +2,30 @@
 
 All notable changes to ABIX are recorded here. Older releases are available in the GitHub release history.
 
+## v0.6.0 — Composable loader and MICS 0.6.0 baseline (unreleased)
+
+### Added
+
+- `ABIX::loader`: a header-only OS module layer (`SKL/ABIX/Loader/Module.h`) with `loader::Module::open` / `symbol` / `close`, movable ownership, a diagnostic path copy and `loader::Options { lazy, global, nodelete }`. It links only the platform loader and does not include RCU, the ABIX table, MICS or `libabix-runtime`.
+- `loader::AllocatorOps` plus a default malloc/free pair; a host can inject its own allocation policy without installing the process-wide ABIX allocator.
+- `ABIX::contract`: `contract::View`, `AbixTableView`, `NullContract` and `Contract/Result.h`. `View` borrows an exported table and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`, but does not include `Runtime/Search.h`, `Util/Mem.h` or the runtime support library. `runtime::LookupResult` remains an alias of `contract::LookupResult`.
+- `ABIX::dll` composes loader + contract + runtime for `dll::Object` / `dll::Function`; `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::dll` are installed as separate CMake components (`find_package(ABIX COMPONENTS loader contract lifetime)`).
+- `ABIX::lifetime` provides four explicit publish/acquire/reclaim policies: `RcuSlot` (full grace period, `Lifetime/Rcu.h`), `RwLockSlot` (shared/exclusive lock, `Lifetime/RwLock.h`), `RefCountSlot` (reload returns `busy` while a call is active, `Lifetime/RefCount.h`) and `UnsafeSlot` (caller-managed, `Lifetime/None.h`). `ABIX::lifetime_rcu` adds the RCU domain for `RcuSlot`; the other three headers link only `ABIX::lifetime`.
+- `dll::Object` now loads through `loader::Module` and resolves raw symbols through the same OS layer; `dll::Function` resolves through `contract::View` when no hash index is present and keeps the indexed path for large tables. The public `dll::Object` API and `.abix` format are unchanged.
+- Independent link tests (`abix-loader-link-only`, `abix-contract-link-only`, `abix-lifetime-link-only`) and an `ldd`/`otool` check proving none of those consumers pulls in `libabix-runtime`.
+- The package test now builds a loader-only and a contract-only consumer from the installed package.
+- MICS 0.6.0 baseline: rich `FieldInfo` / `FnInfo` / `BaseInfo` descriptors, `SKL_RFD_AUTO` under `MICS_STD_REFLECTION=ON`, macro-vs-std conformance coverage, and ABIX-owned `SKL/ABIX/Util/AbiHash.h`. MICS no longer defines `cc::tag`.
+
+### Fixed
+
+- `contract::View` now continues scanning when an entry has the same name but another version, and reports `version_mismatch` only when no compatible version exists. The `version_dll` fixture's v1.0/v2.0 `log` entries coexist again; the previous early return made the v2 lookup fail.
+
+### Breaking (dependency)
+
+- MICS `FieldInfo` / `FnInfo` / `BaseInfo` layouts changed. All ABIX consumers, plugins and AMC-generated hosts must be rebuilt against the same MICS revision; old descriptors cannot be mixed with new ones.
+- `cc::tag` and the ABIX hash helpers moved from MICS to `SKL/ABIX/Util/AbiHash.h`. External code that used `skl::mics::cc::tag` must use `skl::abix::cc::tag`. Hash values are unchanged and covered by the existing golden tests.
+- `register_dll_table` is an explicit deprecated no-op instead of a silent success.
+
 ## v0.5.0 — Loader API cleanup and raw mode (2026-12-05)
 
 ### Breaking

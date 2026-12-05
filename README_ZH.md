@@ -470,6 +470,78 @@ ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时�
 
 artifact 库（`format`/`abi`/`metadata`/`tools`）属于独立的 AMC package，在 AMC 中以 `AMC::format`、`AMC::abi`、`AMC::metadata`、`AMC::tools` 导出。
 
+#### 可组合目标（v0.6.0）
+
+loader、contract 与 lifetime 层不依赖 `libabix-runtime`：
+
+```cmake
+find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime)
+
+# 只取 OS 模块层：dlopen/dlsym，不引入 RCU、ABIX 表或 MICS。
+target_link_libraries(loader_app PRIVATE ABIX::loader)
+
+# 只取 name+sig 表视图：不依赖 OS loader，也不依赖 runtime 支持库。
+target_link_libraries(contract_app PRIVATE ABIX::contract)
+
+# rwlock / refcount / none 生命周期策略：不链接 runtime。
+target_link_libraries(lifetime_app PRIVATE ABIX::lifetime)
+
+# RcuSlot 还需要进程级 RCU domain。
+target_link_libraries(rcu_lifetime_app PRIVATE ABIX::lifetime_rcu)
+
+# 完整的 dll::Object / dll::Function 层（仍然是默认用法）。
+target_link_libraries(app PRIVATE ABIX::dll)
+```
+
+```cpp
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *fn = reinterpret_cast<int (*)(int, int)>(module->symbol("add"));
+if (fn) return fn(1, 2);
+```
+
+`ABIX::loader` 等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后模块与符号失效。`ABIX::contract` 只借用表，不拥有、也不卸载模块。`ABIX::dll` 保持现有 RCU 保护的 `dll::Object` 语义，并在内部复用同一个 OS loader 与 contract view。
+
+中间层是 loader + contract：
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+`View` 是非拥有视图：只要还会使用表或解析出的 entry，就必须保持模块打开。
+
+`ABIX::lifetime` 用同一套 publish/acquire/reclaim 形状提供四种策略：
+
+| 头文件                | 策略           | reload/unload 安全性              |
+| --------------------- | -------------- | --------------------------------- |
+| `Lifetime/Rcu.h`      | `RcuSlot`      | 完整 grace period；更新等待后回收 |
+| `Lifetime/RwLock.h`   | `RwLockSlot`   | 完整；writer 等待当前读者离开     |
+| `Lifetime/RefCount.h` | `RefCountSlot` | 有活跃调用时返回 `busy`，不等待   |
+| `Lifetime/None.h`     | `UnsafeSlot`   | 无保护；同步完全由调用方负责      |
+
+`RcuSlot` 会 include `RCU/Domain.h`，因此链接时需要 RCU domain：使用 `ABIX::lifetime_rcu`（会引入 `ABIX::runtime`），或自行链接 runtime。其余三个头文件只需要 `ABIX::lifetime`。`ABIX::dll` 仍然使用 RCU 路径，`dll::Object` 语义不变。
+
+> **MICS 0.6.0 基线：** 随包的 MICS 描述符（`FieldInfo` / `FnInfo` / `BaseInfo`）布局已变化，`cc::tag` 已迁到 `SKL/ABIX/Util/AbiHash.h`。所有插件与生成代码宿主必须使用同一 MICS 版本重新编译，禁止新旧描述符混用。`ABIX::loader` 与 `ABIX::contract` 不依赖 MICS 反射。
+
 ### 试用
 
 先独立构建并安装 AMC（见 [AMC 仓库](https://github.com/Sukanle/AMC)），再使用 `amc`：

@@ -9,6 +9,7 @@
 <summary>Contents</summary>
 
 - [Architecture Overview](#architecture-overview)
+- [Composable loader and contract (v0.6.0)](#composable-loader-and-contract-v060)
 - [ABI Metadata Runtime and AMC](#abi-metadata-runtime-and-amc)
 - [1. `SKL/ABIX/Util/Config.h` — Platform Detection & Core Enums](#1-abixutilconfigh--platform-detection--core-enums)
 - [2. `SKL/ABIX/Runtime/Type.h` — Core Types](#2-abixruntimetypeh--core-types)
@@ -65,6 +66,49 @@ flowchart TB
 
     D --- D3["*_dll_ptr<br/>Smart Pointer System"]
 ```
+
+## Composable loader and contract (v0.6.0)
+
+v0.6.0 splits the loader stack so a host no longer has to link ABIX's private runtime just to call `dlopen + dlsym`:
+
+| Target           | Provides                                                    | Does not depend on                                                                |
+| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `ABIX::loader`   | `loader::Module`, `loader::Options`, `loader::AllocatorOps` | RCU, ABIX table, MICS, `libabix-runtime`                                          |
+| `ABIX::contract` | `contract::View`, `AbixTableView`, `NullContract`           | OS loader, RCU, `libabix-runtime`                                                 |
+| `ABIX::lifetime` | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`       | RCU/table/OS loader; use `ABIX::lifetime_rcu` for RCU, the others need no runtime |
+| `ABIX::dll`      | `dll::Object`, `dll::Function`, RCU lifetime                | —                                                                                 |
+| `ABIX::runtime`  | allocator, domain and process-wide state                    | OS loader, ABIX table                                                             |
+| `ABIX::ABIX`     | umbrella over the dll layer and runtime                     | —                                                                                 |
+
+`loader::Module` owns one OS module reference, copies its path for diagnostics and uses malloc/free unless the caller injects `AllocatorOps`. It is the boost::dll-equivalent layer: it does not promise reload safety, and a symbol is invalid after `close()`.
+
+`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; those stay in the dll layer for large tables.
+
+`ABIX::lifetime` publishes one object per slot with an explicit policy. `RcuSlot` (`Lifetime/Rcu.h`) waits for a real grace period and needs the RCU domain at link time; use `ABIX::lifetime_rcu` for it. `RwLockSlot` (`Lifetime/RwLock.h`) uses a shared/exclusive lock, so readers do not serialize and a writer waits. `RefCountSlot` (`Lifetime/RefCount.h`) returns `busy` instead of waiting while a call is active. `UnsafeSlot` (`Lifetime/None.h`) has no protection and is named to make that visible. Only `RcuSlot` is the default `ABIX::dll` path.
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+The existing `dll::Object` API is unchanged; internally it now loads through `loader::Module` and resolves raw symbols through the same OS layer.
 
 ## ABI Metadata Runtime and AMC
 
@@ -811,6 +855,8 @@ Register a custom type tag for user type `T`, enabling stable cross-compiler typ
 ## 8. `SKL/ABIX/Runtime/Search.h` — Table Search Functions
 
 **Namespace:** `skl::abix::runtime`
+
+> `LookupResult` now lives in `SKL/ABIX/Contract/Result.h` (`skl::abix::contract::LookupResult`), so the contract layer can inspect a table without including this header. `runtime::LookupResult` is a compatibility alias.
 
 ### `runtime::LookupResult` Enum
 
