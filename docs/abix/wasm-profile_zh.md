@@ -4,7 +4,7 @@
   English · <a href="wasm-profile.md">中文</a>
 </p>
 
-> **状态：ABIX 0.4.x 只写规范。** 本文定义 WebAssembly 的受限投影 profile，不新增 target、不新增 `.abix` section、不新增公开头文件/符号、不引入 runtime 依赖、不实现 codec 库。`.abix` 格式仍为 `400000`，`ABIX_RUNTIME_ABI_VERSION` 仍为 `2`，`target.pointer_bits` 仍为 `64`。
+> **状态：ABIX 0.6.0 profile + 最小 API。** WASM 仍是 profile，不是 ABIX target：`.abix` 保持 `400000`，`ABIX_RUNTIME_ABI_VERSION` 保持 `2`，`target.pointer_bits` 保持 `64`。0.6.0 增加 header-only `ABIX::wasm` 层（`WASM/ABI.h`、`WASM/Codec.h`、`WASM/Contract.h`）、`.wasmcontract/1` schema 与 canonical `wasm_contract_id`，不引入 runtime/MICS 依赖，也不把 profile 嵌入 `.abix`。
 
 ## 1. 定位：profile 不是 target
 
@@ -325,32 +325,33 @@ id         = hash(input)          // hash_algorithm 取自 .abix header
 ## 7. AMC / EPCD 锁步
 
 - `amc generate -l wasm` 只消费本 profile，不重新定义 ABIX 语义，不成为 runtime 依赖。
-- AMC 输出 `.wasmcontract`、Rust guest SDK、host bridge 骨架。`.wasmcontract` 的正式 schema 是 v0.5.0 的事项；v0.4.x 固定它必须满足的规则和 vectors。
+- AMC 输出 `.wasmcontract`、Rust guest SDK、host bridge 骨架。正式 schema 与 canonical body 见 [`wasm-contract_zh.md`](wasm-contract_zh.md)；本文固定这些产物必须满足的值 profile。
 - 业务错误使用 EPCD `{DomainId, ErrorValue}`；ABIX 不 include EPCD，也不新增 EPCD 依赖。
-- host bridge 是普通 64 位 ABIX 消费者，使用现有 C ABI，不要求 ABIX 新增公开 API。
+- host bridge 是普通 64 位 ABIX 消费者，使用现有 C ABI，也可以链接 header-only `ABIX::wasm` codec。
 - AMC 侧对应计划是 `memory/plan-wasm-v0.5.x-v0.6.0.md`；AMC 已引用 ABIX `memory/plan-v0.4.x.md` §14 作为输入。
 
-这就是锁步契约：ABIX 拥有 profile 和 vectors，AMC 拥有 generator 和 `.wasmcontract` schema，EPCD 拥有错误身份，bridge 拥有双向映射。
+这就是锁步契约：ABIX 拥有 profile、vectors、canonical id 与 codec；AMC 拥有 generator 和 `.wasmcontract` 产物，EPCD 拥有错误身份，bridge 拥有双向映射。
 
 ## 8. conformance vectors
 
 固定数据在 [`test/wasm/`](../../test/wasm/README.md)：
 
 - `fixtures/abix_wasm_fixture.abix` 是 AMC 0.4.0 从 `fixtures/wasm_fixture.abic.toml` 生成的 format `400000` artifact；
-- `vectors/manifest.json` 固定 scalar、string、span、record、tuple、handle、 error、interface、event 编码；
+- `vectors/manifest.json` 固定 scalar、string、span、record、tuple、handle、error、interface、event 编码；
 - `vectors/rejections.json` 固定 fail-closed 诊断 id；
-- `check_vectors.py` 校验 `.bin` 与 manifest 一致，并检查 `.abix` header。它没有 runtime 依赖，也不接入 CMake 或 `ctest`。
+- `vectors/contract_id.json` 固定 canonical contract id 算法与参考 body；
+- `vectors/classification.json` 固定 fixture 的 safe 分类与 unsafe 构造集合；
+- `check_vectors.py` 校验 `.bin`、contract id 与 `.abix` header，并作为 `abix-wasm-vectors` 接入 `ctest`。
 
-## 9. 0.4.x 明确不做
+`ABIX::wasm`（`WASM/ABI.h`、`WASM/Codec.h`、`WASM/Contract.h`）由 `abix-wasm-codec` 和 no-runtime 链接检查覆盖。
+
+## 9. 0.6.0 明确不做
 
 - 不加 `wasm32` target triple，不把 `pointer_bits` 改成 `32`；
 - 不加 `.abix` `WASM_PROFILE` section，不 bump `SKL_ABIX_FORMAT_VERSION`；
-- 不新增 `abix_wasm_*` 公开头文件/符号；
-- 不实现 canonical encoder/decoder 库（AMC 可在自己的树里原型）；
-- 不改 `abix_owner_handle` / `abix_lease_api` / runtime；
-- 不引入 EPCD 依赖，不 include EPCD header。
-
-对应的 API/格式工作留给 0.5.0：`abix-wasm` canonical 类型、`abix_wasm_classify` / `encode` / `decode`、正式 `.wasmcontract` schema，以及是否把 profile 嵌入 `.abix` 的决策。
+- 不引入 EPCD 依赖，不 include EPCD header；
+- 不在 ABIX 内实现 WAMR/wasmtime 集成、bridge/handle table 或 guest SDK generator；
+- 0.6.0 不做完整 `.abix` classifier：`abix_wasm_classify` 仍为可选，AMC 可以继续使用本地 classifier，直到共享实现落地。
 
 ## 10. 不变量与风险
 

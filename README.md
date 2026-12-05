@@ -475,7 +475,7 @@ The artifact libraries (`format`/`abi`/`metadata`/`tools`) are owned by the stan
 The loader, contract and lifetime layers are independent of `libabix-runtime`:
 
 ```cmake
-find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime)
+find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)
 
 # OS module only: dlopen/dlsym, no RCU, no ABIX table, no MICS.
 target_link_libraries(loader_app PRIVATE ABIX::loader)
@@ -485,6 +485,9 @@ target_link_libraries(contract_app PRIVATE ABIX::contract)
 
 # rwlock / refcount / none lifetime policies: no runtime link.
 target_link_libraries(lifetime_app PRIVATE ABIX::lifetime)
+
+# WASM canonical values, codec and contract id: no runtime/MICS.
+target_link_libraries(wasm_bridge PRIVATE ABIX::wasm)
 
 # RcuSlot additionally needs the process-wide RCU domain.
 target_link_libraries(rcu_lifetime_app PRIVATE ABIX::lifetime_rcu)
@@ -539,6 +542,8 @@ if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
 | `Lifetime/None.h`     | `UnsafeSlot`   | None; the caller owns all synchronisation       |
 
 `RcuSlot` includes `RCU/Domain.h` and therefore needs the RCU domain at link time: use `ABIX::lifetime_rcu` (which adds `ABIX::runtime`), or link the runtime yourself. The other three headers link nothing beyond `ABIX::lifetime`. `ABIX::dll` still uses the RCU path and keeps `dll::Object`'s existing semantics.
+
+`ABIX::wasm` is the C11/C++17 WASM profile surface: `WASM/ABI.h` defines the canonical value shapes and `abix_wasm_check_contract`; `WASM/Codec.h` provides allocation-free encode/decode for scalars, strings, spans, POD, handles, errors, interfaces and events; `WASM/Contract.h` provides `abix_wasm_contract_id` over the canonical `.wasmcontract` body. It links no runtime or MICS. See [`docs/abix/wasm-profile.md`](docs/abix/wasm-profile.md) and [`docs/abix/wasm-contract.md`](docs/abix/wasm-contract.md).
 
 > **MICS 0.6.0 baseline:** the bundled MICS descriptors (`FieldInfo` / `FnInfo` / `BaseInfo`) changed layout and `cc::tag` moved to `SKL/ABIX/Util/AbiHash.h`. Rebuild every plugin and generated host against the same MICS revision; do not mix old descriptors with the new ones. `ABIX::loader` and `ABIX::contract` do not depend on MICS reflection.
 

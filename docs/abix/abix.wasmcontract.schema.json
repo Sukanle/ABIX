@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abix.dev/schema/abix.wasmcontract/1",
+  "title": "ABIX WASM contract sidecar",
+  "description": "abix.wasmcontract/1. The JSON is a tooling representation; wasm_contract_id is computed over the canonical binary body defined in docs/abix/wasm-contract.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "wasm_profile_version",
+    "wasm_contract_version",
+    "host_abi_id",
+    "host_image_id",
+    "wasm_contract_id",
+    "guest_pointer_bits",
+    "types",
+    "functions",
+    "interfaces",
+    "events"
+  ],
+  "properties": {
+    "schema": {
+      "const": "abix.wasmcontract/1"
+    },
+    "wasm_profile_version": {
+      "const": 1
+    },
+    "wasm_contract_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "host_abi_id": {
+      "$ref": "#/$defs/hash128"
+    },
+    "host_image_id": {
+      "$ref": "#/$defs/hash128"
+    },
+    "wasm_contract_id": {
+      "$ref": "#/$defs/hash128"
+    },
+    "guest_pointer_bits": {
+      "const": 32
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/type"
+      }
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/function"
+      }
+    },
+    "interfaces": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/interface"
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    }
+  },
+  "$defs": {
+    "hash128": {
+      "type": "string",
+      "description": "lo:hi, each a 0x-prefixed 64-bit hexadecimal value.",
+      "pattern": "^0x[0-9a-fA-F]{1,16}:0x[0-9a-fA-F]{1,16}$"
+    },
+    "type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type_id", "canonical_size", "fields"],
+      "properties": {
+        "type_id": {
+          "$ref": "#/$defs/hash128"
+        },
+        "canonical_size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type_id", "canonical_offset"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type_id": {
+          "$ref": "#/$defs/hash128"
+        },
+        "canonical_offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "function": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "signature", "parameters", "return_type"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "signature": {
+          "$ref": "#/$defs/hash128"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hash128"
+          }
+        },
+        "return_type": {
+          "$ref": "#/$defs/hash128"
+        }
+      }
+    },
+    "interface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "methods"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/hash128"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/method"
+          }
+        }
+      }
+    },
+    "method": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "name", "signature"],
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "signature": {
+          "$ref": "#/$defs/hash128"
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "name", "payload_type", "entry"],
+      "properties": {
+        "event_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "payload_type": {
+          "$ref": "#/$defs/hash128"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -475,7 +475,7 @@ artifact 库（`format`/`abi`/`metadata`/`tools`）属于独立的 AMC package�
 loader、contract 与 lifetime 层不依赖 `libabix-runtime`：
 
 ```cmake
-find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime)
+find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)
 
 # 只取 OS 模块层：dlopen/dlsym，不引入 RCU、ABIX 表或 MICS。
 target_link_libraries(loader_app PRIVATE ABIX::loader)
@@ -485,6 +485,9 @@ target_link_libraries(contract_app PRIVATE ABIX::contract)
 
 # rwlock / refcount / none 生命周期策略：不链接 runtime。
 target_link_libraries(lifetime_app PRIVATE ABIX::lifetime)
+
+# WASM canonical 值、codec 与 contract id：不链接 runtime/MICS。
+target_link_libraries(wasm_bridge PRIVATE ABIX::wasm)
 
 # RcuSlot 还需要进程级 RCU domain。
 target_link_libraries(rcu_lifetime_app PRIVATE ABIX::lifetime_rcu)
@@ -539,6 +542,8 @@ if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
 | `Lifetime/None.h`     | `UnsafeSlot`   | 无保护；同步完全由调用方负责      |
 
 `RcuSlot` 会 include `RCU/Domain.h`，因此链接时需要 RCU domain：使用 `ABIX::lifetime_rcu`（会引入 `ABIX::runtime`），或自行链接 runtime。其余三个头文件只需要 `ABIX::lifetime`。`ABIX::dll` 仍然使用 RCU 路径，`dll::Object` 语义不变。
+
+`ABIX::wasm` 是 C11/C++17 的 WASM profile 表面：`WASM/ABI.h` 定义 canonical 值形状与 `abix_wasm_check_contract`；`WASM/Codec.h` 提供无分配的 scalar、string、span、POD、handle、error、interface、event encode/decode；`WASM/Contract.h` 提供 canonical `.wasmcontract` body 的 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`docs/abix/wasm-profile_zh.md`](docs/abix/wasm-profile_zh.md) 与 [`docs/abix/wasm-contract_zh.md`](docs/abix/wasm-contract_zh.md)。
 
 > **MICS 0.6.0 基线：** 随包的 MICS 描述符（`FieldInfo` / `FnInfo` / `BaseInfo`）布局已变化，`cc::tag` 已迁到 `SKL/ABIX/Util/AbiHash.h`。所有插件与生成代码宿主必须使用同一 MICS 版本重新编译，禁止新旧描述符混用。`ABIX::loader` 与 `ABIX::contract` 不依赖 MICS 反射。
 

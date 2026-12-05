@@ -76,6 +76,7 @@ v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再�
 | `ABIX::loader`   | `loader::Module`、`loader::Options`、`loader::AllocatorOps` | RCU、ABIX 表、MICS、`libabix-runtime`                             |
 | `ABIX::contract` | `contract::View`、`AbixTableView`、`NullContract`           | OS loader、RCU、`libabix-runtime`                                 |
 | `ABIX::lifetime` | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`       | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
+| `ABIX::wasm`     | `WASM/ABI.h`、`WASM/Codec.h`、`WASM/Contract.h`             | runtime、MICS、OS loader、ABIX 表                                 |
 | `ABIX::dll`      | `dll::Object`、`dll::Function`、RCU 生命周期                | —                                                                 |
 | `ABIX::runtime`  | allocator、domain 与进程级状态                              | OS loader、ABIX 表                                                |
 | `ABIX::ABIX`     | dll 层与 runtime 的伞形目标                                 | —                                                                 |
@@ -85,6 +86,8 @@ v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再�
 `contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`，它们留在 dll 层供大表使用。
 
 `ABIX::lifetime` 为每个 slot 发布一个对象，并显式选择策略。`RcuSlot`（`Lifetime/Rcu.h`）等待真正的 grace period，链接时需要 RCU domain，使用 `ABIX::lifetime_rcu`。`RwLockSlot`（`Lifetime/RwLock.h`）使用共享/独占锁，读者之间不串行，writer 等待。`RefCountSlot`（`Lifetime/RefCount.h`）在调用活跃时返回 `busy`，不等待。`UnsafeSlot`（`Lifetime/None.h`）没有保护，命名即提示风险。只有 `RcuSlot` 是 `ABIX::dll` 的默认路径。
+
+`ABIX::wasm` 是 header-only WASM profile 表面。`WASM/ABI.h` 携带 C 值形状与 `abix_wasm_check_contract`；`WASM/Codec.h` 编解码 canonical scalar、string、span、POD、handle、error、interface、event；`WASM/Contract.h` 在 canonical `.wasmcontract` body 上计算 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`wasm-profile_zh.md`](wasm-profile_zh.md) 与 [`wasm-contract_zh.md`](wasm-contract_zh.md)。
 
 ```cpp
 #include "SKL/ABIX/Contract/View.h"

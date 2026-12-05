@@ -13,7 +13,10 @@ All notable changes to ABIX are recorded here. Older releases are available in t
 - `ABIX::lifetime` provides four explicit publish/acquire/reclaim policies: `RcuSlot` (full grace period, `Lifetime/Rcu.h`), `RwLockSlot` (shared/exclusive lock, `Lifetime/RwLock.h`), `RefCountSlot` (reload returns `busy` while a call is active, `Lifetime/RefCount.h`) and `UnsafeSlot` (caller-managed, `Lifetime/None.h`). `ABIX::lifetime_rcu` adds the RCU domain for `RcuSlot`; the other three headers link only `ABIX::lifetime`.
 - `dll::Object` now loads through `loader::Module` and resolves raw symbols through the same OS layer; `dll::Function` resolves through `contract::View` when no hash index is present and keeps the indexed path for large tables. The public `dll::Object` API and `.abix` format are unchanged.
 - Independent link tests (`abix-loader-link-only`, `abix-contract-link-only`, `abix-lifetime-link-only`) and an `ldd`/`otool` check proving none of those consumers pulls in `libabix-runtime`.
-- The package test now builds a loader-only and a contract-only consumer from the installed package.
+- The package test now builds a loader-only, a contract-only, a lifetime-only and a wasm-only consumer from the installed package.
+- `ABIX::wasm`: C11/C++17 headers for the WASM profile v1 (`WASM/ABI.h`, `WASM/Codec.h`, `WASM/Contract.h`). They define the canonical value shapes, `abix_wasm_check_contract`, allocation-free encode/decode for scalars, strings, spans, POD, handles, errors, interfaces and events, and the canonical `abix_wasm_contract_id`. The target links no runtime and no MICS.
+- `abix.wasmcontract/1`: canonical big-endian contract body, `ABIX_WASM_CONTRACT_DOMAIN`, the JSON Schema in `docs/abix/abix.wasmcontract.schema.json`, and vector files for contract ids and classification. `abix-wasm-codec`, `abix-wasm-vectors` and the no-runtime link check are wired into `ctest`.
+- `abix_wasm_classify` (full `.abix` classifier) remains an optional P2 item; AMC can keep its local classifier until the shared implementation lands.
 - MICS 0.6.0 baseline: rich `FieldInfo` / `FnInfo` / `BaseInfo` descriptors, `SKL_RFD_AUTO` under `MICS_STD_REFLECTION=ON`, macro-vs-std conformance coverage, and ABIX-owned `SKL/ABIX/Util/AbiHash.h`. MICS no longer defines `cc::tag`.
 
 ### Fixed
