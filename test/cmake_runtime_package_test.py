@@ -131,7 +131,7 @@ def main() -> int:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_runtime_consumer LANGUAGES C CXX)\n"
-                "find_package(ABIX 0.7.0 CONFIG REQUIRED)\n"
+                "find_package(ABIX 0.6.0 CONFIG REQUIRED)\n"
                 'if(NOT EXISTS "${ABIX_OWNER_HANDLE_JSON}")\n'
                 '  message(FATAL_ERROR "missing ABIX owner handle metadata: ${ABIX_OWNER_HANDLE_JSON}")\n'
                 "endif()\n"
@@ -263,7 +263,7 @@ def main() -> int:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_composed_consumer LANGUAGES CXX)\n"
-                "find_package(ABIX 0.7.0 CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)\n"
+                "find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)\n"
                 "add_executable(loader_consumer loader.cpp)\n"
                 "target_link_libraries(loader_consumer PRIVATE ABIX::loader)\n"
                 "add_executable(contract_consumer contract.cpp)\n"
@@ -354,11 +354,12 @@ def main() -> int:
         run([os.path.join(composed, "build", "wasm_consumer")], env=composed_env)
         print("  [PASS] ABIX::loader, ABIX::contract, ABIX::lifetime and ABIX::wasm are independently consumable")
 
-        # 0.7.0 is the compiled-runtime break boundary. SameMinorVersion accepts
-        # 0.7.x and rejects the previous 0.6.x line and future 0.8.x requests.
+        # 0.6.0 is the super-refactor break boundary. SameMinorVersion accepts
+        # 0.6.x and rejects the previous 0.5.x line and future 0.7.x/0.8.x
+        # requests.
         if not expect_version_rejected(cmake, prefix, "0.5.1", work, args.cxx):
             return 1
-        if not expect_version_rejected(cmake, prefix, "0.6.0", work, args.cxx):
+        if not expect_version_rejected(cmake, prefix, "0.7.0", work, args.cxx):
             return 1
         if not expect_version_rejected(cmake, prefix, "0.8.0", work, args.cxx):
             return 1

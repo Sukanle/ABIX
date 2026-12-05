@@ -78,15 +78,14 @@
 // The digits carry no `U` suffix: the stringification below turns them into the
 // version string verbatim.
 #define SKL_ABIX_VERSION_MAJOR 0
-#define SKL_ABIX_VERSION_MINOR 7
+#define SKL_ABIX_VERSION_MINOR 6
 #define SKL_ABIX_VERSION_PATCH 0
 
 #define SKL_ABIX_PROJECT_VERSION \
     SKL_ABIX_VERSION_NUMBER(SKL_ABIX_VERSION_MAJOR, SKL_ABIX_VERSION_MINOR, SKL_ABIX_VERSION_PATCH)
 
-#define SKL_ABIX_PROJECT_VERSION_STRING        \
-    SKL_ABIX_STRINGIFY(SKL_ABIX_VERSION_MAJOR) \
-    "." SKL_ABIX_STRINGIFY(SKL_ABIX_VERSION_MINOR) "." SKL_ABIX_STRINGIFY(SKL_ABIX_VERSION_PATCH)
+#define SKL_ABIX_PROJECT_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(SKL_ABIX_VERSION_MAJOR, SKL_ABIX_VERSION_MINOR, SKL_ABIX_VERSION_PATCH)
 
 // `.abix` container format generation. Restarted at 0.4.0; the previous
 // `u16` counter is no longer read or written. Bump the patch when the container
