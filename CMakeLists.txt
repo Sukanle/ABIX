@@ -579,6 +579,13 @@ target_include_directories(
 set_target_properties(abix-lifetime PROPERTIES EXPORT_NAME lifetime)
 add_library(ABIX::lifetime ALIAS abix-lifetime)
 
+add_library(abix-wasm INTERFACE)
+target_compile_features(abix-wasm INTERFACE c_std_11 cxx_std_17)
+target_include_directories(
+    abix-wasm INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(abix-wasm PROPERTIES EXPORT_NAME wasm)
+add_library(ABIX::wasm ALIAS abix-wasm)
+
 # Convenience target for Lifetime/Rcu.h, whose inline code calls into the
 # process-wide RCU domain. The other lifetime headers do not need this.
 add_library(abix-lifetime-rcu INTERFACE)
@@ -841,7 +848,7 @@ if(ABIX_INSTALL)
     # loader-only or contract-only consumer must not load the runtime/dll
     # targets, whose interfaces reference MICS.
     install(
-        TARGETS abix-loader abix-contract abix-lifetime
+        TARGETS abix-loader abix-contract abix-lifetime abix-wasm
         EXPORT ABIXComposableTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
