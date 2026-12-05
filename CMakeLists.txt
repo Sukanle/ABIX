@@ -549,10 +549,56 @@ endif()
 set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
 add_library(ABIX::runtime ALIAS libabix-runtime)
 
-# Aggregate target. It starts as runtime-only and receives the format/ABI/
-# metadata/tools libraries below when those optional components are built.
+# ---------------------------------------------------------------------------
+# Composable header-only layers.
+#
+# `ABIX::loader` is the OS module layer: no RCU, no ABIX table, no MICS and no
+# `libabix-runtime`. `ABIX::contract` adds the name+sig table view but neither
+# the OS loader nor the runtime. `ABIX::dll` composes both with the lifetime
+# stack and is the target behind `dll::Object` / `dll::Function`.
+# ---------------------------------------------------------------------------
+add_library(abix-loader INTERFACE)
+target_compile_features(abix-loader INTERFACE cxx_std_17)
+target_include_directories(
+    abix-loader INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(abix-loader INTERFACE ${CMAKE_DL_LIBS})
+set_target_properties(abix-loader PROPERTIES EXPORT_NAME loader)
+add_library(ABIX::loader ALIAS abix-loader)
+
+add_library(abix-contract INTERFACE)
+target_compile_features(abix-contract INTERFACE cxx_std_17)
+target_include_directories(
+    abix-contract INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(abix-contract PROPERTIES EXPORT_NAME contract)
+add_library(ABIX::contract ALIAS abix-contract)
+
+add_library(abix-lifetime INTERFACE)
+target_compile_features(abix-lifetime INTERFACE cxx_std_17)
+target_include_directories(
+    abix-lifetime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(abix-lifetime PROPERTIES EXPORT_NAME lifetime)
+add_library(ABIX::lifetime ALIAS abix-lifetime)
+
+# Convenience target for Lifetime/Rcu.h, whose inline code calls into the
+# process-wide RCU domain. The other lifetime headers do not need this.
+add_library(abix-lifetime-rcu INTERFACE)
+target_link_libraries(abix-lifetime-rcu INTERFACE abix-lifetime abix-runtime-rcu)
+set_target_properties(abix-lifetime-rcu PROPERTIES EXPORT_NAME lifetime_rcu)
+add_library(ABIX::lifetime_rcu ALIAS abix-lifetime-rcu)
+
+add_library(abix-dll INTERFACE)
+target_compile_features(abix-dll INTERFACE cxx_std_17)
+target_include_directories(
+    abix-dll INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(abix-dll INTERFACE abix-loader abix-contract abix-lifetime libabix-runtime MICS::MICS)
+set_target_properties(abix-dll PROPERTIES EXPORT_NAME dll)
+add_library(ABIX::dll ALIAS abix-dll)
+
+# Aggregate target. It starts as the composed dll layer and receives the
+# format/ABI/metadata/tools libraries below when those optional components are
+# built.
 add_library(abix INTERFACE)
-target_link_libraries(abix INTERFACE libabix-runtime)
+target_link_libraries(abix INTERFACE abix-dll libabix-runtime)
 set_target_properties(abix PROPERTIES EXPORT_NAME ABIX)
 add_library(ABIX::ABIX ALIAS abix)
 
@@ -791,8 +837,25 @@ endif()
 if(ABIX_INSTALL)
     set(ABIX_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/ABIX")
 
+    # The composable loader/contract layers are exported separately: a
+    # loader-only or contract-only consumer must not load the runtime/dll
+    # targets, whose interfaces reference MICS.
     install(
-        TARGETS abix-runtime-rcu abix-runtime-pool libabix-runtime abix abix-c
+        TARGETS abix-loader abix-contract abix-lifetime
+        EXPORT ABIXComposableTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+    install(
+        TARGETS
+        abix-runtime-rcu
+        abix-runtime-pool
+        libabix-runtime
+        abix-dll
+        abix
+        abix-c
+        abix-lifetime-rcu
         EXPORT ABIXTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -811,6 +874,11 @@ if(ABIX_INSTALL)
     # tree, so both generated and handwritten headers resolve with one include root.
     install(DIRECTORY ${SKL_ABIX_INC_DIR}/SKL/ABIX DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/SKL)
 
+    install(
+        EXPORT ABIXComposableTargets
+        FILE ABIXComposableTargets.cmake
+        NAMESPACE ABIX::
+        DESTINATION ${ABIX_CMAKE_INSTALL_DIR})
     install(EXPORT ABIXTargets FILE ABIXTargets.cmake NAMESPACE ABIX:: DESTINATION ${ABIX_CMAKE_INSTALL_DIR})
 
     configure_package_config_file(

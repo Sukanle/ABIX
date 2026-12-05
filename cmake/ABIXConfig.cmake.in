@@ -2,12 +2,32 @@
 
 include(CMakeFindDependencyMacro)
 
-# MICS is the only dependency of the header-only ABIX runtime. The artifact
-# libraries (format/abi/metadata/tools) belong to AMC and are provided by its
-# own package.
-find_dependency(MICS CONFIG REQUIRED PATHS "${PACKAGE_PREFIX_DIR}")
+# MICS is a dependency of the runtime and the dll layer (type hashing and the
+# optional reflection bridge). The loader and contract layers deliberately do
+# not need it, so a loader-only or contract-only consumer must not be forced to
+# provide MICS.
+set(_abix_needs_mics FALSE)
+if(NOT DEFINED ABIX_FIND_COMPONENTS OR ABIX_FIND_COMPONENTS STREQUAL "")
+    set(_abix_needs_mics TRUE)
+else()
+    foreach(_abix_component IN LISTS ABIX_FIND_COMPONENTS)
+        if(NOT _abix_component STREQUAL "loader"
+           AND NOT _abix_component STREQUAL "contract" AND NOT _abix_component STREQUAL "lifetime")
+            set(_abix_needs_mics TRUE)
+        endif()
+    endforeach()
+endif()
+if(_abix_needs_mics)
+    find_dependency(MICS CONFIG REQUIRED PATHS "${PACKAGE_PREFIX_DIR}")
+endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/ABIXTargets.cmake")
+# Loader and contract are in their own export set so a consumer that does not
+# ask for the runtime/dll layer does not load targets whose interfaces reference
+# MICS.
+include("${CMAKE_CURRENT_LIST_DIR}/ABIXComposableTargets.cmake")
+if(_abix_needs_mics)
+    include("${CMAKE_CURRENT_LIST_DIR}/ABIXTargets.cmake")
+endif()
 
 set(ABIX_VERSION "@PROJECT_VERSION@")
 if(NOT DEFINED SKL_RUNTIME_PROFILE OR SKL_RUNTIME_PROFILE STREQUAL "")
@@ -31,8 +51,21 @@ set(ABIX_INCLUDE_DIRS "${ABIX_INCLUDE_DIR}")
 set_and_check(ABIX_OWNER_HANDLE_JSON "@PACKAGE_CMAKE_INSTALL_DATAROOTDIR@/ABIX/owner_handle.json")
 set_and_check(ABIX_LEASE_API_JSON "@PACKAGE_CMAKE_INSTALL_DATAROOTDIR@/ABIX/lease_api.json")
 
-set(ABIX_runtime_FOUND TRUE)
-set(ABIX_ABIX_FOUND TRUE)
+set(ABIX_loader_FOUND TRUE)
+set(ABIX_contract_FOUND TRUE)
+set(ABIX_lifetime_FOUND TRUE)
+if(_abix_needs_mics)
+    set(ABIX_runtime_FOUND TRUE)
+    set(ABIX_dll_FOUND TRUE)
+    set(ABIX_ABIX_FOUND TRUE)
+    set(ABIX_lifetime_rcu_FOUND TRUE)
+else()
+    set(ABIX_runtime_FOUND FALSE)
+    set(ABIX_dll_FOUND FALSE)
+    set(ABIX_ABIX_FOUND FALSE)
+    set(ABIX_lifetime_rcu_FOUND FALSE)
+endif()
+unset(_abix_needs_mics)
 set(ABIX_format_FOUND FALSE)
 set(ABIX_abi_FOUND FALSE)
 set(ABIX_metadata_FOUND FALSE)
