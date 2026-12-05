@@ -1,12 +1,12 @@
 # WASM profile conformance vectors
 
-This directory holds the ABIX WASM profile v1 conformance data. It is a **specification fixture**, not a runtime test:
+This directory holds the ABIX WASM profile v1 conformance data and the 0.6.0 header-only WASM API test.
 
-- no ABIX runtime or AMC library is linked;
-- no target, header, or public API is added;
-- it is deliberately **not** wired into CMake or `ctest`, so the normal build and test matrix are unchanged.
+- `wasm_test.cpp` exercises `ABIX::wasm` (`WASM/ABI.h`, `WASM/Codec.h`, `WASM/Contract.h`) and is wired as `abix-wasm-codec`;
+- `check_vectors.py` verifies the committed bytes, rejection ids, contract ids and the `.abix` header, and is wired as `abix-wasm-vectors`;
+- neither target links `libabix-runtime` or MICS; `abix-composable-no-runtime` asserts that.
 
-The normative rules live in [`docs/abix/wasm-profile.md`](../../docs/abix/wasm-profile.md) ([中文](../../docs/abix/wasm-profile_zh.md)). The AMC counterpart is `memory/plan-wasm-v0.5.x-v0.6.0.md` in the AMC repository.
+The normative rules live in [`docs/abix/wasm-profile.md`](../../docs/abix/wasm-profile.md) ([中文](../../docs/abix/wasm-profile_zh.md)) and the canonical contract sidecar rules in [`docs/abix/wasm-contract.md`](../../docs/abix/wasm-contract.md) ([中文](../../docs/abix/wasm-contract_zh.md)). The AMC counterpart is `memory/plan-wasm-v0.5.x-v0.6.0.md` in the AMC repository.
 
 ## Layout
 
@@ -14,6 +14,7 @@ The normative rules live in [`docs/abix/wasm-profile.md`](../../docs/abix/wasm-p
 test/wasm/
   README.md
   check_vectors.py
+  wasm_test.cpp                   # ABIX::wasm codec/contract tests
   fixtures/
     wasm_fixture.hpp              # source facts for the .abix fixture
     wasm_fixture.abic.toml        # AMC build configuration
@@ -22,6 +23,8 @@ test/wasm/
   vectors/
     manifest.json                 # canonical bytes and values
     rejections.json               # stable fail-closed diagnostic ids
+    contract_id.json              # canonical body and wasm_contract_id cases
+    classification.json           # safe fixture / unsafe construct vectors
     *.bin                         # one canonical byte file per manifest case
 ```
 
@@ -55,14 +58,15 @@ The `.bin` file is the source of truth for byte-exact consumers; `bytes_hex` is 
 
 The vectors cover i32/i64/bool/f32/f64, a flat POD record, UTF-8 strings (including the canonical empty form), i32 spans, a tuple with a string payload, an opaque handle, an EPCD error value, an interface identity, and an event payload.
 
-## Rejection vectors
+## Rejection and identity vectors
 
-`rejections.json` lists the constructs the v1 classifier must reject, with a stable `wasm.*` diagnostic id. AMC may use the same ids in `file:line:column` diagnostics; ABIX does not export them as runtime API.
+`rejections.json` lists the constructs the v1 classifier must reject, with a stable `wasm.*` diagnostic id. `classification.json` pins the fixture's safe classification and the unsafe construct set; its diagnostic ids must exist in `rejections.json`. `contract_id.json` pins the canonical big-endian body cases and their `wasm_contract_id` values.
 
 ## Validate
 
 ```bash
 python3 test/wasm/check_vectors.py
+ctest --test-dir build/Release -R 'abix-wasm|abix-composable-no-runtime'
 ```
 
 Use `--write` to regenerate the `.bin` files from `bytes_hex` after editing the manifest:

@@ -263,13 +263,15 @@ def main() -> int:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_composed_consumer LANGUAGES CXX)\n"
-                "find_package(ABIX 0.5.0 CONFIG REQUIRED COMPONENTS loader contract lifetime)\n"
+                "find_package(ABIX 0.5.0 CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)\n"
                 "add_executable(loader_consumer loader.cpp)\n"
                 "target_link_libraries(loader_consumer PRIVATE ABIX::loader)\n"
                 "add_executable(contract_consumer contract.cpp)\n"
                 "target_link_libraries(contract_consumer PRIVATE ABIX::contract)\n"
                 "add_executable(lifetime_consumer lifetime.cpp)\n"
                 "target_link_libraries(lifetime_consumer PRIVATE ABIX::lifetime)\n"
+                "add_executable(wasm_consumer wasm.cpp)\n"
+                "target_link_libraries(wasm_consumer PRIVATE ABIX::wasm)\n"
             )
         with open(os.path.join(composed, "loader.cpp"), "w", encoding="utf-8") as handle:
             handle.write(
@@ -311,6 +313,26 @@ def main() -> int:
                 "    return rc.unload() == skl::abix::lifetime::Outcome::ok ? 0 : 1;\n"
                 "}\n"
             )
+        with open(os.path.join(composed, "wasm.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/WASM/ABI.h>\n"
+                "#include <SKL/ABIX/WASM/Codec.h>\n"
+                "#include <SKL/ABIX/WASM/Contract.h>\n"
+                "int main() {\n"
+                "    uint8_t fixed[32] = {};\n"
+                "    uint8_t data[32] = {};\n"
+                "    uint8_t out[64] = {};\n"
+                "    abix_wasm_writer writer;\n"
+                "    abix_wasm_writer_init(&writer, fixed, sizeof(fixed), data, sizeof(data));\n"
+                "    if (!abix_wasm_write_i32(&writer, 42)) return 1;\n"
+                "    uint32_t size = 0;\n"
+                "    if (abix_wasm_finish(&writer, out, sizeof(out), &size) != ABIX_WASM_OK) return 1;\n"
+                "    if (size != 4 || out[0] != 42) return 1;\n"
+                "    const uint8_t body[4] = {0, 0, 0, 0};\n"
+                "    const abix_wasm_hash128 id = abix_wasm_contract_id(1, 1, body, sizeof(body));\n"
+                "    return id.lo == 0 && id.hi == 0 ? 1 : 0;\n"
+                "}\n"
+            )
         configure = [
             cmake,
             "-S",
@@ -329,7 +351,8 @@ def main() -> int:
         run([os.path.join(composed, "build", "loader_consumer")], env=composed_env)
         run([os.path.join(composed, "build", "contract_consumer")], env=composed_env)
         run([os.path.join(composed, "build", "lifetime_consumer")], env=composed_env)
-        print("  [PASS] ABIX::loader, ABIX::contract and ABIX::lifetime are independently consumable")
+        run([os.path.join(composed, "build", "wasm_consumer")], env=composed_env)
+        print("  [PASS] ABIX::loader, ABIX::contract, ABIX::lifetime and ABIX::wasm are independently consumable")
 
         # 0.5.0 is a source-breaking loader boundary. SameMinorVersion accepts
         # 0.5.x requests and rejects both the previous 0.4.x line and future

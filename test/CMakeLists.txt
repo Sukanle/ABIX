@@ -69,8 +69,15 @@ set_target_properties(abix_lifetime_link_test PROPERTIES RUNTIME_OUTPUT_DIRECTOR
 abix_apply_runtime_contract(abix_lifetime_link_test)
 add_test(NAME abix-lifetime-link-only COMMAND abix_lifetime_link_test)
 
+add_executable(abix_wasm_test wasm/wasm_test.cpp)
+target_link_libraries(abix_wasm_test PRIVATE ABIX::wasm)
+set_target_properties(abix_wasm_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+abix_apply_runtime_contract(abix_wasm_test)
+add_test(NAME abix-wasm-codec COMMAND abix_wasm_test)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME abix-wasm-vectors COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/wasm/check_vectors.py)
     add_test(
         NAME abix-composable-no-runtime
         COMMAND
@@ -81,7 +88,9 @@ if(Python3_Interpreter_FOUND)
             --binary
             $<TARGET_FILE:abix_contract_link_test>
             --binary
-            $<TARGET_FILE:abix_lifetime_link_test>)
+            $<TARGET_FILE:abix_lifetime_link_test>
+            --binary
+            $<TARGET_FILE:abix_wasm_test>)
 endif()
 
 # ---------------------------------------------------------------------------

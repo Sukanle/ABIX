@@ -1,0 +1,47 @@
+{
+  "profile": "abix-wasm/1",
+  "wasm_profile_version": 1,
+  "fixture": "../fixtures/abix_wasm_fixture.abix",
+  "fixture_classification": "safe",
+  "fixture_contract_vector": "contract_id.json",
+  "safe": [
+    {
+      "name": "AbixWasmPoint",
+      "kind": "flat-pod-record",
+      "canonical": "two i32 fields in declaration order, packed"
+    },
+    {
+      "name": "abix_wasm_add",
+      "kind": "function",
+      "canonical": "i32(i32, i32)"
+    },
+    {
+      "name": "abix_wasm_make_point",
+      "kind": "function",
+      "canonical": "AbixWasmPoint(i32, i32)"
+    }
+  ],
+  "unsafe": [
+    "wasm.unsupported.pointer",
+    "wasm.unsupported.reference",
+    "wasm.unsupported.size_t",
+    "wasm.unsupported.stl",
+    "wasm.unsupported.union",
+    "wasm.unsupported.bitfield",
+    "wasm.unsupported.vtable",
+    "wasm.unsupported.function_pointer",
+    "wasm.unsupported.borrowed_view",
+    "wasm.unsupported.owned_view",
+    "wasm.unsupported.non_pod_record",
+    "wasm.unsupported.non_utf8_string",
+    "wasm.unsupported.exception",
+    "wasm.unsupported.async_event",
+    "wasm.unsupported.shared_memory",
+    "wasm.unsupported.pointer_bits"
+  ],
+  "load_gate": {
+    "reject_unknown_profile": "wasm.mismatch.profile_version",
+    "reject_unknown_contract": "wasm.mismatch.contract_version",
+    "reject_contract_mismatch": "wasm.mismatch.contract_id"
+  }
+}
