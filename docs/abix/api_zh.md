@@ -433,17 +433,27 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
+    // 可扩展布局：头部在前，0.7.0 字段已预留。
+    uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
+    uint32_t struct_size = 0;                           // 由 Object 填为 sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY；Windows 无操作（/DELAYLOAD 是链接期）
     bool global = false;     // POSIX RTLD_GLOBAL；Windows 无操作
     bool nodelete = false;   // POSIX RTLD_NODELETE；Windows 固定模块
+    uint32_t loader_id = 0;  // 0.7.0 预留
+    uint32_t reserved0 = 0;
+    uintptr_t resolver = 0;  // 0.7.0 预留
+    uintptr_t integrity = 0; // 0.7.0 预留
+    uint64_t reserved1 = 0;
 };
 ```
 
 - `contract` 要求合法 ABIX 表：getter 缺失、表为空或 magic/version 错误都返回 `load_failed`。
 - `raw` 完全不调用表 getter，即使模块导出了它；`get_table()` 为 `nullptr`。
 - `automatic` 有合法表时走 contract；getter 缺失时回退 raw 并令 `is_degraded() == true`。**表存在但损坏仍是硬失败**，不会把坏契约当成"无契约"。
-- `reload(path)` 继承当前 options；`reload(path, options)` 替换它们。
+- `reload(path)` 继承 `Control` 上保存的规范 options 快照；`reload(path, options)` 替换它。`load_options()` 返回该快照。
+- 未知 `abi_version`、小于本库布局的 `struct_size`、越界的 `mode` 都以 `CallError::invalid` fail-closed，且不发布任何 image。
+- `loader_id`、`resolver`、`integrity` 为 0.7.0 预留；0.6.0 校验并继承，但不赋予语义。
 - `nodelete` 的语义是"释放引用但保持镜像 mapped"，不是泄漏：`unload()` 成功，但 OS 镜像固定到进程结束。
 
 **raw 模式。** `resolve_raw<Sig>(name)` 是 `dll::Function` 在无 ABIX 表模块上的类型化、带生命周期检查的对应物。`dlsym`/`GetProcAddress` 只保证名字，签名、版本与布局由调用方负责。句柄和 `Function` 一样持有 `SharedPtr<Control>`，因此存活期间 `unload()` 会被拒绝；reload 后旧句柄返回 `table_changed`。`Function::raw()` 返回 `RawPointer<Fn>`（指针 + image 快照，不可调用）；`RawFunction` 才是可调用句柄。

@@ -437,17 +437,27 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
+    // Extensible layout: the header leads, the 0.7.0 fields are already reserved.
+    uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
+    uint32_t struct_size = 0;                           // filled with sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY; Windows no-op (/DELAYLOAD is link-time)
     bool global = false;     // POSIX RTLD_GLOBAL; Windows no-op
     bool nodelete = false;   // POSIX RTLD_NODELETE; Windows pins the module
+    uint32_t loader_id = 0;  // reserved for 0.7.0
+    uint32_t reserved0 = 0;
+    uintptr_t resolver = 0;  // reserved for 0.7.0
+    uintptr_t integrity = 0; // reserved for 0.7.0
+    uint64_t reserved1 = 0;
 };
 ```
 
 - `contract` requires a valid ABIX table. A missing getter, a null table or a bad magic/version fails with `load_failed`.
 - `raw` never calls the table getter, even when the module exports one. `get_table()` is `nullptr`.
 - `automatic` uses contract mode when a valid table is present; when the getter is absent it falls back to raw and reports `is_degraded() == true`. A present but malformed table is still a hard `load_failed`; a broken contract is never treated as "no contract".
-- `reload(path)` inherits the current options. `reload(path, options)` replaces them.
+- `reload(path)` inherits the canonical options snapshot stored on `Control`; `reload(path, options)` replaces it. `load_options()` returns that snapshot.
+- An unknown `abi_version`, a `struct_size` smaller than this library's layout, or an out-of-range `mode` fails closed with `CallError::invalid`; nothing is published.
+- `loader_id`, `resolver` and `integrity` are reserved for 0.7.0. 0.6.0 validates and inherits them but assigns no meaning.
 - `nodelete` means "release the reference, keep the image mapped". It is not a leak: `unload()` succeeds, but the OS image is pinned for process lifetime.
 
 **Raw mode.** `resolve_raw<Sig>(name)` is the typed, lifetime-checked counterpart of `dll::Function` for modules without an ABIX table. `dlsym`/`GetProcAddress` only guarantee the name; the caller owns the signature, version and layout. The handle holds `SharedPtr<Control>` like a `Function`, so `unload()` is refused while it is alive, and an old handle fails with `table_changed` after a reload. `Function::raw()` returns `RawPointer<Fn>`, a non-callable pointer-plus-image snapshot; `RawFunction` is the callable handle.

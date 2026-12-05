@@ -26,7 +26,7 @@ ABIX 和 AMC 的职责不同：
 | ABIX 自己的类型/布局摘要            | `SKL/ABIX/Model/ABI.h`、`SKL/ABIX/Model/Compat.h`                                            | 否——`canonical_type_id`、`canonical_layout_hash`、`abi_signature_hash`       |
 | 没有 ABIX 表的普通 C `.so` / `.dll` | `SKL/ABIX/DLL/Object.h`                                                                      | 否——`LoadMode::raw` + `resolve_raw<Sig>`；显式开启且类型不安全               |
 
-raw 模式面向完全不携带 ABIX 表的模块。`load(path, LoadOptions{LoadMode::raw})` 跳过表 getter，`resolve_raw<Sig>(name)` 在 RCU 读段内解析 C 链接符号，返回的句柄沿用与 `Function` 相同的 reload/unload 生命周期规则。签名、版本与布局都不校验：契约由调用方负责，和裸 `dlsym` 一样。需要 checked 路径时使用 `SKL_ABIX_ENTRY` / `SKL_ABIX_DEFINE_TABLE`。
+raw 模式面向完全不携带 ABIX 表的模块。`load(path, options)`（`options.mode = LoadMode::raw`）跳过表 getter，`resolve_raw<Sig>(name)` 在 RCU 读段内解析 C 链接符号，返回的句柄沿用与 `Function` 相同的 reload/unload 生命周期规则。签名、版本与布局都不校验：契约由调用方负责，和裸 `dlsym` 一样。需要 checked 路径时使用 `SKL_ABIX_ENTRY` / `SKL_ABIX_DEFINE_TABLE`。
 
 契约头（`Contract.h` 到 `Owner.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。只有面向 loader 的 `Discovery.h` 与 `Runtime/ModuleId.h` 会驱动平台模块句柄和进程级实例计数。
 

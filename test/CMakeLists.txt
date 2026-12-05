@@ -152,6 +152,7 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
         dll/edge_test.cpp
         dll/lookup_test.cpp
         dll/raw_test.cpp
+        dll/options_test.cpp
         dll/reload_test.cpp
         dll/resource_test.cpp
         dll/unicode_path_test.cpp
