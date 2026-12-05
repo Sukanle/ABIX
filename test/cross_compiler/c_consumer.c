@@ -23,9 +23,9 @@
  * abix_module_query_v1 through the C structs and calls the raw adapter.
  */
 
-#include "SKL/ABIX/Binary/BinaryABI.h"
-#include "SKL/ABIX/CAPI.h"
-#include "SKL/ABIX/Runtime/SearchABI.h"
+#include "SKL/ABIX/CABI/Binary.h"
+#include "SKL/ABIX/CABI/CAPI.h"
+#include "SKL/ABIX/CABI/Search.h"
 
 #include "cross_probe.h"
 

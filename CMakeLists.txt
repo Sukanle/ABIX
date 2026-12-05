@@ -22,17 +22,17 @@ math(
 
 # The runtime shared libraries carry the runtime ABI breaking axis in their
 # soname, so a consumer linked against ABI 0.2 is not silently handed 0.3.
-# Internal ABI versions are packed triples after the 0.7.0 break; before 1.0.0
+# Internal ABI versions are packed triples after the 0.6.0 break; before 1.0.0
 # the minor component is the breaking axis, so it is the SOVERSION. Keep this in
-# lockstep with RuntimeABI.h, which freezes the packed value with a static_assert.
+# lockstep with CABI/Runtime.h, which freezes the packed value with a static_assert.
 file(
-    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/SKL/ABIX/Runtime/RuntimeABI.h" _abix_runtime_abi_lines
+    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/SKL/ABIX/CABI/Runtime.h" _abix_runtime_abi_lines
     REGEX "^#define ABIX_RUNTIME_ABI_VERSION_MINOR [0-9]+"
 )
 string(REGEX MATCH "ABIX_RUNTIME_ABI_VERSION_MINOR ([0-9]+)" _abix_runtime_abi_match "${_abix_runtime_abi_lines}")
 set(ABIX_RUNTIME_ABI_SOVERSION "${CMAKE_MATCH_1}")
 if(NOT ABIX_RUNTIME_ABI_SOVERSION)
-    message(FATAL_ERROR "ABIX_RUNTIME_ABI_VERSION_MINOR is missing from Runtime/RuntimeABI.h")
+    message(FATAL_ERROR "ABIX_RUNTIME_ABI_VERSION_MINOR is missing from CABI/Runtime.h")
 endif()
 
 project(AbiCrossDllTests VERSION ${ABIX_VERSION_MAJOR}.${ABIX_VERSION_MINOR}.${ABIX_VERSION_PATCH} LANGUAGES C CXX)
@@ -597,9 +597,11 @@ function(abix_add_binary_library name source export_name)
             ON
             VERSION
             ${PROJECT_VERSION}
-            # The binary ABI has its own 0.x breaking axis.
+            # 0.6.0 keeps the four support libraries on one breaking axis so a
+            # runtime ABI bump also relinks the parser. The binary ABI version
+            # macro still records the parser contract independently.
             SOVERSION
-            1)
+            ${ABIX_RUNTIME_ABI_SOVERSION})
     abix_apply_runtime_contract(${name})
 endfunction()
 
@@ -666,14 +668,40 @@ target_link_libraries(abix INTERFACE abix-dll libabix-runtime)
 set_target_properties(abix PROPERTIES EXPORT_NAME ABIX)
 add_library(ABIX::ABIX ALIAS abix)
 
-# C ABI consumer target. It carries the C standard, the public include root and
-# the runtime libraries; the C surface itself is `SKL/ABIX/CAPI.h`. C++ users
-# keep linking `ABIX::runtime` / `ABIX::ABIX`.
+# C ABI consumer targets. `include/SKL/ABIX/CABI/` is the C11-only root:
+#
+#   ABIX::capi          core: runtime, allocator, owner/lease, module, STD
+#   ABIX::capi_binary   + libabix-binary
+#   ABIX::capi_search   + libabix-runtime-search
+#   ABIX::capi_wasm     header-only WASM profile/codec/contract
+#   ABIX::c             aggregate of the four
+#
+# C++ users keep linking `ABIX::runtime` / `ABIX::ABIX`.
+function(abi_add_capi_target name export_name)
+    add_library(${name} INTERFACE)
+    target_compile_features(${name} INTERFACE c_std_11)
+    target_include_directories(
+        ${name} INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    set_target_properties(${name} PROPERTIES EXPORT_NAME ${export_name})
+endfunction()
+
+abi_add_capi_target(abix-capi capi)
+target_link_libraries(abix-capi INTERFACE abix-runtime-rcu abix-runtime-pool)
+add_library(ABIX::capi ALIAS abix-capi)
+
+abi_add_capi_target(abix-capi-binary capi_binary)
+target_link_libraries(abix-capi-binary INTERFACE abix-binary)
+add_library(ABIX::capi_binary ALIAS abix-capi-binary)
+
+abi_add_capi_target(abix-capi-search capi_search)
+target_link_libraries(abix-capi-search INTERFACE abix-runtime-search)
+add_library(ABIX::capi_search ALIAS abix-capi-search)
+
+abi_add_capi_target(abix-capi-wasm capi_wasm)
+add_library(ABIX::capi_wasm ALIAS abix-capi-wasm)
+
 add_library(abix-c INTERFACE)
-target_compile_features(abix-c INTERFACE c_std_11)
-target_include_directories(
-    abix-c INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(abix-c INTERFACE abix-runtime-rcu abix-runtime-pool abix-runtime-search)
+target_link_libraries(abix-c INTERFACE abix-capi abix-capi-binary abix-capi-search abix-capi-wasm)
 set_target_properties(abix-c PROPERTIES EXPORT_NAME c)
 add_library(ABIX::c ALIAS abix-c)
 
@@ -922,6 +950,10 @@ if(ABIX_INSTALL)
         abix-dll
         abix
         abix-c
+        abix-capi
+        abix-capi-binary
+        abix-capi-search
+        abix-capi-wasm
         abix-lifetime-rcu
         EXPORT ABIXTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}

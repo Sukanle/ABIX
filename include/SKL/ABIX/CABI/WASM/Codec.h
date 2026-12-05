@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_WASM_CODEC_H
-#define SKL_ABIX_WASM_CODEC_H
+#ifndef SKL_ABIX_CABI_WASM_CODEC_H
+#define SKL_ABIX_CABI_WASM_CODEC_H
 
 /*
  * Canonical value codec for the ABIX WASM profile v1.
@@ -33,7 +33,7 @@
 
 #include <string.h>
 
-#include "SKL/ABIX/WASM/ABI.h"
+#include "SKL/ABIX/CABI/WASM/ABI.h"
 
 #define ABIX_WASM_MAX_DYNAMIC_FIELDS 64U
 
@@ -569,4 +569,4 @@ static inline int abix_wasm_read_span(abix_wasm_reader *reader, abix_wasm_span *
 }   // extern "C"
 #endif
 
-#endif   // SKL_ABIX_WASM_CODEC_H
+#endif   // SKL_ABIX_CABI_WASM_CODEC_H

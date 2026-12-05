@@ -164,6 +164,7 @@ def main() -> int:
 
         with open(os.path.join(consumer, "c_consumer.c"), "w", encoding="utf-8") as handle:
             handle.write(
+                "#include <SKL/ABIX/CABI/CAPI.h>\n"
                 "#include <SKL/ABIX/CAPI.h>\n"
                 "#include <stdio.h>\n"
                 "int main(void) {\n"
@@ -315,9 +316,9 @@ def main() -> int:
             )
         with open(os.path.join(composed, "wasm.cpp"), "w", encoding="utf-8") as handle:
             handle.write(
-                "#include <SKL/ABIX/WASM/ABI.h>\n"
-                "#include <SKL/ABIX/WASM/Codec.h>\n"
-                "#include <SKL/ABIX/WASM/Contract.h>\n"
+                "#include <SKL/ABIX/CABI/WASM/ABI.h>\n"
+                "#include <SKL/ABIX/CABI/WASM/Codec.h>\n"
+                "#include <SKL/ABIX/CABI/WASM/Contract.h>\n"
                 "int main() {\n"
                 "    uint8_t fixed[32] = {};\n"
                 "    uint8_t data[32] = {};\n"

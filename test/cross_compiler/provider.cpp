@@ -27,10 +27,10 @@
 // function pointer with the signature the manifest advertises.
 
 #include "SKL/ABIX/Interface/Module.h"
-#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/Interface/OwnerLease.h"
 #include "SKL/ABIX/RCU/Domain.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Runtime.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Util/Config.h"
 
 #include "cross_probe.h"

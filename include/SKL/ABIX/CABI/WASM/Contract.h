@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_WASM_CONTRACT_H
-#define SKL_ABIX_WASM_CONTRACT_H
+#ifndef SKL_ABIX_CABI_WASM_CONTRACT_H
+#define SKL_ABIX_CABI_WASM_CONTRACT_H
 
 /*
  * canonical `wasm_contract_id` over a `.wasmcontract` body.
@@ -31,7 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "SKL/ABIX/WASM/ABI.h"
+#include "SKL/ABIX/CABI/WASM/ABI.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -97,4 +97,4 @@ static inline abix_wasm_hash128 abix_wasm_contract_id(
 }   // extern "C"
 #endif
 
-#endif   // SKL_ABIX_WASM_CONTRACT_H
+#endif   // SKL_ABIX_CABI_WASM_CONTRACT_H

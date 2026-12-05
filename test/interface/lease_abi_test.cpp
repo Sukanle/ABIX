@@ -1,6 +1,6 @@
 #include "test_common.hpp"
 
-#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/Interface/OwnerLease.h"
 #include "SKL/ABIX/Runtime/ModuleId.h"
 
 #include <atomic>

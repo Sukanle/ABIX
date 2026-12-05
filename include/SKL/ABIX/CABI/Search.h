@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_RUNTIME_SEARCH_ABI_H
-#define SKL_ABIX_RUNTIME_SEARCH_ABI_H
+#ifndef SKL_ABIX_CABI_SEARCH_H
+#define SKL_ABIX_CABI_SEARCH_H
 
 // C ABI for the ABIX table hash index.
 //
@@ -31,7 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
+#include "SKL/ABIX/CABI/Runtime.h"
 #include "SKL/ABIX/Util/Version.h"
 
 #ifdef __cplusplus
@@ -136,4 +136,4 @@ static_assert(sizeof(abix_hash_index) == 16, "abix_hash_index layout changed");
 static_assert(ABIX_LOOKUP_OK == 0 && ABIX_LOOKUP_BAD_TABLE == 4, "lookup result values changed");
 #endif
 
-#endif   // SKL_ABIX_RUNTIME_SEARCH_ABI_H
+#endif   // SKL_ABIX_CABI_SEARCH_H

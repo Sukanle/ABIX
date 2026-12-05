@@ -38,7 +38,7 @@
 #include "SKL/ABIX/DLL/Function.h"
 #include "SKL/ABIX/Interface/Lease.h"
 #include "SKL/ABIX/Runtime/Closure.h"
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/OwnedText.h"
 #include "SKL/MICS/RT/TypeStorage.h"

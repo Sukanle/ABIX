@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_UTIL_ALLOCATOR_H
-#define SKL_ABIX_UTIL_ALLOCATOR_H
+#ifndef SKL_ABIX_CABI_ALLOCATOR_H
+#define SKL_ABIX_CABI_ALLOCATOR_H
 
 // Process-wide allocator ABI.
 //
@@ -124,4 +124,4 @@ static_assert(ABIX_ALLOCATOR_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "a
 static_assert(sizeof(abix_allocator) == sizeof(uint32_t) * 2 + sizeof(void *) * 6, "abix_allocator layout changed");
 #endif
 
-#endif   // SKL_ABIX_UTIL_ALLOCATOR_H
+#endif   // SKL_ABIX_CABI_ALLOCATOR_H

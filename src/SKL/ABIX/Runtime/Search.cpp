@@ -21,7 +21,7 @@
 // wrappers, so a consumer built with another compiler can still call the same
 // versioned C ABI.
 
-#include "SKL/ABIX/Runtime/SearchABI.h"
+#include "SKL/ABIX/CABI/Search.h"
 
 #include <string.h>
 

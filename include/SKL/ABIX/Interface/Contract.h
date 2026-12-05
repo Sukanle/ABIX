@@ -23,7 +23,7 @@
 #include <type_traits>
 
 #include "SKL/ABIX/Error/Diagnostics.h"
-#include "SKL/ABIX/Interface/ModuleABI.h"
+#include "SKL/ABIX/CABI/Module.h"
 #include "SKL/ABIX/Model/ABI.h"
 #include "SKL/MICS/Util/Array.h"
 

@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_STD_OWNED_STRING_H
-#define SKL_ABIX_STD_OWNED_STRING_H
+#ifndef SKL_ABIX_CABI_STD_OWNED_STRING_H
+#define SKL_ABIX_CABI_STD_OWNED_STRING_H
 
 #include <stddef.h>
 #include <stdint.h>
 
-#include "SKL/ABIX/STD/String.h"
-#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/CABI/STD/String.h"
+#include "SKL/ABIX/CABI/OwnerLease.h"
 
 // An owned string is a borrowed view plus the owner that keeps its backing
 // allocation alive.  The consumer can pass `view` to any abix_str parameter
@@ -140,4 +140,4 @@ ABIX_STR_DEFINE_OWNED_TEXT_HELPERS(abix_owned_text_utf32be, abix_text_utf32be)
 }   // extern "C"
 #endif
 
-#endif   // SKL_ABIX_STD_OWNED_STRING_H
+#endif   // SKL_ABIX_CABI_STD_OWNED_STRING_H

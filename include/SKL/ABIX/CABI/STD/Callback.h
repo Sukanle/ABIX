@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_STD_CALLBACK_H
-#define SKL_ABIX_STD_CALLBACK_H
+#ifndef SKL_ABIX_CABI_STD_CALLBACK_H
+#define SKL_ABIX_CABI_STD_CALLBACK_H
 
 #include <stddef.h>
 #include <stdint.h>

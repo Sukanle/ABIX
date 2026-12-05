@@ -11,7 +11,7 @@
 #include "SKL/ABIX/Interface/Lease.h"
 #include "SKL/ABIX/Runtime/ModuleId.h"
 #include "SKL/ABIX/RCU/Domain.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
+#include "SKL/ABIX/CABI/Runtime.h"
 
 extern "C" SKL_ABIX_DLL_EXPORT void *abix_test_runtime_domain_a(void) { return &skl::abix::rcu::Domain::instance(); }
 

@@ -22,8 +22,8 @@
 #include <new>
 
 #include "SKL/ABIX/Contract/Result.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
-#include "SKL/ABIX/Runtime/SearchABI.h"
+#include "SKL/ABIX/CABI/Runtime.h"
+#include "SKL/ABIX/CABI/Search.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/Tsan.h"

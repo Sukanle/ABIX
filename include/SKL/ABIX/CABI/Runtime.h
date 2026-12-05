@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_RUNTIME_RUNTIME_ABI_H
-#define SKL_ABIX_RUNTIME_RUNTIME_ABI_H
+#ifndef SKL_ABIX_CABI_RUNTIME_H
+#define SKL_ABIX_CABI_RUNTIME_H
 
 // Process-wide ABIX runtime C ABI.
 //
@@ -35,7 +35,7 @@
 
 #include <stdint.h>
 
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Util/Version.h"
 
 #ifdef __cplusplus
@@ -43,7 +43,7 @@ extern "C" {
 #endif
 
 // Runtime ABI v0.3.0. Internal ABI versions are packed with
-// SKL_ABIX_VERSION_NUMBER after the v0.7.0 break: the component version is
+// SKL_ABIX_VERSION_NUMBER after the v0.6.0 break: the component version is
 // independent from the project version, `minor` is the breaking axis while
 // 0.x, and `patch` is reserved for compatible fixes. A v0.2 consumer must be
 // rebuilt; there is no dual layout.
@@ -120,6 +120,9 @@ ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime);
 #define ABIX_DOMAIN_API_VERSION_STRING \
     SKL_ABIX_VERSION_STRING_TRIPLE(    \
         ABIX_DOMAIN_API_VERSION_MAJOR, ABIX_DOMAIN_API_VERSION_MINOR, ABIX_DOMAIN_API_VERSION_PATCH)
+
+/* The stats record is defined below; the table only stores a pointer to it. */
+struct abix_rcu_stats;
 
 typedef struct abix_domain_api {
     uint32_t abi_version;
@@ -209,4 +212,4 @@ static_assert(sizeof(abix_rcu_stats) == 72, "abix_rcu_stats layout changed");
 #  endif
 #endif
 
-#endif   // SKL_ABIX_RUNTIME_RUNTIME_ABI_H
+#endif   // SKL_ABIX_CABI_RUNTIME_H

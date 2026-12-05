@@ -16,7 +16,7 @@
 #ifndef SKL_ABIX_BRIDGE_MICS_ALLOCATOR_H
 #define SKL_ABIX_BRIDGE_MICS_ALLOCATOR_H
 
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/MICS/Util/Allocator.h"
 
 namespace skl::abix::bridge {

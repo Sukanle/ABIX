@@ -14,7 +14,7 @@
 #  include <malloc.h>
 #endif
 
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 
 namespace {
 

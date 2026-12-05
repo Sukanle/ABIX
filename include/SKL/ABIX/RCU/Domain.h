@@ -20,7 +20,7 @@
 #include <stdlib.h>
 
 #include "SKL/ABIX/RCU/Deadline.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
+#include "SKL/ABIX/CABI/Runtime.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/Tsan.h"

@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_WASM_ABI_H
-#define SKL_ABIX_WASM_ABI_H
+#ifndef SKL_ABIX_CABI_WASM_ABI_H
+#define SKL_ABIX_CABI_WASM_ABI_H
 
 /*
  * ABIX WASM profile v1: the canonical bridge/guest value shapes and constants.
@@ -184,4 +184,4 @@ _Static_assert(sizeof(abix_wasm_identity) == 24, "abix_wasm_identity is two u32 
 // clang-format on
 #endif
 
-#endif   // SKL_ABIX_WASM_ABI_H
+#endif   // SKL_ABIX_CABI_WASM_ABI_H

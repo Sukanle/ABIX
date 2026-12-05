@@ -21,7 +21,7 @@
 
 #include "SKL/ABIX/Error/Diagnostics.h"
 #include "SKL/ABIX/Interface/Contract.h"
-#include "SKL/ABIX/Interface/ModuleABI.h"
+#include "SKL/ABIX/CABI/Module.h"
 #include "SKL/ABIX/Error/Status.h"
 #include "SKL/ABIX/Util/Config.h"
 

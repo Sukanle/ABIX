@@ -25,13 +25,13 @@
 // hot path; they only cross this ABI to obtain the process-wide object on first
 // use.
 
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
+#include "SKL/ABIX/CABI/Runtime.h"
 
 #include <cstddef>
 #include <new>
 
 #include "SKL/ABIX/RCU/Domain.h"
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Util/Atomic.h"
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/Sync.h"

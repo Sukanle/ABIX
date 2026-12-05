@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_INTERFACE_MODULE_ABI_H
-#define SKL_ABIX_INTERFACE_MODULE_ABI_H
+#ifndef SKL_ABIX_CABI_MODULE_H
+#define SKL_ABIX_CABI_MODULE_H
 
 /*
  * C-visible spelling of the module manifest.
@@ -147,4 +147,4 @@ _Static_assert(offsetof(abix_module_manifest, extensions) == 32, "abix_module_ma
         return (manifest_expression);                                                                      \
     }
 
-#endif /* SKL_ABIX_INTERFACE_MODULE_ABI_H */
+#endif   // SKL_ABIX_CABI_MODULE_H

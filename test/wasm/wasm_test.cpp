@@ -17,9 +17,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "SKL/ABIX/WASM/ABI.h"
-#include "SKL/ABIX/WASM/Codec.h"
-#include "SKL/ABIX/WASM/Contract.h"
+#include "SKL/ABIX/CABI/WASM/ABI.h"
+#include "SKL/ABIX/CABI/WASM/Codec.h"
+#include "SKL/ABIX/CABI/WASM/Contract.h"
 
 namespace {
 

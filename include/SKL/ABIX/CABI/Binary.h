@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_BINARY_BINARY_ABI_H
-#define SKL_ABIX_BINARY_BINARY_ABI_H
+#ifndef SKL_ABIX_CABI_BINARY_H
+#define SKL_ABIX_CABI_BINARY_H
 
 // C ABI for the native binary container parser.
 //
@@ -191,4 +191,4 @@ static_assert(sizeof(abix_binary_image_info) == 40, "abix_binary_image_info layo
 #  endif
 #endif
 
-#endif   // SKL_ABIX_BINARY_BINARY_ABI_H
+#endif   // SKL_ABIX_CABI_BINARY_H

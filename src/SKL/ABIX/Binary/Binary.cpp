@@ -20,7 +20,7 @@
 // unit owns the container parsing and the plain C records a foreign compiler can
 // consume.
 
-#include "SKL/ABIX/Binary/BinaryABI.h"
+#include "SKL/ABIX/CABI/Binary.h"
 
 #include <new>
 #include <stdlib.h>
