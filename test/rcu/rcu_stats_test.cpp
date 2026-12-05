@@ -78,6 +78,18 @@ TEST_CASE("47.advance_diagnostics", "[rcu][stats]") {
         dom.reset_stats();
         abix_test::HeldReader reader(dom);
 
+        // Keep one writer in the grace-period wait for the whole contention
+        // window. With the reader held, it owns the advancement until its long
+        // deadline, so the short-deadline writers below are guaranteed to time
+        // out waiting for the right instead of taking it over after a first
+        // writer's 100 ms wait happens to end first. The previous shape made
+        // `advance_timeouts` depend on that race.
+        std::thread holder([&dom] { (void)dom.synchronize_until(Deadline::after_ms(5'000)); });
+        for (int spins = 0; spins < 100'000 && dom.stats().advance_attempts == 0; ++spins)
+            std::this_thread::yield();
+        REQUIRE(dom.stats().advance_attempts >= 1);
+        REQUIRE(dom.stats().advance_contentions == 0);   // the holder got the right first
+
         // With the advancement held for a whole grace period, every other writer
         // can only retry until its deadline: that is precisely the starvation
         // signal these counters exist to detect.
@@ -101,6 +113,7 @@ TEST_CASE("47.advance_diagnostics", "[rcu][stats]") {
             (unsigned long long)s.advance_max_wait_ns);
 
         reader.release();
+        holder.join();
         REQUIRE(dom.synchronize_until(Deadline::after_ms(2'000)));
     }
 
