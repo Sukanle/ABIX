@@ -3,7 +3,9 @@ find_package(benchmark REQUIRED)
 find_package(fmt REQUIRED)
 
 set(BENCH_PROJ_DIR ${CMAKE_CURRENT_SOURCE_DIR})
-set(BENCH_INC_DIR ${SKL_ABIX_INC_DIR} ${BENCH_PROJ_DIR} ${BENCH_PROJ_DIR}/common)
+# `bench_common.hpp` includes `dlls/plugin_path.h`, so the repository root is on
+# the bench include path (the test tree has the same include for its fixtures).
+set(BENCH_INC_DIR ${SKL_ABIX_INC_DIR} ${BENCH_PROJ_DIR} ${BENCH_PROJ_DIR}/common ${SKL_ABIX_PROJ_DIR})
 
 if(SKL_ABIX_DEVELOPMENT)
     add_compile_definitions(SKL_ABIX_DEVELOPMENT)
