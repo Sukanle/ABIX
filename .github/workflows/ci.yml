@@ -400,6 +400,10 @@ jobs:
           submodules: false
 
       - name: Fetch submodules over HTTPS
+        # The job defaults every run step to the MSYS2 shell, but MSYS2 is not
+        # installed until the next step. Fetch the submodules with the runner's
+        # Git Bash first; keeping this before Setup MSYS2 also fails fast.
+        shell: bash
         run: |
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --recursive
@@ -421,7 +425,6 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-python
-            git
 
       - name: Cache ccache
         uses: actions/cache@v6
