@@ -32,6 +32,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "SKL/ABIX/CABI/Config.h"
 #include "SKL/ABIX/Util/Version.h"
 
 #define ABIX_WASM_PROFILE_VERSION_MAJOR 0
@@ -67,9 +68,7 @@
 #define ABIX_WASM_CONTRACT_DOMAIN UINT64_C(0x6388d8a6274480d9)
 #define ABIX_WASM_CONTRACT_DOMAIN_TAG "ABIX-WASM-CONTRACT"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+ABIX_CABI_EXTERN_BEGIN
 
 typedef enum abix_wasm_status {
     ABIX_WASM_OK = 0,
@@ -158,11 +157,8 @@ static inline abix_wasm_status abix_wasm_check_contract(abix_wasm_identity expec
     return ABIX_WASM_OK;
 }
 
-#ifdef __cplusplus
-}   // extern "C"
-#endif
+ABIX_CABI_EXTERN_END
 
-#if defined(__cplusplus)
 static_assert(sizeof(abix_wasm_handle) == 8, "abix_wasm_handle is one u64");
 static_assert(sizeof(abix_wasm_str) == 16, "abix_wasm_str is four u32 fields");
 static_assert(sizeof(abix_wasm_span) == 8, "abix_wasm_span is two u32 fields");
@@ -170,18 +166,5 @@ static_assert(sizeof(abix_wasm_error) == 16, "abix_wasm_error matches the EPCD v
 static_assert(sizeof(abix_wasm_interface) == 24, "abix_wasm_interface is two u64 + two u32");
 static_assert(sizeof(abix_wasm_event) == 16, "abix_wasm_event is four u32 fields");
 static_assert(sizeof(abix_wasm_identity) == 24, "abix_wasm_identity is two u32 + Hash128");
-#else
-// clang-format off
-#  if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-_Static_assert(sizeof(abix_wasm_handle) == 8, "abix_wasm_handle is one u64");
-_Static_assert(sizeof(abix_wasm_str) == 16, "abix_wasm_str is four u32 fields");
-_Static_assert(sizeof(abix_wasm_span) == 8, "abix_wasm_span is two u32 fields");
-_Static_assert(sizeof(abix_wasm_error) == 16, "abix_wasm_error matches the EPCD value shape");
-_Static_assert(sizeof(abix_wasm_interface) == 24, "abix_wasm_interface is two u64 + two u32");
-_Static_assert(sizeof(abix_wasm_event) == 16, "abix_wasm_event is four u32 fields");
-_Static_assert(sizeof(abix_wasm_identity) == 24, "abix_wasm_identity is two u32 + Hash128");
-#  endif
-// clang-format on
-#endif
 
 #endif   // SKL_ABIX_CABI_WASM_ABI_H

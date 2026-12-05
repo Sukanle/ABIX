@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_STD_STRING_H
 #define SKL_ABIX_CABI_STD_STRING_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -106,12 +108,12 @@ typedef struct abix_str32 {
 
 #define ABIX_STR_FLAG_NUL_TERMINATED 1u
 
+/* `CABI/Config.h` includes <assert.h>, so C11 spells this `static_assert` too. */
+#define ABIX_STR_STATIC_ASSERT(condition, message) static_assert(condition, message)
 #ifdef __cplusplus
-#  define ABIX_STR_STATIC_ASSERT(condition, message) static_assert(condition, message)
 #  define ABIX_STR_ALIGNOF(type) alignof(type)
 #  define ABIX_STR_NODISCARD [[nodiscard]]
 #else
-#  define ABIX_STR_STATIC_ASSERT(condition, message) _Static_assert(condition, message)
 #  define ABIX_STR_ALIGNOF(type) _Alignof(type)
 #  define ABIX_STR_NODISCARD
 #endif
@@ -209,10 +211,7 @@ ABIX_STR_ASSERT_TEXT_LAYOUT(abix_text_utf32be, abix_str32);
 
 // --- C envelope helpers ----------------------------------------------------
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 static inline int abix_encoding_is_known(abix_encoding encoding) {
     return (uint32_t)encoding <= (uint32_t)ABIX_ENCODING_BYTES;
 }
@@ -312,8 +311,5 @@ ABIX_STR_DEFINE_TEXT_OPAQUE(abix_text_cp932)
 ABIX_STR_DEFINE_TEXT_OPAQUE(abix_text_euc_jp)
 ABIX_STR_DEFINE_TEXT_OPAQUE(abix_text_cp949)
 
-#ifdef __cplusplus
-}   // extern "C"
-#endif
-
+ABIX_CABI_EXTERN_END
 #endif /* SKL_ABIX_CABI_STD_STRING_H */

@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_OWNER_LEASE_H
 #define SKL_ABIX_CABI_OWNER_LEASE_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 // Canonical owner + lease C ABI.
 //
 // An owner handle is a transfer record, not a lifetime. An owned/copied handle
@@ -36,10 +38,7 @@
 
 #include "SKL/ABIX/Util/Version.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 #define ABIX_OWNER_LEASE_ABI_VERSION_MAJOR 0
 #define ABIX_OWNER_LEASE_ABI_VERSION_MINOR 2
 #define ABIX_OWNER_LEASE_ABI_VERSION_PATCH 0
@@ -120,20 +119,15 @@ typedef struct abix_owner_lease {
     abix_lease lease;
 } abix_owner_lease;
 
-#ifdef __cplusplus
-}
-#endif
-
+ABIX_CABI_EXTERN_END
 /*
  * This header is the C-only owner/lease ABI. The C++ error mapping and the
- * layout assertions that need static_assert/alignof live in
+ * richer layout assertions live in
  * `SKL/ABIX/Interface/OwnerLease.h`, which includes this file.
  */
-#ifndef __cplusplus
-_Static_assert(offsetof(abix_owner_handle, object) == 0, "abix_owner_handle layout changed");
-_Static_assert(offsetof(abix_owner_handle, mode) == sizeof(void *), "abix_owner_handle layout changed");
-_Static_assert(offsetof(abix_owner_handle, flags) == sizeof(void *) + 4, "abix_owner_handle layout changed");
-_Static_assert(offsetof(abix_owner_lease, owner) == 0, "abix_owner_lease layout changed");
-#endif
+static_assert(offsetof(abix_owner_handle, object) == 0, "abix_owner_handle layout changed");
+static_assert(offsetof(abix_owner_handle, mode) == sizeof(void *), "abix_owner_handle layout changed");
+static_assert(offsetof(abix_owner_handle, flags) == sizeof(void *) + 4, "abix_owner_handle layout changed");
+static_assert(offsetof(abix_owner_lease, owner) == 0, "abix_owner_lease layout changed");
 
 #endif   // SKL_ABIX_CABI_OWNER_LEASE_H

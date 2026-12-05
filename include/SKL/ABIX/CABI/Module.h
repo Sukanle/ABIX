@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_MODULE_H
 #define SKL_ABIX_CABI_MODULE_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 /*
  * C-visible spelling of the module manifest.
  *
@@ -33,10 +35,7 @@
 #include "SKL/ABIX/Util/Config.h"
 #include "SKL/ABIX/Util/Version.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 /* Version of the manifest ABI itself, not of the provider's interfaces. */
 #define ABIX_MANIFEST_VERSION_MAJOR 0
 #define ABIX_MANIFEST_VERSION_MINOR 1
@@ -104,36 +103,18 @@ typedef struct abix_module_manifest {
 
 typedef const abix_module_manifest *(*abix_module_query_fn)(void);
 
-#ifdef __cplusplus
-}
-#endif
-
-#if defined(__cplusplus)
+ABIX_CABI_EXTERN_END
 static_assert(sizeof(abix_hash128) == 16, "abix_hash128 wire layout changed");
 static_assert(sizeof(abix_interface_method) == 32, "abix_interface_method wire layout changed");
 static_assert(sizeof(abix_interface_manifest_entry) == 40, "abix_interface_manifest_entry wire layout changed");
 static_assert(sizeof(abix_module_manifest) == 40, "abix_module_manifest wire layout changed");
-#  if UINTPTR_MAX == UINT64_MAX
+#if UINTPTR_MAX == UINT64_MAX
 static_assert(offsetof(abix_interface_method, entry) == 16, "abix_interface_method::entry offset changed");
 static_assert(
     offsetof(abix_interface_manifest_entry, methods) == 24, "abix_interface_manifest_entry::methods offset changed");
 static_assert(offsetof(abix_module_manifest, interfaces) == 16, "abix_module_manifest::interfaces offset changed");
 static_assert(offsetof(abix_module_manifest, extensions) == 32, "abix_module_manifest::extensions offset changed");
-#  endif
-#else
-_Static_assert(sizeof(abix_hash128) == 16, "abix_hash128 wire layout changed");
-_Static_assert(sizeof(abix_interface_method) == 32, "abix_interface_method wire layout changed");
-_Static_assert(sizeof(abix_interface_manifest_entry) == 40, "abix_interface_manifest_entry wire layout changed");
-_Static_assert(sizeof(abix_module_manifest) == 40, "abix_module_manifest wire layout changed");
-#  if UINTPTR_MAX == UINT64_MAX
-_Static_assert(offsetof(abix_interface_method, entry) == 16, "abix_interface_method::entry offset changed");
-_Static_assert(
-    offsetof(abix_interface_manifest_entry, methods) == 24, "abix_interface_manifest_entry::methods offset changed");
-_Static_assert(offsetof(abix_module_manifest, interfaces) == 16, "abix_module_manifest::interfaces offset changed");
-_Static_assert(offsetof(abix_module_manifest, extensions) == 32, "abix_module_manifest::extensions offset changed");
-#  endif
 #endif
-
 #if defined(__cplusplus)
 #  define ABIX_MODULE_QUERY_LINKAGE extern "C"
 #else

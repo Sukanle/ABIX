@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_STD_OWNED_STRING_H
 #define SKL_ABIX_CABI_STD_OWNED_STRING_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -30,10 +32,7 @@
 // abix_owned_str8/16/32 are the dynamic owned views.  abix_owned_text_<enc>
 // are the typed ones; `bytes` has no typed owned view, matching String.h.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 // Owner envelope: flags must be zero, an owned/copied handle must carry both
 // an object and a destroy entry, and a borrowed handle must not claim
 // ownership.  module_instance may be 0 (unavailable).
@@ -136,8 +135,5 @@ ABIX_STR_DEFINE_OWNED_TEXT_HELPERS(abix_owned_text_utf16be, abix_text_utf16be)
 ABIX_STR_DEFINE_OWNED_TEXT_HELPERS(abix_owned_text_utf32le, abix_text_utf32le)
 ABIX_STR_DEFINE_OWNED_TEXT_HELPERS(abix_owned_text_utf32be, abix_text_utf32be)
 
-#ifdef __cplusplus
-}   // extern "C"
-#endif
-
+ABIX_CABI_EXTERN_END
 #endif   // SKL_ABIX_CABI_STD_OWNED_STRING_H

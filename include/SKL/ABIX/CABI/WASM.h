@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_WASM_H
 #define SKL_ABIX_CABI_WASM_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 /* Optional sub-umbrella: the header-only WASM profile, codec and contract. */
 #include "SKL/ABIX/CABI/WASM/ABI.h"
 #include "SKL/ABIX/CABI/WASM/Codec.h"

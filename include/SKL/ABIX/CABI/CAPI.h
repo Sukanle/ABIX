@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_CAPI_H
 #define SKL_ABIX_CABI_CAPI_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 /*
  * ABIX C ABI umbrella (core).
  *
@@ -63,9 +65,7 @@
 #include "SKL/ABIX/Util/Config.h"
 #include "SKL/ABIX/Util/Version.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+ABIX_CABI_EXTERN_BEGIN
 
 #define ABIX_C_API_VERSION_MAJOR 0
 #define ABIX_C_API_VERSION_MINOR 1
@@ -77,9 +77,7 @@ extern "C" {
 #define ABIX_C_API_VERSION_STRING \
     SKL_ABIX_VERSION_STRING_TRIPLE(ABIX_C_API_VERSION_MAJOR, ABIX_C_API_VERSION_MINOR, ABIX_C_API_VERSION_PATCH)
 
-#ifdef __cplusplus
-}
-#endif
+ABIX_CABI_EXTERN_END
 
 #if ABIX_C_API_VERSION != SKL_ABIX_VERSION_NUMBER(0, 1, 0)
 #  error the C ABI surface version is 0.1.0

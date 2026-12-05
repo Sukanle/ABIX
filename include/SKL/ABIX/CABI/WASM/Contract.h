@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_WASM_CONTRACT_H
 #define SKL_ABIX_CABI_WASM_CONTRACT_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 /*
  * canonical `wasm_contract_id` over a `.wasmcontract` body.
  *
@@ -33,10 +35,7 @@
 
 #include "SKL/ABIX/CABI/WASM/ABI.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 #define ABIX_WASM_HASH_LO_OFFSET UINT64_C(0xCBF29CE484222325)
 #define ABIX_WASM_HASH_LO_PRIME UINT64_C(0x100000001B3)
 #define ABIX_WASM_HASH_HI_PRIME UINT64_C(0xC2B2AE3D27D4EB4F)
@@ -93,8 +92,5 @@ static inline abix_wasm_hash128 abix_wasm_contract_id(
     return id;
 }
 
-#ifdef __cplusplus
-}   // extern "C"
-#endif
-
+ABIX_CABI_EXTERN_END
 #endif   // SKL_ABIX_CABI_WASM_CONTRACT_H

@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_SEARCH_H
 #define SKL_ABIX_CABI_SEARCH_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 // C ABI for the ABIX table hash index.
 //
 // `Runtime/Search.h` keeps the C++ spelling and the process-pool/allocator
@@ -34,10 +36,7 @@
 #include "SKL/ABIX/CABI/Runtime.h"
 #include "SKL/ABIX/Util/Version.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 #define ABIX_SEARCH_API_VERSION_MAJOR 0
 #define ABIX_SEARCH_API_VERSION_MINOR 1
 #define ABIX_SEARCH_API_VERSION_PATCH 0
@@ -119,21 +118,16 @@ ABIX_RUNTIME_API abix_lookup_result abix_lookup_find_index(abix_runtime *runtime
 ABIX_RUNTIME_API const abix_table_entry *abix_lookup_find_entry(abix_runtime *runtime, const abix_table *table,
     const abix_hash_index *index, const char *name, uint32_t name_hash, uint64_t sig);
 
-#ifdef __cplusplus
-}
-#endif
-
-#if defined(__cplusplus)
+ABIX_CABI_EXTERN_END
 static_assert(ABIX_SEARCH_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "search API v0.1.0");
 static_assert(offsetof(abix_table_entry, name) == 0, "abix_table_entry layout changed");
-#  if UINTPTR_MAX == UINT64_MAX
+#if UINTPTR_MAX == UINT64_MAX
 static_assert(sizeof(abix_table_entry) == 40, "abix_table_entry layout changed");
 static_assert(offsetof(abix_table_entry, name_hash) == 32, "abix_table_entry layout changed");
 static_assert(sizeof(abix_table) == 24, "abix_table layout changed");
 static_assert(sizeof(abix_hash_slot) == 8, "abix_hash_slot layout changed");
 static_assert(sizeof(abix_hash_index) == 16, "abix_hash_index layout changed");
-#  endif
-static_assert(ABIX_LOOKUP_OK == 0 && ABIX_LOOKUP_BAD_TABLE == 4, "lookup result values changed");
 #endif
+static_assert(ABIX_LOOKUP_OK == 0 && ABIX_LOOKUP_BAD_TABLE == 4, "lookup result values changed");
 
 #endif   // SKL_ABIX_CABI_SEARCH_H

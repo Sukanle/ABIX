@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_INTERFACE_H
 #define SKL_ABIX_CABI_INTERFACE_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 /*
  * C ABI for the ABIX Interface contract.
  *
@@ -42,10 +44,7 @@
 #include "SKL/ABIX/CABI/OwnerLease.h"
 #include "SKL/ABIX/Util/Version.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 #define ABIX_INTERFACE_CONTRACT_VERSION_MAJOR 0
 #define ABIX_INTERFACE_CONTRACT_VERSION_MINOR 1
 #define ABIX_INTERFACE_CONTRACT_VERSION_PATCH 0
@@ -65,18 +64,9 @@ typedef abix_hash128 abix_interface_id;
 /* One method's ABI signature hash. */
 typedef abix_hash128 abix_interface_method_hash;
 
-#ifdef __cplusplus
-}
-#endif
-
-#if defined(__cplusplus)
+ABIX_CABI_EXTERN_END
 static_assert(ABIX_INTERFACE_CONTRACT_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "interface contract ABI v0.1.0");
 static_assert(sizeof(abix_interface_id) == 16, "abix_interface_id must stay 16 bytes");
 static_assert(sizeof(abix_interface_method_hash) == 16, "abix_interface_method_hash must stay 16 bytes");
-#else
-_Static_assert(ABIX_INTERFACE_CONTRACT_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "interface contract ABI v0.1.0");
-_Static_assert(sizeof(abix_interface_id) == 16, "abix_interface_id must stay 16 bytes");
-_Static_assert(sizeof(abix_interface_method_hash) == 16, "abix_interface_method_hash must stay 16 bytes");
-#endif
 
 #endif /* SKL_ABIX_CABI_INTERFACE_H */

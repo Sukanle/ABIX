@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_WASM_CODEC_H
 #define SKL_ABIX_CABI_WASM_CODEC_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 /*
  * Canonical value codec for the ABIX WASM profile v1.
  *
@@ -37,10 +39,7 @@
 
 #define ABIX_WASM_MAX_DYNAMIC_FIELDS 64U
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 static inline void abix_wasm_store_u32le(uint8_t *p, uint32_t value) {
     p[0] = (uint8_t)(value & 0xFFU);
     p[1] = (uint8_t)((value >> 8) & 0xFFU);
@@ -565,8 +564,5 @@ static inline int abix_wasm_read_span(abix_wasm_reader *reader, abix_wasm_span *
     return 1;
 }
 
-#ifdef __cplusplus
-}   // extern "C"
-#endif
-
+ABIX_CABI_EXTERN_END
 #endif   // SKL_ABIX_CABI_WASM_CODEC_H

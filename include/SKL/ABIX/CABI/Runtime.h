@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_RUNTIME_H
 #define SKL_ABIX_CABI_RUNTIME_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 // Process-wide ABIX runtime C ABI.
 //
 // ABIX's RCU domain, hash-index buffer pool and module-instance counter are
@@ -38,10 +40,7 @@
 #include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Util/Version.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 // Runtime ABI v0.3.0. Internal ABI versions are packed with
 // SKL_ABIX_VERSION_NUMBER after the v0.6.0 break: the component version is
 // independent from the project version, `minor` is the breaking axis while
@@ -196,20 +195,15 @@ typedef struct abix_rcu_layout {
 
 ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void);
 
-#ifdef __cplusplus
-}
-#endif
-
-#ifdef __cplusplus
+ABIX_CABI_EXTERN_END
 static_assert(ABIX_RUNTIME_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 3, 0), "the frozen runtime ABI version is 0.3.0");
 static_assert(ABIX_DOMAIN_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 2, 0), "the portable domain API version is 0.2.0");
 static_assert(offsetof(abix_domain_api, enter) == sizeof(uint32_t) * 2, "abix_domain_api layout changed");
 static_assert(offsetof(abix_domain_api, synchronize) == sizeof(uint32_t) * 2 + sizeof(void *) * 5,
     "abix_domain_api layout changed");
-#  if UINTPTR_MAX == UINT64_MAX
+#if UINTPTR_MAX == UINT64_MAX
 static_assert(sizeof(abix_domain_api) == 96, "abix_domain_api layout changed");
 static_assert(sizeof(abix_rcu_stats) == 72, "abix_rcu_stats layout changed");
-#  endif
 #endif
 
 #endif   // SKL_ABIX_CABI_RUNTIME_H

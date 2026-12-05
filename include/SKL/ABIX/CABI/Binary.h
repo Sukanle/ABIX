@@ -16,6 +16,8 @@
 #ifndef SKL_ABIX_CABI_BINARY_H
 #define SKL_ABIX_CABI_BINARY_H
 
+#include "SKL/ABIX/CABI/Config.h"
+
 // C ABI for the native binary container parser.
 //
 // `Binary/BinaryImage.h` keeps the C++ `Text` / `Section` / `Export` model and
@@ -48,10 +50,7 @@
 #  define ABIX_BINARY_API
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 #define ABIX_BINARY_ABI_VERSION_MAJOR 0
 #define ABIX_BINARY_ABI_VERSION_MINOR 1
 #define ABIX_BINARY_ABI_VERSION_PATCH 0
@@ -177,18 +176,14 @@ ABIX_BINARY_API int abix_binary_is_elf(const uint8_t *data, size_t size);
 ABIX_BINARY_API int abix_binary_is_macho(const uint8_t *data, size_t size);
 ABIX_BINARY_API int abix_binary_is_pe(const uint8_t *data, size_t size);
 
-#ifdef __cplusplus
-}
-#endif
+ABIX_CABI_EXTERN_END
 
-#if defined(__cplusplus)
 static_assert(ABIX_BINARY_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "binary ABI v0.1.0");
-#  if UINTPTR_MAX == UINT64_MAX
+#if UINTPTR_MAX == UINT64_MAX
 static_assert(sizeof(abix_binary_target) == 16, "abix_binary_target layout changed");
 static_assert(sizeof(abix_binary_section) == 88, "abix_binary_section layout changed");
 static_assert(sizeof(abix_binary_export) == 32, "abix_binary_export layout changed");
 static_assert(sizeof(abix_binary_image_info) == 40, "abix_binary_image_info layout changed");
-#  endif
 #endif
 
 #endif   // SKL_ABIX_CABI_BINARY_H
