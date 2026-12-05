@@ -20,7 +20,7 @@
  * This file is compiled as C, not C++. It covers the runtime/owner/lease
  * headers plus Interface/ModuleABI.h, the C spelling of the module manifest.
  * When a provider path is passed, it also opens the provider, reads
- * abix_module_query_v1 through the C structs and calls the raw adapter.
+ * abix_module_query through the C structs and calls the raw adapter.
  */
 
 #include "SKL/ABIX/CABI/Binary.h"
@@ -107,7 +107,7 @@ static void check_manifest(const char *path) {
 
     abix_module_query_fn query = query_symbol(handle);
     abix_cross_instance_fn instance = instance_symbol(handle);
-    check(query != NULL, "C manifest abix_module_query_v1");
+    check(query != NULL, "C manifest abix_module_query");
     check(instance != NULL, "C manifest abix_cross_instance");
     if (query != NULL && instance != NULL) {
         const abix_module_manifest *manifest = query();

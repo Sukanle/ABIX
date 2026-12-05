@@ -23,7 +23,7 @@
  *
  * `Interface/Module.h` is the C++ header: it carries the validation helpers and
  * the C++ type names. This header owns the same layout in plain C so a C
- * consumer (or a generator for Rust/Zig) can read `abix_module_query_v1`
+ * consumer (or a generator for Rust/Zig) can read `abix_module_query`
  * without a C++ compiler. `Module.h` and `Contract.h` assert that every C++
  * field has the same size and offset as the C spelling; if one side changes,
  * the C++ build fails instead of the two definitions drifting apart.
@@ -50,7 +50,15 @@ ABIX_CABI_EXTERN_BEGIN
 
 /* The fixed export a provider exposes; the platform export table is only
  * consulted for this symbol. */
-#define ABIX_MODULE_QUERY_SYMBOL "abix_module_query_v1"
+#define ABIX_MODULE_QUERY_SYMBOL "abix_module_query"
+
+/* The 0.5 `_v1` entry is removed, not aliased. A consumer that still refers to
+ * the identifier gets a compile error; a provider that still defines it does
+ * not satisfy discovery (the host looks up `abix_module_query`). Define
+ * SKL_ABIX_ALLOW_REMOVED_V1 only in a migration fixture that must name it. */
+#if !defined(SKL_ABIX_ALLOW_REMOVED_V1)
+#  define abix_module_query_v1 ABIX_removed_abix_module_query_v1_use_abix_module_query
+#endif
 
 /* Sanity bounds so a malformed manifest cannot drive an unbounded loop. */
 // clang-format off
@@ -88,7 +96,7 @@ typedef struct abix_interface_manifest_entry {
     uint32_t reserved;
 } abix_interface_manifest_entry;
 
-/* The module manifest returned by `abix_module_query_v1`. `extensions` is an
+/* The module manifest returned by `abix_module_query`. `extensions` is an
  * opaque, optional, forward-compatible region. */
 typedef struct abix_module_manifest {
     uint32_t manifest_version;
@@ -123,9 +131,9 @@ static_assert(offsetof(abix_module_manifest, extensions) == 32, "abix_module_man
 
 /* Define the fixed provider entry in C. A C++ provider uses
  * `SKL_ABIX_DEFINE_MODULE_QUERY` from Interface/Module.h instead. */
-#define ABIX_DEFINE_MODULE_QUERY(manifest_expression)                                                      \
-    ABIX_MODULE_QUERY_LINKAGE SKL_ABIX_DLL_EXPORT const abix_module_manifest *abix_module_query_v1(void) { \
-        return (manifest_expression);                                                                      \
+#define ABIX_DEFINE_MODULE_QUERY(manifest_expression)                                                   \
+    ABIX_MODULE_QUERY_LINKAGE SKL_ABIX_DLL_EXPORT const abix_module_manifest *abix_module_query(void) { \
+        return (manifest_expression);                                                                   \
     }
 
 #endif   // SKL_ABIX_CABI_MODULE_H

@@ -35,6 +35,10 @@ struct DiscoveryResult {
     Status manifest{ManifestStatus::null_manifest};
     Status registration{ModuleStatus::invalid_manifest};
     const ModuleManifest *queried = nullptr;
+    // True when the module still exports the removed `abix_module_query_v1`
+    // entry. The lookup is already fail-closed; this flag and the log line make
+    // the cause explicit instead of reporting a silent "no manifest".
+    bool legacy_symbol = false;
 
     bool ok() const noexcept { return manifest == ManifestStatus::ok && registration == ModuleStatus::ok; }
 };
@@ -104,10 +108,12 @@ inline void bind_module_platform(ModuleControl &control, const dll::Object &modu
     control.unpin = &detail::unpin_module;
 }
 
-// Resolve `abix_module_query_v1` from a loaded module, validate it, and register
+// Resolve `abix_module_query` from a loaded module, validate it, and register
 // its interfaces. `control` is the lifecycle control for this load; it becomes
 // active on success. A missing entry, an unknown manifest version, a malformed
-// manifest or a duplicate declaration all fail explicitly.
+// manifest or a duplicate declaration all fail explicitly. A provider that only
+// exports the removed 0.5 `abix_module_query_v1` fails closed and is reported
+// through `DiscoveryResult::legacy_symbol`; there is no alias and no fallback.
 template<size_t ModuleCapacity = 16, size_t InterfaceCapacity = 128>
 inline DiscoveryResult discover_module(const dll::Object &module, ModuleControl &control,
     ModuleCatalog<ModuleCapacity, InterfaceCapacity> &registry) noexcept {
@@ -115,6 +121,14 @@ inline DiscoveryResult discover_module(const dll::Object &module, ModuleControl 
     using QueryFn = const ModuleManifest *(*)(void);
     auto query = reinterpret_cast<QueryFn>(module.find_symbol(abix_module_query_symbol));
     if (query == nullptr) {
+        // Probe the removed name only to explain the failure. Looking it up is
+        // never a fallback: a 0.5 provider must be rebuilt for `abix_module_query`.
+        result.legacy_symbol = module.find_symbol("abix_module_query_v1") != nullptr;
+        if (result.legacy_symbol) {
+            ABIX_LOG_ERROR(
+                "discover_module: '%s' exports the removed abix_module_query_v1; rebuild it with abix_module_query",
+                module.module_path() != nullptr ? module.module_path() : "<unknown>");
+        }
         result.manifest = ManifestStatus::null_manifest;
         result.registration = ModuleStatus::invalid_manifest;
         return result;

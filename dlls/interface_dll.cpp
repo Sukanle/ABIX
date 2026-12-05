@@ -7,7 +7,7 @@
 #include "interface_plugin.h"
 
 // A provider that implements one ABIX Interface and discovers it through the
-// fixed entry `abix_module_query_v1`. It keeps its object private: the adapter
+// fixed entry `abix_module_query`. It keeps its object private: the adapter
 // receives the opaque handle and the consumer never inspects the layout.
 
 namespace interface_plugin {

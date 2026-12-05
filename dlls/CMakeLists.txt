@@ -85,6 +85,7 @@ abi_add_dll(hotcache_dll)
 abi_add_dll(closed_dll)
 abi_add_dll(closed_dll_v2)
 abi_add_dll(interface_dll)
+abi_add_dll(legacy_query_dll)
 abi_add_dll(owner_dll)
 # Two independently loaded, hidden-visibility DSOs used by
 # rcu_dso_state_test to prove the process-wide runtime state is shared.
@@ -110,6 +111,7 @@ set(ABIX_TEST_PLUGIN_TARGETS
     closed_dll
     closed_dll_v2
     interface_dll
+    legacy_query_dll
     owner_dll
     runtime_dso_a
     runtime_dso_b)

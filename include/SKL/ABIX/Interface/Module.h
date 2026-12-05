@@ -84,7 +84,7 @@ static_assert(offsetof(InterfaceManifestEntry, methods) == offsetof(::abix_inter
 static_assert(offsetof(InterfaceManifestEntry, method_count) == offsetof(::abix_interface_manifest_entry, method_count),
     "InterfaceManifestEntry::method_count offset changed");
 
-// The module manifest returned by `abix_module_query_v1`. `extensions` is an
+// The module manifest returned by `abix_module_query`. `extensions` is an
 // opaque, optional, forward-compatible region: a consumer that does not know
 // it skips it, but must still validate its declared boundary.
 struct ModuleManifest {
@@ -116,9 +116,9 @@ static_assert(offsetof(ModuleManifest, extensions) == offsetof(::abix_module_man
 // SKL_ABIX_DEFINE_MODULE_QUERY.
 using ModuleQueryFn = const ModuleManifest *(*)(void);
 
-#define SKL_ABIX_DEFINE_MODULE_QUERY(manifest_expression)                                                \
-    extern "C" SKL_ABIX_DLL_EXPORT const ::skl::abix::poly::ModuleManifest *abix_module_query_v1(void) { \
-        return (manifest_expression);                                                                    \
+#define SKL_ABIX_DEFINE_MODULE_QUERY(manifest_expression)                                             \
+    extern "C" SKL_ABIX_DLL_EXPORT const ::skl::abix::poly::ModuleManifest *abix_module_query(void) { \
+        return (manifest_expression);                                                                 \
     }
 
 // Validate a manifest's structure and declared boundaries. It cannot prove

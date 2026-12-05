@@ -165,6 +165,7 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
         interface/capacity_test.cpp
         interface/interface_dispatch_test.cpp
         interface/interface_dll_test.cpp
+        interface/legacy_query_test.cpp
         interface/interface_module_test.cpp
         interface/lease_abi_test.cpp
         interface/lease_pin_test.cpp
