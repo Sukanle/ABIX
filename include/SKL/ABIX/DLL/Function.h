@@ -18,6 +18,7 @@
 
 #include <string.h>
 
+#include "SKL/ABIX/Contract/View.h"
 #include "SKL/ABIX/Runtime/Search.h"
 #include "SKL/ABIX/DLL/FnSig.h"
 #include "SKL/ABIX/DLL/Object.h"
@@ -195,7 +196,7 @@ StatusOr<RawFunction<Sig>> Object::resolve_raw(const char *name) noexcept {
     Image *image = util::load_acquire(&_c->image);
     if (image == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::not_loaded));
 
-    void *symbol = detail::resolve_symbol(image->module, name);
+    void *symbol = image->module.symbol(name);
     if (symbol == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::not_found));
     FnPtr fn = reinterpret_cast<FnPtr>(symbol);
     return StatusOr<Handle>{Handle(_c, image, fn)};
@@ -268,7 +269,14 @@ public:
         if (!t) return CallError::not_loaded;
 
         runtime::index_t idx = ~runtime::index_t{0};
-        runtime::LookupResult r = find_index(*t, image->index, name, _name_hash, _sig, ver, idx);
+        // `contract::View` is the linear contract path; the hash index stays in
+        // the dll layer for large tables. Both return the same result shape.
+        runtime::LookupResult r;
+        if (image->index.valid()) {
+            r = runtime::find_hash(*t, image->index, name, _name_hash, _sig, ver, idx);
+        } else {
+            r = contract::View::from_table(t).find(name, _name_hash, _sig, ver, idx);
+        }
         switch (r) {
             case runtime::LookupResult::ok:
                 _index = idx;

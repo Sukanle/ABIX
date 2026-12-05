@@ -21,6 +21,7 @@
 #include "SKL/ABIX/Error/StatusOr.h"
 #include "SKL/ABIX/DLL/Export.h"
 #include "SKL/ABIX/DLL/SharedPtr.h"
+#include "SKL/ABIX/Loader/Module.h"
 #include "SKL/ABIX/Runtime/Search.h"
 #include "SKL/ABIX/RCU/Config.h"
 #include "SKL/ABIX/RCU/Domain.h"
@@ -30,23 +31,10 @@
 #include "SKL/ABIX/Util/OwnedText.h"
 #include "SKL/ABIX/Util/Tsan.h"
 #include <new>
-#ifdef SKL_ABIX_WINDOWS
-#  include <errhandlingapi.h>
-#  include <libloaderapi.h>
-#  include <stringapiset.h>
-#  include <winnls.h>
-#  include <winnt.h>
-#else
-#  include <dlfcn.h>
-#endif
 
 namespace skl::abix::dll {
 
-#ifdef SKL_ABIX_WINDOWS
-using ModuleHandle = HMODULE;
-#else
-using ModuleHandle = void *;
-#endif
+using ModuleHandle = ::skl::abix::loader::NativeHandle;
 
 // How a module is loaded. `contract` requires a valid ABIX name+sig table;
 // `raw` skips the table entirely and only makes C-linkage symbols resolvable
@@ -87,8 +75,8 @@ enum class ReclaimOutcome : uint8_t {
 };
 
 struct Image {
-    ModuleHandle module;
-    const runtime::Table *export_table;
+    ::skl::abix::loader::Module module;
+    const runtime::Table *export_table = nullptr;
     runtime::HashIndex index;
     // Immutable snapshot for lock-free diagnostics. `mode` is the mode that was
     // actually used (automatic resolves to contract or raw); `degraded` is true
@@ -119,99 +107,19 @@ inline LoadOptions decode_options(uint32_t bits) noexcept {
 }
 
 inline ModuleHandle load_module(const char *path, const LoadOptions &options = {}) noexcept {
-#ifdef SKL_ABIX_WINDOWS
-    // The public path contract is UTF-8. LoadLibraryA reinterprets those bytes in
-    // the process ANSI code page, so a non-ASCII install directory fails to load.
-    // Convert explicitly and fail closed: an invalid UTF-8 path must not fall
-    // back to the ACP and load a different file.
-    if (path == nullptr) {
-        ABIX_LOG_ERROR("LoadLibraryW: module path is null");
-        return nullptr;
-    }
-    const int path_len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
-    if (path_len == 0) {
-        ABIX_LOG_ERROR("LoadLibraryW: '%s' is not valid UTF-8 (GetLastError()=%lu)", path,
-            static_cast<unsigned long>(GetLastError()));
-        return nullptr;
-    }
-    wchar_t stack_buffer[512];
-    constexpr int stack_capacity = static_cast<int>(sizeof(stack_buffer) / sizeof(stack_buffer[0]));
-    wchar_t *wide = stack_buffer;
-    bool temporary = false;
-    if (path_len > stack_capacity) {
-        wide = static_cast<wchar_t *>(
-            ::skl::abix::mem::alloc_array_temporary(static_cast<size_t>(path_len), sizeof(wchar_t)));
-        if (!wide) {
-            ABIX_LOG_ERROR("LoadLibraryW: out of memory converting '%s'", path);
-            return nullptr;
-        }
-        temporary = true;
-    }
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, path_len) == 0) {
-        const DWORD error = GetLastError();
-        if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
-        ABIX_LOG_ERROR("LoadLibraryW: UTF-8 conversion of '%s' failed (GetLastError()=%lu)", path,
-            static_cast<unsigned long>(error));
-        return nullptr;
-    }
-    HMODULE module = LoadLibraryW(wide);
-    if (module == nullptr) {
-        const DWORD error = GetLastError();
-        if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
-        ABIX_LOG_ERROR("LoadLibraryW('%s') failed (GetLastError()=%lu)", path, static_cast<unsigned long>(error));
-        return nullptr;
-    }
-    if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
-    if (options.nodelete) {
-        // Pin the module for the life of the process. FreeLibrary still drops the
-        // reference, but the address space stays mapped; this is the Windows
-        // equivalent of RTLD_NODELETE.
-        HMODULE pinned = nullptr;
-        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                reinterpret_cast<LPCWSTR>(module), &pinned)) {
-            ABIX_LOG_ERROR("GetModuleHandleExW(PIN, '%s') failed (GetLastError()=%lu)", path,
-                static_cast<unsigned long>(GetLastError()));
-            FreeLibrary(module);
-            return nullptr;
-        }
-    }
-    return module;
-#else
-    int flags = options.lazy ? RTLD_LAZY : RTLD_NOW;
-    flags |= options.global ? RTLD_GLOBAL : RTLD_LOCAL;
-#  if defined(RTLD_NODELETE)
-    if (options.nodelete) flags |= RTLD_NODELETE;
-#  endif
-    ModuleHandle m = dlopen(path, flags);
-    if (!m) {
-        const char *err = dlerror();
-        ABIX_LOG_ERROR("dlopen('%s') failed: %s", path, err ? err : "unknown error");
-    }
-    return m;
-#endif
+    loader::Options loader_options;
+    loader_options.lazy = options.lazy;
+    loader_options.global = options.global;
+    loader_options.nodelete = options.nodelete;
+    return loader::detail::os_open(path, loader_options, loader::default_allocator());
 }
-inline void *resolve_symbol(ModuleHandle m, const char *name) noexcept {
-    if (!m) return nullptr;
-#ifdef SKL_ABIX_WINDOWS
-    return reinterpret_cast<void *>(GetProcAddress(m, name));
-#else
-    return dlsym(m, name);
-#endif
-}
-inline void unload_module(ModuleHandle m) noexcept {
-    if (m) {
-#ifdef SKL_ABIX_WINDOWS
-        FreeLibrary(m);
-#else
-        dlclose(m);
-#endif
-    }
-}
+inline void *resolve_symbol(ModuleHandle m, const char *name) noexcept { return loader::detail::os_symbol(m, name); }
+inline void unload_module(ModuleHandle m) noexcept { loader::detail::os_close(m); }
 
 inline void reclaim_image(void *p) noexcept {
     auto *img = static_cast<Image *>(p);
     img->index.destroy();
-    unload_module(img->module);
+    img->module.close();
     ::skl::abix::mem::destroy(img);
 }
 
@@ -352,7 +260,7 @@ public:
         unlock_writer();
         if (img) {
             img->index.destroy();
-            detail::unload_module(img->module);
+            img->module.close();
             ::skl::abix::mem::destroy(img);
         }
     }
@@ -416,7 +324,7 @@ public:
     ModuleHandle module() const noexcept {
         if (!_c) return nullptr;
         auto *img = util::load_acquire(&_c->image);
-        return img ? img->module : nullptr;
+        return img ? img->module.native() : nullptr;
     }
 
     // The load path (owned by the Object; stable until the next load/reload).
@@ -543,25 +451,28 @@ private:
             ABIX_LOG_ERROR("Object::load: invalid load mode %u", static_cast<unsigned>(options.mode));
             return nullptr;
         }
-        ModuleHandle m = detail::load_module(path, options);
-        if (!m) return nullptr;
+
+        loader::Options loader_options;
+        loader_options.lazy = options.lazy;
+        loader_options.global = options.global;
+        loader_options.nodelete = options.nodelete;
+        auto opened = loader::Module::open(path, loader_options);
+        if (!opened) return nullptr;
+        loader::Module module = static_cast<loader::Module &&>(*opened);
 
         const runtime::Table *t = nullptr;
         LoadMode actual_mode = options.mode;
         bool degraded = false;
         if (options.mode != LoadMode::raw) {
-            auto getter =
-                reinterpret_cast<const runtime::Table *(*)(void)>(detail::resolve_symbol(m, SKL_ABIX_TABLE_GETTER));
+            auto getter = reinterpret_cast<const runtime::Table *(*)(void)>(module.symbol(SKL_ABIX_TABLE_GETTER));
             if (getter) t = getter();
             // A present but malformed table is always a hard failure, including
             // under automatic: a broken contract must not be mistaken for "no
             // contract".
             if (t && (t->magic != SKL_ABIX_TABLE_MAGIC || t->format_version != SKL_ABIX_TABLE_FORMAT_VERSION)) {
-                detail::unload_module(m);
                 return nullptr;
             }
             if (options.mode == LoadMode::contract && t == nullptr) {
-                detail::unload_module(m);
                 return nullptr;
             }
             if (options.mode == LoadMode::automatic) {
@@ -579,11 +490,8 @@ private:
         }
 
         auto *img = ::skl::abix::mem::create<Image>();
-        if (!img) {
-            detail::unload_module(m);
-            return nullptr;
-        }
-        img->module = m;
+        if (!img) return nullptr;
+        img->module = static_cast<loader::Module &&>(module);
         img->export_table = t;
         img->index = {};
         img->mode = actual_mode;
@@ -598,7 +506,7 @@ private:
     static void discard_image(Image *img) noexcept {
         if (!img) return;
         img->index.destroy();
-        detail::unload_module(img->module);
+        img->module.close();
         ::skl::abix::mem::destroy(img);
     }
 
