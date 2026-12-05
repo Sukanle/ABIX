@@ -367,6 +367,14 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
             NAME abix-cabi-c11 COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/c_api/check_c11.py --include-dir
                                        ${SKL_ABIX_INC_DIR} --cc ${CMAKE_C_COMPILER})
         set_tests_properties(abix-cabi-c11 PROPERTIES TIMEOUT 120)
+
+        # The Interface contract records are C ABI; the polymorphic forwarding
+        # layer is header-only and must stay that way.
+        add_test(
+            NAME abix-interface-inline-only
+            COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/interface/check_inline_only.py --include-dir
+                    ${SKL_ABIX_INC_DIR})
+        set_tests_properties(abix-interface-inline-only PROPERTIES TIMEOUT 30)
     else()
         message(STATUS "Python 3 not found; skipping the ABIX-STD conformance fixture")
     endif()

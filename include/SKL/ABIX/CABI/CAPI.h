@@ -28,6 +28,8 @@
  *   - process-wide allocator;
  *   - owner handles and the Host-provided lease table;
  *   - the module manifest C layout and the fixed provider entry;
+ *   - the Interface contract records: interface identity, method adapter
+ *     table and the owner/lease pair;
  *   - STD callback and owned-string records.
  *
  * Deliberately not included:
@@ -52,6 +54,7 @@
 #include <stdint.h>
 
 #include "SKL/ABIX/CABI/Allocator.h"
+#include "SKL/ABIX/CABI/Interface.h"
 #include "SKL/ABIX/CABI/Module.h"
 #include "SKL/ABIX/CABI/OwnerLease.h"
 #include "SKL/ABIX/CABI/Runtime.h"
