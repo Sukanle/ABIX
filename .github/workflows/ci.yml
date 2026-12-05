@@ -188,6 +188,11 @@ jobs:
       - name: Test
         run: ctest --test-dir build/Release --parallel "${PARALLEL_WORK_THREADS:-${NUMBER_OF_PROCESSORS:-$(nproc)}}" --output-on-failure --timeout 120
 
+      - name: CABI C11 gate
+        run: |
+          python3 test/c_api/check_c11.py --include-dir include --cc "$(command -v gcc)"
+          python3 test/c_api/check_c11.py --include-dir include --cc "$(command -v clang-${LLVM_VERSION})"
+
       - name: Cross-compiler C ABI matrix
         run: |
           python3 test/cross_compiler/run_matrix.py \

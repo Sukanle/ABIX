@@ -330,6 +330,13 @@ if(Python3_Interpreter_FOUND)
                     $<TARGET_FILE:abix-binary>)
         endif()
     endif()
+    # `include/SKL/ABIX/CABI/` is the C11-only root. Every header must compile
+    # on its own as C11; the compile is the gate, not a token grep.
+    add_test(
+        NAME abix-cabi-c11 COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/c_api/check_c11.py --include-dir
+                                   ${SKL_ABIX_INC_DIR} --cc ${CMAKE_C_COMPILER})
+    set_tests_properties(abix-cabi-c11 PROPERTIES TIMEOUT 120)
+
 else()
     message(STATUS "Python 3 not found; skipping the ABIX-STD conformance fixture")
 endif()
