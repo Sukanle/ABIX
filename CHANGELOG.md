@@ -42,7 +42,7 @@
 - `include/SKL/ABIX/CABI/` is the C11-only C ABI root: `CAPI.h`, `Runtime.h`, `Allocator.h`, `Module.h`, `OwnerLease.h`, `Binary.h`, `Search.h`, `WASM.h`, the `STD/` C records and the `WASM/` headers. `ABIX::capi`, `ABIX::capi_binary`, `ABIX::capi_search` and `ABIX::capi_wasm` expose them as separate CMake targets; `ABIX::c` aggregates the four. `test/c_api/check_c11.py` compiles every CABI header as C11 on GCC and Clang.
 - `include/SKL/ABIX/CABI/Interface.h` groups the Interface contract records (`abix_interface_id`, `abix_interface_method`, the manifest entry and the owner/lease pair) at `ABIX_INTERFACE_CONTRACT_VERSION` 0.1.0. The C++ forwarding layer resolves an adapter once and calls the native pointer directly; it is not part of the C ABI.
 - `include/SKL/ABIX/CABI/InterfaceLifecycle.h` and `libabix-interface-abi` (`ABIX::capi_interface`) expose the Interface lifecycle to C: catalog create/register/find/unregister, module control/lease and `abix_module_discover` over an existing module handle. The catalog is fixed at 64 modules / 512 interfaces. The polymorphic forwarding layer stays header-only C++.
-- The Interface contract records are C ABI (`CABI/Interface.h` at `ABIX_INTERFACE_CONTRACT_VERSION` 0.1.0); the polymorphic forwarding layer (`InterfaceRef` / `Proxy` / `Declaration`) stays header-only and is frozen by `abix-interface-inline-only`. The optional catalog/lease/discovery C ABI (B6-07b) remains open, as do the `dll::Object` opaque handles. `Function::call` / `LockGuard` stay inline.
+- The Interface contract records and the catalog/lease/discovery lifecycle are C ABI (`CABI/Interface.h`, `CABI/InterfaceLifecycle.h`); the polymorphic forwarding layer (`InterfaceRef` / `Proxy` / `Declaration`) stays header-only and is frozen by `abix-interface-inline-only`. `Function::call` / `LockGuard` stay inline.
 - `abix_domain_api` exposes `abix_rcu_stats`, so a C consumer can read the advancement diagnostics without the C++ class.
 - `ABIX::loader`: a header-only OS module layer (`SKL/ABIX/Loader/Module.h`) with `loader::Module::open` / `symbol` / `close`, movable ownership, a diagnostic path copy and `loader::Options { lazy, global, nodelete }`. It links only the platform loader and does not include RCU, the ABIX table, MICS or `libabix-runtime`.
 - `loader::AllocatorOps` plus a default malloc/free pair; a host can inject its own allocation policy without installing the process-wide ABIX allocator.
@@ -65,6 +65,7 @@
 
 ### Fixed
 
+- A bounded `rcu::Domain::synchronize_until` yields while waiting for the grace period, so a writer does not monopolize the CPU on a single-core or oversubscribed host.
 - `contract::View` now continues scanning when an entry has the same name but another version, and reports `version_mismatch` only when no compatible version exists. The `version_dll` fixture's v1.0/v2.0 `log` entries coexist again; the previous early return made the v2 lookup fail.
 
 ### Breaking (dependency)
