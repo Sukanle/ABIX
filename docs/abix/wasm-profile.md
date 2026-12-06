@@ -4,7 +4,7 @@
   <a href="wasm-profile_zh.md">中文</a> · English
 </p>
 
-> **Status: ABIX 0.6.0 profile + minimal API.** The profile remains a profile, not an ABIX target: `.abix` stays `400000`, `ABIX_RUNTIME_ABI_VERSION` stays `0.3.0`, and `target.pointer_bits` stays `64`. 0.6.0 adds the header-only `ABIX::wasm` layer (`CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`), the `.wasmcontract/1` schema and canonical `wasm_contract_id`. It does not add a runtime/MICS dependency or embed the profile in `.abix`.
+> **Status: ABIX 0.6.0.** The WASM **profile and contract are v1** (`wasm_profile_version = 1`, `wasm_contract_version = 1`), and the sidecar is `abix.wasmcontract/1`. The contract carries a sorted `features` mask for shared-memory, async-events, nested-records and wasm64. `.abix` stays `400000`, `target.pointer_bits` stays `64`, and the base value layouts are unchanged. The header-only `ABIX::wasm` layer still has no runtime/MICS dependency.
 
 ## 1. Position: a profile, not a target
 
@@ -41,12 +41,33 @@ Profile v1 is intentionally small:
 
 - a Rust guest targeting `wasm32-unknown-unknown`;
 - one host bridge runtime (WAMR or wasmtime; AMC chooses the default);
-- synchronous imports, one event export;
-- copy-in / copy-out values;
-- UTF-8 strings and flat POD records;
+- synchronous imports plus explicit async task entries;
+- copy-in / copy-out values plus explicit shared spans;
+- UTF-8 strings and flat POD records plus nested, fixed-array and optional record descriptors;
 - explicit handle creation and release.
 
-Everything else is out of scope for v1: other guest languages, asynchronous events, shared-memory large buffers, wasm64, exceptions, host pointers, and host STL types. Those are v0.6.0 or later decisions, not silent extensions of this profile.
+The contract carries a sorted feature mask: `copy-in-out`, `shared-memory`, `async-events`, `nested-records`, `wasm64`. A host must support every feature the guest declares. Everything else remains out of scope: other guest languages, exceptions, host pointers and host STL types.
+
+### 2.1 Contract v1: explicit feature mask
+
+The profile and the contract are both v1:
+
+- `wasm_profile_version` is `1` (`100000`);
+- `wasm_contract_version` is `1` (`100000`);
+- the sidecar is `abix.wasmcontract/1` and carries a sorted `features` list;
+- the feature names map to a mask: `copy-in-out`, `shared-memory`, `async-events`, `nested-records`, `wasm64`.
+
+The host must support every feature the guest declares, and `wasm_contract_id` includes both the mask and `guest_pointer_bits`, so the selected surface is part of the identity.
+
+Feature records (the base layouts do not change):
+
+- `abix_wasm_shared_span` — `{ offset, len, flags, generation }`; the 8-byte `abix_wasm_span` stays the copy-in/copy-out form.
+- `abix_wasm_event_ex` — event id, task id, state, timeout and payload; `on_event_ex` is the feature entry, while the synchronous `on_event` stays.
+- `abix_wasm_record_desc` — nested / fixed-array / optional record shapes; flat POD records keep their encoding.
+- `abix_wasm_async_token` / `abix_wasm_async_completion` — guest future/timer identity and completion.
+- `abix_wasm_on_async` / `abix_wasm_on_cancel` entry names.
+
+`wasm64` is a **feature**, not a profile: `guest_pointer_bits = 64` and the feature bit must agree. A wasm64 contract is kept separate from a wasm32 contract by its feature mask and contract id. Non-UTF-8 encodings remain out of scope for this contract; `abix_str8` and the string layouts are unchanged.
 
 ## 3. Canonical value encoding
 
@@ -278,9 +299,10 @@ A guest cannot turn an id into a host address. The bridge validates the id befor
 | `host_abi_id`           | the host artifact's `ABIHash`                | provenance and diagnostics                  |
 | `host_image_id`         | `metadata_id` from `.abix.meta` when present | binary identity check                       |
 | `wasm_profile_version`  | profile constant; `1` in this document       | reject unknown profiles                     |
-| `wasm_contract_version` | the `.wasmcontract` contract version         | explicit compatibility rules                |
+| `wasm_contract_version` | `1` in this document                         | explicit compatibility rules                |
 | `wasm_contract_id`      | domain-separated canonical contract hash     | the load gate                               |
-| `guest_pointer_bits`    | profile fact; `32`                           | guest SDK only; never `target.pointer_bits` |
+| `features`              | sorted feature names from the sidecar        | host must support every guest feature       |
+| `guest_pointer_bits`    | `32` or `64`, tied to the `wasm64` feature   | guest SDK only; never `target.pointer_bits` |
 
 `wasm_profile_version` is independent of `SKL_ABIX_FORMAT_VERSION`. It is not stored in the `.abix` header, and ABIX 0.4.x does not add a WASM section.
 
@@ -291,7 +313,7 @@ A guest cannot turn an id into a host address. The bridge validates the id befor
 ```text
 domain_tag = "ABIX-WASM-CONTRACT\0" (ASCII bytes, including the NUL)
 input      = domain_tag || u32(wasm_profile_version) || u32(wasm_contract_version)
-             || canonical_contract
+             || u32(feature_mask) || u32(guest_pointer_bits) || canonical_contract
 id         = hash(input)          // hash_algorithm from the .abix header
 ```
 
@@ -300,6 +322,7 @@ id         = hash(input)          // hash_algorithm from the .abix header
 Covered:
 
 - `wasm_profile_version` and `wasm_contract_version`;
+- the sorted feature mask and `guest_pointer_bits`;
 - sorted interfaces: `InterfaceId` halves, version, ordered method slots and WASM-safe signatures;
 - events: id, payload type, entry point;
 - all WASM-safe function signatures and type references;
@@ -316,6 +339,7 @@ Excluded:
 ### 6.2 Loading rules
 
 - the loader rejects an unknown `wasm_profile_version` or `wasm_contract_version`;
+- the loader checks that it supports every guest feature (`wasm.mismatch.feature`) and that `wasm64` agrees with `guest_pointer_bits`;
 - the loader compares `wasm_contract_id` before instantiation and rejects a mismatch with `wasm.mismatch.contract_id`;
 - a change outside the WASM-safe subset does not invalidate a guest, because it is not part of `wasm_contract_id`;
 - a change inside the subset is reported by `amc diff` / `amc compatibility` and changes `wasm_contract_id`;
@@ -341,14 +365,15 @@ The fixed data is in [`test/wasm/`](../../test/wasm/README.md):
 - `vectors/rejections.json` pins the fail-closed diagnostic ids;
 - `vectors/contract_id.json` pins the canonical contract id algorithm and reference bodies;
 - `vectors/classification.json` pins the fixture's safe classification and the unsafe construct set;
-- `check_vectors.py` verifies the `.bin` files, the contract ids and the `.abix` header, and is wired into `ctest` as `abix-wasm-vectors`.
+- `check_vectors.py` generates the `.bin` files in the build tree, verifies their bytes, the contract ids and the `.abix` header, and is wired into `ctest` as `abix-wasm-vectors`.
 
 `ABIX::wasm` (`CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`) is covered by `abix-wasm-codec` and the no-runtime link check.
 
 ## 9. Non-goals in 0.6.0
 
-- no `wasm32` target triple and no `pointer_bits = 32`;
+- no `wasm32` target triple and no `target.pointer_bits = 32`; wasm64 is a guest feature, not a target;
 - no `.abix` `WASM_PROFILE` section and no `SKL_ABIX_FORMAT_VERSION` change;
+- non-UTF-8 encodings and a full language SDK matrix remain out of scope;
 - no EPCD dependency and no EPCD header inclusion;
 - no WAMR/wasmtime integration, bridge/handle table or guest SDK generator in ABIX;
 - no full `.abix` classifier in 0.6.0: `abix_wasm_classify` remains optional, and AMC may keep its local classifier until the shared implementation lands.

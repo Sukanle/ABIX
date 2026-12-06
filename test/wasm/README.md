@@ -3,7 +3,7 @@
 This directory holds the ABIX WASM profile v1 conformance data and the 0.6.0 header-only WASM API test.
 
 - `wasm_test.cpp` exercises `ABIX::wasm` (`CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`) and is wired as `abix-wasm-codec`;
-- `check_vectors.py` verifies the committed bytes, rejection ids, contract ids and the `.abix` header, and is wired as `abix-wasm-vectors`;
+- `check_vectors.py` generates the canonical `.bin` vectors in the build tree, verifies their bytes, rejection ids, contract ids and the `.abix` header, and is wired as `abix-wasm-vectors`;
 - neither target links `libabix-runtime` or MICS; `abix-composable-no-runtime` asserts that.
 
 The normative rules live in [`docs/abix/wasm-profile.md`](../../docs/abix/wasm-profile.md) ([中文](../../docs/abix/wasm-profile_zh.md)) and the canonical contract sidecar rules in [`docs/abix/wasm-contract.md`](../../docs/abix/wasm-contract.md) ([中文](../../docs/abix/wasm-contract_zh.md)). The AMC counterpart is `memory/plan-wasm-v0.5.x-v0.6.0.md` in the AMC repository.
@@ -24,8 +24,10 @@ test/wasm/
     manifest.json                 # canonical bytes and values
     rejections.json               # stable fail-closed diagnostic ids
     contract_id.json              # canonical body and wasm_contract_id cases
+    contract_id_features.json     # feature-mask / pointer-width contract id cases
+    records_extra.json            # feature record bytes (shared span, event_ex, record_desc)
     classification.json           # safe fixture / unsafe construct vectors
-    *.bin                         # one canonical byte file per manifest case
+                                  # .bin files are generated into build/test/tmp/wasm-vectors
 ```
 
 ## Fixture provenance
@@ -54,9 +56,9 @@ The generated artifact must keep `magic = "ABIX"` and `format_version = 400000`.
 - little-endian byte order and packed records;
 - each case's `type`, `value`, `file`, and `bytes_hex`.
 
-The `.bin` file is the source of truth for byte-exact consumers; `bytes_hex` is the human-readable copy. The checker enforces that the two agree.
+`bytes_hex` is the source of truth. The checker writes each `.bin` into `--out-dir` (the build tree in ctest/CI), reads it back and compares the bytes; the generated files are not tracked.
 
-The vectors cover i32/i64/bool/f32/f64, a flat POD record, UTF-8 strings (including the canonical empty form), i32 spans, a tuple with a string payload, an opaque handle, an EPCD error value, an interface identity, and an event payload.
+The vectors cover i32/i64/bool/f32/f64, a flat POD record, UTF-8 strings (including the canonical empty form), i32 spans, a tuple with a string payload, an opaque handle, an EPCD error value, an interface identity, an event payload, a shared span, an extended event descriptor, and a record shape descriptor.
 
 ## Rejection and identity vectors
 
@@ -65,12 +67,8 @@ The vectors cover i32/i64/bool/f32/f64, a flat POD record, UTF-8 strings (includ
 ## Validate
 
 ```bash
-python3 test/wasm/check_vectors.py
+python3 test/wasm/check_vectors.py --out-dir /tmp/abix-wasm-vectors
 ctest --test-dir build/Release -R 'abix-wasm|abix-composable-no-runtime'
 ```
 
-Use `--write` to regenerate the `.bin` files from `bytes_hex` after editing the manifest:
-
-```bash
-python3 test/wasm/check_vectors.py --write
-```
+With no `--out-dir`, the checker uses a temporary directory. `ctest` passes `build/test/tmp/wasm-vectors`, so CI never writes into the source tree.

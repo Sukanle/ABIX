@@ -1,0 +1,65 @@
+{
+  "schema": "abix.wasmcontract/1",
+  "wasm_profile_version": 100000,
+  "wasm_contract_version": 100000,
+  "domain_tag": "ABIX-WASM-CONTRACT",
+  "domain": "0x6388d8a6274480d9",
+  "endianness": "big",
+  "cases": [
+    {
+      "name": "copy_in_out_wasm32",
+      "features": [
+        "copy-in-out"
+      ],
+      "features_mask": 1,
+      "guest_pointer_bits": 32,
+      "body_hex": "00000000000000000000000000000000",
+      "id_lo": "0x43e082fdee4e3fe3",
+      "id_hi": "0xec4cb122b68ced31"
+    },
+    {
+      "name": "no_wasm64_wasm32",
+      "features": [
+        "copy-in-out",
+        "shared-memory",
+        "async-events",
+        "nested-records"
+      ],
+      "features_mask": 15,
+      "guest_pointer_bits": 32,
+      "body_hex": "00000000000000000000000000000000",
+      "id_lo": "0x7e7a8129dbfbf88d",
+      "id_hi": "0x29273d46ab274e47"
+    },
+    {
+      "name": "all_features_wasm32",
+      "features": [
+        "copy-in-out",
+        "shared-memory",
+        "async-events",
+        "nested-records",
+        "wasm64"
+      ],
+      "features_mask": 31,
+      "guest_pointer_bits": 32,
+      "body_hex": "00000000000000000000000000000000",
+      "id_lo": "0x606aa7b40a130dfd",
+      "id_hi": "0x1acba3d54fc53597"
+    },
+    {
+      "name": "all_features_wasm64",
+      "features": [
+        "copy-in-out",
+        "shared-memory",
+        "async-events",
+        "nested-records",
+        "wasm64"
+      ],
+      "features_mask": 31,
+      "guest_pointer_bits": 64,
+      "body_hex": "00000000000000000000000000000000",
+      "id_lo": "0x858228a66f0c3f9d",
+      "id_hi": "0xd3a0b5299b4a2bb7"
+    }
+  ]
+}

@@ -4,7 +4,7 @@
   中文 · <a href="wasm-contract.md">English</a>
 </p>
 
-> **状态：ABIX 0.6.0。** ABIX 拥有 profile 常量、canonical contract 字节格式与 `wasm_contract_id` 函数；AMC 拥有生成 body 的 generator。`.abix` 格式仍为 `400000`，sidecar 不嵌入 `.abix`。
+> **状态：ABIX 0.6.0。** WASM profile 与 contract 均为 v1（`100000`）；sidecar 为 `abix.wasmcontract/1`，携带 feature mask 与 feature 记录。ABIX 拥有 profile 常量、canonical contract 字节格式与 `wasm_contract_id` 函数；AMC 拥有生成 body 的 generator。`.abix` 格式仍为 `400000`，sidecar 不嵌入 `.abix`。
 
 ## 1. 定位
 
@@ -71,8 +71,10 @@ u32 event_count
 ```text
 domain_tag = "ABIX-WASM-CONTRACT\0"      // ASCII，包含 NUL
 domain     = FNV-1a-64(domain_tag)        // 0x6388d8a6274480d9
-input      = u32be(wasm_profile_version)
-             || u32be(wasm_contract_version)
+input      = u32be(wasm_profile_version)     // 1
+             || u32be(wasm_contract_version)   // 2
+             || u32be(feature_mask)            // 排序 feature 名 -> mask
+             || u32be(guest_pointer_bits)      // 32 或 64
              || canonical_byte_body
 id         = Hash128(domain, input)
 ```
@@ -101,10 +103,18 @@ id         = Hash128(domain, input)
   "schema": "abix.wasmcontract/1",
   "wasm_profile_version": 100000,
   "wasm_contract_version": 100000,
+  "features": [
+    "copy-in-out",
+    "shared-memory",
+    "async-events",
+    "nested-records"
+  ],
   "host_abi_id": "0x547f888792e5210863c346191a96c3a9",
   "host_image_id": "0xf8f892fa9e71a205281c99cdc73e4301",
   "wasm_contract_id": "0x...:0x...",
   "guest_pointer_bits": 32,
+  "shared_spans": [],
+  "tasks": [],
   "types": [],
   "functions": [],
   "interfaces": [],
@@ -123,7 +133,7 @@ id         = Hash128(domain, input)
 - `ABIX_WASM_CONTRACT_DOMAIN` 与 `ABIX_WASM_CONTRACT_DOMAIN_TAG`；
 - `abix_wasm_check_contract(expected, actual)` 作为加载门禁。
 
-`include/SKL/ABIX/CABI/WASM/Codec.h` 提供 scalar、string、span、POD、handle、error、interface、event 的 static-inline canonical encode/decode。`include/SKL/ABIX/CABI/WASM/Contract.h` 提供 `abix_wasm_contract_id(profile, contract_version, body, size)`。
+`include/SKL/ABIX/CABI/WASM/Codec.h` 提供 scalar、string、span、POD、handle、error、interface、event 的 static-inline canonical encode/decode。`include/SKL/ABIX/CABI/WASM/Contract.h` 提供 `abix_wasm_contract_id(profile, contract, features, guest_pointer_bits, body, size)`。
 
 ## 6. 演进
 

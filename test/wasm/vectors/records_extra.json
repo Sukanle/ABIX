@@ -1,0 +1,23 @@
+{
+  "profile": "abix-wasm/1",
+  "cases": [
+    {
+      "name": "shared_span",
+      "file": "shared_span.bin",
+      "bytes_hex": "00000000100000000100000007000000",
+      "notes": "offset=0, len=16, flags=shared, generation=7"
+    },
+    {
+      "name": "event_ex",
+      "file": "event_ex.bin",
+      "bytes_hex": "0100000000000000070000000000000001000000640000000000000000000000",
+      "notes": "event_id=1, flags=0, task_id=7, state=READY, timeout=100, empty payload"
+    },
+    {
+      "name": "record_desc",
+      "file": "record_desc.bin",
+      "bytes_hex": "01000000000000000200000000000000",
+      "notes": "kind=nested, flags=0, field_count=2, element_size=0"
+    }
+  ]
+}

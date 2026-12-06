@@ -33,6 +33,7 @@
 - `dll::LoadOptions` is an extensible record instead of a four-byte packed word: `abi_version` / `struct_size` lead it, the 0.7.0 `loader_id` / `resolver` / `integrity` fields are reserved now, and `Object` stores the canonical snapshot on `Control` so `reload()` inherits it. An unknown `abi_version`, a smaller `struct_size` or an invalid mode fails closed with `CallError::invalid`; `load_options()` returns the snapshot.
 - All published `_v1` C ABI names are removed without aliases. Fixed discovery symbols become `abix_module_query` / `abix_plugin_query` / `abix_cross_probe`; old names fail at compile/link time or return a fail-closed runtime lookup error. No `_v2` symbols are introduced.
 - A provider that still exports only `abix_module_query_v1` fails discovery: the removed identifier is poisoned at compile time, the new entry is the only lookup, and `DiscoveryResult::legacy_symbol` plus a log line explain the rebuild instead of silently reporting a missing manifest.
+- The WASM profile and contract stay `0.1.0` (`ABIX_WASM_PROFILE_VERSION` / `ABIX_WASM_CONTRACT_VERSION`) and the sidecar stays `abix.wasmcontract/1`. The sidecar carries a sorted `features` list (`copy-in-out`, `shared-memory`, `async-events`, `nested-records`, `wasm64`) and `wasm_contract_id` now covers the feature mask and `guest_pointer_bits`. A host must support every guest feature; feature negotiation is fail-closed.
 
 ### Added
 
@@ -53,6 +54,7 @@
 - Independent link tests (`abix-loader-link-only`, `abix-contract-link-only`, `abix-lifetime-link-only`) and an `ldd`/`otool` check proving none of those consumers pulls in `libabix-runtime`.
 - The package test now builds a loader-only, a contract-only, a lifetime-only and a wasm-only consumer from the installed package.
 - `ABIX::wasm`: C11/C++17 headers for the WASM profile v1 (`CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`). They define the canonical value shapes, `abix_wasm_check_contract`, allocation-free encode/decode for scalars, strings, spans, POD, handles, errors, interfaces and events, and the canonical `abix_wasm_contract_id`. The target links no runtime and no MICS.
+- `CABI/WASM/ABI.h` and `Codec.h` add `abix_wasm_shared_span`, `abix_wasm_event_ex`, `abix_wasm_record_desc`, the async token/completion records and their canonical writers/readers; `test/wasm/vectors/contract_id_features.json` pins the feature-mask ids and `records_extra.json` pins the record bytes. The `abix.wasmcontract/1` sidecar gains `features`, `shared_spans` and `tasks`, and the `ABIX::wasm` layer still has no runtime/MICS dependency.
 - `abix.wasmcontract/1`: canonical big-endian contract body, `ABIX_WASM_CONTRACT_DOMAIN`, the JSON Schema in `docs/abix/abix.wasmcontract.schema.json`, and vector files for contract ids and classification. `abix-wasm-codec`, `abix-wasm-vectors` and the no-runtime link check are wired into `ctest`.
 - `abix_wasm_classify` (full `.abix` classifier) remains an optional P2 item; AMC can keep its local classifier until the shared implementation lands.
 - MICS 0.6.0 baseline: rich `FieldInfo` / `FnInfo` / `BaseInfo` descriptors, `SKL_RFD_AUTO` under `MICS_STD_REFLECTION=ON`, macro-vs-std conformance coverage, and ABIX-owned `SKL/ABIX/Util/AbiHash.h`. MICS no longer defines `cc::tag`.
@@ -77,6 +79,7 @@
 ### Compatibility
 
 - `.abix` container format remains `400000`.
+- The WASM profile and contract stay `0.1.0`; its id includes the feature mask and `guest_pointer_bits`. `.abix` stays `400000`; the native C ABI, ABIX-STD string layouts and the owner/lease layouts are untouched.
 - `dll::Function::call` and `rcu::LockGuard` do not cross the new C ABI; the new entries are bind/reload/unload-time operations.
 - `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::wasm` still do not link `libabix-runtime`.
 

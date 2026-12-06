@@ -335,7 +335,8 @@ def main() -> int:
                 "    if (abix_wasm_finish(&writer, out, sizeof(out), &size) != ABIX_WASM_OK) return 1;\n"
                 "    if (size != 4 || out[0] != 42) return 1;\n"
                 "    const uint8_t body[4] = {0, 0, 0, 0};\n"
-                "    const abix_wasm_hash128 id = abix_wasm_contract_id(1, 1, body, sizeof(body));\n"
+                "    const abix_wasm_hash128 id =\n"
+                "        abix_wasm_contract_id(1, 1, ABIX_WASM_FEATURES_COPY_IN_OUT, 32, body, sizeof(body));\n"
                 "    return id.lo == 0 && id.hi == 0 ? 1 : 0;\n"
                 "}\n"
             )

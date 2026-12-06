@@ -252,6 +252,84 @@ static inline int abix_wasm_write_event(abix_wasm_writer *writer, abix_wasm_even
     return 1;
 }
 
+static inline int abix_wasm_write_shared_span(abix_wasm_writer *writer, abix_wasm_shared_span value) {
+    if ((value.flags & ~ABIX_WASM_SHARED_SPAN_FLAGS_MASK) != 0U) {
+        writer->status = ABIX_WASM_INVALID_FLAGS;
+        return 0;
+    }
+    uint8_t *out = abix_wasm_writer_fixed(writer, 16U);
+    if (out == NULL) return 0;
+    abix_wasm_store_u32le(out, value.offset);
+    abix_wasm_store_u32le(out + 4U, value.len);
+    abix_wasm_store_u32le(out + 8U, value.flags);
+    abix_wasm_store_u32le(out + 12U, value.generation);
+    return 1;
+}
+
+static inline int abix_wasm_write_event_ex(abix_wasm_writer *writer, abix_wasm_event_ex value) {
+    if (value.state > (uint32_t)ABIX_WASM_ASYNC_FAILED) {
+        writer->status = ABIX_WASM_INVALID_VALUE;
+        return 0;
+    }
+    uint8_t *out = abix_wasm_writer_fixed(writer, 32U);
+    if (out == NULL) return 0;
+    abix_wasm_store_u32le(out, value.event_id);
+    abix_wasm_store_u32le(out + 4U, value.flags);
+    abix_wasm_store_u64le(out + 8U, value.task_id);
+    abix_wasm_store_u32le(out + 16U, value.state);
+    abix_wasm_store_u32le(out + 20U, value.timeout_ms);
+    abix_wasm_store_u32le(out + 24U, value.payload_offset);
+    abix_wasm_store_u32le(out + 28U, value.payload_len);
+    return 1;
+}
+
+static inline int abix_wasm_write_record_desc(abix_wasm_writer *writer, abix_wasm_record_desc value) {
+    if (value.kind > (uint32_t)ABIX_WASM_RECORD_OPTIONAL) {
+        writer->status = ABIX_WASM_INVALID_VALUE;
+        return 0;
+    }
+    uint8_t *out = abix_wasm_writer_fixed(writer, 16U);
+    if (out == NULL) return 0;
+    abix_wasm_store_u32le(out, value.kind);
+    abix_wasm_store_u32le(out + 4U, value.flags);
+    abix_wasm_store_u32le(out + 8U, value.field_count);
+    abix_wasm_store_u32le(out + 12U, value.element_size);
+    return 1;
+}
+
+static inline int abix_wasm_write_async_token(abix_wasm_writer *writer, abix_wasm_async_token value) {
+    if ((value.flags & ~ABIX_WASM_ASYNC_FLAGS_MASK) != 0U || value.reserved != 0U) {
+        writer->status = ABIX_WASM_INVALID_FLAGS;
+        return 0;
+    }
+    uint8_t *out = abix_wasm_writer_fixed(writer, 16U);
+    if (out == NULL) return 0;
+    abix_wasm_store_u64le(out, value.id);
+    abix_wasm_store_u32le(out + 8U, value.flags);
+    abix_wasm_store_u32le(out + 12U, value.reserved);
+    return 1;
+}
+
+static inline int abix_wasm_write_async_completion(abix_wasm_writer *writer, abix_wasm_async_completion value) {
+    if (value.state > (uint32_t)ABIX_WASM_ASYNC_FAILED) {
+        writer->status = ABIX_WASM_INVALID_VALUE;
+        return 0;
+    }
+    if ((value.state == (uint32_t)ABIX_WASM_ASYNC_FAILED) != (value.status != 0U)) {
+        writer->status = ABIX_WASM_INVALID_VALUE;
+        return 0;
+    }
+    if (value.payload_len == 0U && value.payload_offset != 0U) {
+        writer->status = ABIX_WASM_INVALID_OFFSET;
+        return 0;
+    }
+    return abix_wasm_write_async_token(writer, value.token)
+        && abix_wasm_write_u32(writer, value.state)
+        && abix_wasm_write_u32(writer, value.status)
+        && abix_wasm_write_u32(writer, value.payload_offset)
+        && abix_wasm_write_u32(writer, value.payload_len);
+}
+
 static inline int abix_wasm_write_pod(abix_wasm_writer *writer, const void *bytes, uint32_t size) {
     if (size != 0U && bytes == NULL) {
         writer->status = ABIX_WASM_INVALID_ARGUMENT;
@@ -480,6 +558,100 @@ static inline int abix_wasm_read_event(abix_wasm_reader *reader, abix_wasm_event
     value->flags = abix_wasm_load_u32le(p + 12U);
     if (value->flags != 0U) {
         reader->status = ABIX_WASM_INVALID_FLAGS;
+        return 0;
+    }
+    if (value->payload_len == 0U) {
+        if (value->payload_offset != 0U) {
+            reader->status = ABIX_WASM_INVALID_OFFSET;
+            return 0;
+        }
+    } else if (value->payload_offset > reader->size || value->payload_len > reader->size - value->payload_offset) {
+        reader->status = ABIX_WASM_INVALID_OFFSET;
+        return 0;
+    }
+    return 1;
+}
+
+static inline int abix_wasm_read_shared_span(abix_wasm_reader *reader, abix_wasm_shared_span *value) {
+    const uint8_t *p = NULL;
+    if (!abix_wasm_reader_take(reader, 16U, &p)) return 0;
+    value->offset = abix_wasm_load_u32le(p);
+    value->len = abix_wasm_load_u32le(p + 4U);
+    value->flags = abix_wasm_load_u32le(p + 8U);
+    value->generation = abix_wasm_load_u32le(p + 12U);
+    if ((value->flags & ~ABIX_WASM_SHARED_SPAN_FLAGS_MASK) != 0U) {
+        reader->status = ABIX_WASM_INVALID_FLAGS;
+        return 0;
+    }
+    return 1;
+}
+
+static inline int abix_wasm_read_event_ex(abix_wasm_reader *reader, abix_wasm_event_ex *value) {
+    const uint8_t *p = NULL;
+    if (!abix_wasm_reader_take(reader, 32U, &p)) return 0;
+    value->event_id = abix_wasm_load_u32le(p);
+    value->flags = abix_wasm_load_u32le(p + 4U);
+    value->task_id = abix_wasm_load_u64le(p + 8U);
+    value->state = abix_wasm_load_u32le(p + 16U);
+    value->timeout_ms = abix_wasm_load_u32le(p + 20U);
+    value->payload_offset = abix_wasm_load_u32le(p + 24U);
+    value->payload_len = abix_wasm_load_u32le(p + 28U);
+    if (value->state > (uint32_t)ABIX_WASM_ASYNC_FAILED) {
+        reader->status = ABIX_WASM_INVALID_VALUE;
+        return 0;
+    }
+    if (value->payload_len == 0U) {
+        if (value->payload_offset != 0U) {
+            reader->status = ABIX_WASM_INVALID_OFFSET;
+            return 0;
+        }
+    } else if (value->payload_offset > reader->size || value->payload_len > reader->size - value->payload_offset) {
+        reader->status = ABIX_WASM_INVALID_OFFSET;
+        return 0;
+    }
+    return 1;
+}
+
+static inline int abix_wasm_read_record_desc(abix_wasm_reader *reader, abix_wasm_record_desc *value) {
+    const uint8_t *p = NULL;
+    if (!abix_wasm_reader_take(reader, 16U, &p)) return 0;
+    value->kind = abix_wasm_load_u32le(p);
+    value->flags = abix_wasm_load_u32le(p + 4U);
+    value->field_count = abix_wasm_load_u32le(p + 8U);
+    value->element_size = abix_wasm_load_u32le(p + 12U);
+    if (value->kind > (uint32_t)ABIX_WASM_RECORD_OPTIONAL) {
+        reader->status = ABIX_WASM_INVALID_VALUE;
+        return 0;
+    }
+    return 1;
+}
+
+static inline int abix_wasm_read_async_token(abix_wasm_reader *reader, abix_wasm_async_token *value) {
+    const uint8_t *p = NULL;
+    if (!abix_wasm_reader_take(reader, 16U, &p)) return 0;
+    value->id = abix_wasm_load_u64le(p);
+    value->flags = abix_wasm_load_u32le(p + 8U);
+    value->reserved = abix_wasm_load_u32le(p + 12U);
+    if ((value->flags & ~ABIX_WASM_ASYNC_FLAGS_MASK) != 0U || value->reserved != 0U) {
+        reader->status = ABIX_WASM_INVALID_FLAGS;
+        return 0;
+    }
+    return 1;
+}
+
+static inline int abix_wasm_read_async_completion(abix_wasm_reader *reader, abix_wasm_async_completion *value) {
+    if (!abix_wasm_read_async_token(reader, &value->token)) return 0;
+    if (!abix_wasm_read_u32(reader, &value->state)
+        || !abix_wasm_read_u32(reader, &value->status)
+        || !abix_wasm_read_u32(reader, &value->payload_offset)
+        || !abix_wasm_read_u32(reader, &value->payload_len))
+        return 0;
+    if (value->state > (uint32_t)ABIX_WASM_ASYNC_FAILED) {
+        reader->status = ABIX_WASM_INVALID_VALUE;
+        return 0;
+    }
+    if ((value->state == (uint32_t)ABIX_WASM_ASYNC_FAILED) != (value->status != 0U)) {
+        reader->status = ABIX_WASM_INVALID_VALUE;
         return 0;
     }
     if (value->payload_len == 0U) {
