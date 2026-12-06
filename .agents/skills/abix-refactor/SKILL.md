@@ -124,7 +124,7 @@ Exit criteria: all consumers use the new path by default; the old path is remove
 | ------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Abstract base + virtuals                    | Interface adapters + proxy                   | [`../abix-interface/references/refactor-patterns.md`](../abix-interface/references/refactor-patterns.md) §1, §3 |
 | Heterogeneous `vector<unique_ptr<Base>>`    | `{void*, TypeId}` + shared slot table        | Same §2                                                                                                         |
-| `dlsym`/`GetProcAddress` plugin factory     | `abix_module_query_v1` + `ModuleCatalog`     | Same §4                                                                                                         |
+| `dlsym`/`GetProcAddress` plugin factory     | `abix_module_query` + `ModuleCatalog`        | Same §4                                                                                                         |
 | Version branching inside methods            | Exact interface versions + append-only slots | Same §5                                                                                                         |
 | Raw `new`/`delete` across a DLL             | Owner ABI                                    | Same §6                                                                                                         |
 | `std::string`/`std::vector` in a plugin API | ABIX-STD views + ownership                   | Same §7                                                                                                         |

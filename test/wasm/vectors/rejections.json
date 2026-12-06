@@ -1,6 +1,6 @@
 {
   "profile": "abix-wasm/1",
-  "wasm_profile_version": 1,
+  "wasm_profile_version": 100000,
   "rejections": [
     {
       "id": "wasm.unsupported.pointer",

@@ -38,12 +38,12 @@ cmake --build build/Release --target abix-cross-compiler-matrix
 
 ## Fixture
 
-| File            | Built by        | Purpose                                                                                                                                           |
-| --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider.cpp`  | toolchain P     | exports `abix_module_query_v1`, `abix_cross_instance`, `abix_cross_probe_v1`; enters the process Domain, allocates through `abix_allocator_alloc` |
-| `host.cpp`      | toolchain H     | loads P's DSO, compares runtime/layout facts, validates the manifest, calls the adapter, frees the provider's allocation                          |
-| `c_consumer.c`  | toolchain H (C) | includes `CAPI.h`, proves the C ABI umbrella is valid C, reads a provider's manifest and calls the adapter                                        |
-| `cross_probe.h` | —               | the only shared record; plain C                                                                                                                   |
+| File            | Built by        | Purpose                                                                                                                                     |
+| --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider.cpp`  | toolchain P     | exports `abix_module_query`, `abix_cross_instance`, `abix_cross_probe`; enters the process Domain, allocates through `abix_allocator_alloc` |
+| `host.cpp`      | toolchain H     | loads P's DSO, compares runtime/layout facts, validates the manifest, calls the adapter, frees the provider's allocation                    |
+| `c_consumer.c`  | toolchain H (C) | includes `CAPI.h`, proves the C ABI umbrella is valid C, reads a provider's manifest and calls the adapter                                  |
+| `cross_probe.h` | —               | the only shared record; plain C                                                                                                             |
 
 ## Coverage and current result
 

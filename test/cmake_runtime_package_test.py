@@ -131,7 +131,7 @@ def main() -> int:
             handle.write(
                 "cmake_minimum_required(VERSION 3.20)\n"
                 "project(abix_runtime_consumer LANGUAGES C CXX)\n"
-                "find_package(ABIX 0.5.0 CONFIG REQUIRED)\n"
+                "find_package(ABIX 0.6.0 CONFIG REQUIRED)\n"
                 'if(NOT EXISTS "${ABIX_OWNER_HANDLE_JSON}")\n'
                 '  message(FATAL_ERROR "missing ABIX owner handle metadata: ${ABIX_OWNER_HANDLE_JSON}")\n'
                 "endif()\n"
@@ -139,6 +139,12 @@ def main() -> int:
                 "target_link_libraries(consumer PRIVATE ABIX::runtime)\n"
                 "add_executable(c_consumer c_consumer.c)\n"
                 "target_link_libraries(c_consumer PRIVATE ABIX::c)\n"
+                "add_executable(dll_consumer dll_consumer.cpp)\n"
+                "target_link_libraries(dll_consumer PRIVATE ABIX::dll)\n"
+                "add_executable(aggregate_consumer aggregate_consumer.cpp)\n"
+                "target_link_libraries(aggregate_consumer PRIVATE ABIX::ABIX)\n"
+                "add_executable(lifetime_rcu_consumer lifetime_rcu.cpp)\n"
+                "target_link_libraries(lifetime_rcu_consumer PRIVATE ABIX::lifetime_rcu)\n"
             )
         with open(os.path.join(consumer, "main.cpp"), "w", encoding="utf-8") as handle:
             handle.write(
@@ -158,12 +164,53 @@ def main() -> int:
 
         with open(os.path.join(consumer, "c_consumer.c"), "w", encoding="utf-8") as handle:
             handle.write(
+                "#include <SKL/ABIX/CABI/CAPI.h>\n"
                 "#include <SKL/ABIX/CAPI.h>\n"
                 "#include <stdio.h>\n"
                 "int main(void) {\n"
                 "    if (abix_runtime_abi_version() != ABIX_RUNTIME_ABI_VERSION) return 1;\n"
                 "    if (abix_runtime_process() == NULL) return 2;\n"
                 '    printf("c api package ok\\n");\n'
+                "    return 0;\n"
+                "}\n"
+            )
+
+        with open(os.path.join(consumer, "dll_consumer.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/DLL/DLL.h>\n"
+                "#include <stdio.h>\n"
+                "int main() {\n"
+                "    skl::abix::dll::Object object;\n"
+                "    if (object.is_loaded()) return 1;\n"
+                '    printf("dll package ok\\n");\n'
+                "    return 0;\n"
+                "}\n"
+            )
+
+        with open(os.path.join(consumer, "aggregate_consumer.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/ABIX.h>\n"
+                "#include <stdio.h>\n"
+                "int main() {\n"
+                "    skl::abix::dll::Object object;\n"
+                "    if (object.is_loaded()) return 1;\n"
+                '    printf("aggregate package ok\\n");\n'
+                "    return 0;\n"
+                "}\n"
+            )
+
+        with open(os.path.join(consumer, "lifetime_rcu.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/Lifetime/Rcu.h>\n"
+                "#include <stdio.h>\n"
+                "struct Probe { int id; };\n"
+                "static void reclaim(void *p) noexcept { delete static_cast<Probe *>(p); }\n"
+                "int main() {\n"
+                "    skl::abix::lifetime::RcuSlot<Probe> slot(reclaim);\n"
+                "    if (slot.publish(new Probe{5}) != skl::abix::lifetime::Outcome::ok) return 1;\n"
+                "    { auto h = slot.acquire(); if (!h || h->id != 5) return 1; }\n"
+                "    if (slot.unload() != skl::abix::lifetime::Outcome::ok) return 1;\n"
+                '    printf("rcu lifetime package ok\\n");\n'
                 "    return 0;\n"
                 "}\n"
             )
@@ -183,6 +230,11 @@ def main() -> int:
             configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
         if args.cc:
             configure.append(f"-DCMAKE_C_COMPILER={args.cc}")
+        # Debian/Ubuntu link with --as-needed by default. Force it here so the
+        # package test proves the installed libraries carry their own $ORIGIN
+        # rpath instead of relying on the consumer's direct NEEDED set.
+        if sys.platform.startswith("linux"):
+            configure.append("-DCMAKE_EXE_LINKER_FLAGS=-Wl,--as-needed")
         run(configure)
         run([cmake, "--build", os.path.join(consumer, "build")])
         consumer_env = runtime_env(os.path.join(prefix, "bin"))
@@ -194,16 +246,128 @@ def main() -> int:
         if "c api package ok" not in result.stdout:
             print("  [FAIL] ABIX::c consumer did not run")
             return 1
+        result = run([os.path.join(consumer, "build", "dll_consumer")], env=consumer_env)
+        if "dll package ok" not in result.stdout:
+            print("  [FAIL] ABIX::dll consumer did not run")
+            return 1
+        result = run([os.path.join(consumer, "build", "aggregate_consumer")], env=consumer_env)
+        if "aggregate package ok" not in result.stdout:
+            print("  [FAIL] ABIX::ABIX consumer did not run")
+            return 1
+        result = run([os.path.join(consumer, "build", "lifetime_rcu_consumer")], env=consumer_env)
+        if "rcu lifetime package ok" not in result.stdout:
+            print("  [FAIL] ABIX::lifetime_rcu consumer did not run")
+            return 1
         print("  [PASS] runtime-only ABIX package configured, built and ran without fmt (C++ and C)")
 
-        # 0.5.0 is a source-breaking loader boundary. SameMinorVersion accepts
-        # 0.5.x requests and rejects both the previous 0.4.x line and future
-        # 0.6.x requests.
-        if not expect_version_rejected(cmake, prefix, "0.3.4", work, args.cxx):
+        # The composable layers must be consumable without asking for the
+        # runtime. `loader` must not need an ABIX runtime link, and `contract`
+        # must not need the OS loader either.
+        composed = os.path.join(work, "composed")
+        os.makedirs(composed)
+        with open(os.path.join(composed, "CMakeLists.txt"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "cmake_minimum_required(VERSION 3.20)\n"
+                "project(abix_composed_consumer LANGUAGES CXX)\n"
+                "find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)\n"
+                "add_executable(loader_consumer loader.cpp)\n"
+                "target_link_libraries(loader_consumer PRIVATE ABIX::loader)\n"
+                "add_executable(contract_consumer contract.cpp)\n"
+                "target_link_libraries(contract_consumer PRIVATE ABIX::contract)\n"
+                "add_executable(lifetime_consumer lifetime.cpp)\n"
+                "target_link_libraries(lifetime_consumer PRIVATE ABIX::lifetime)\n"
+                "add_executable(wasm_consumer wasm.cpp)\n"
+                "target_link_libraries(wasm_consumer PRIVATE ABIX::wasm)\n"
+            )
+        with open(os.path.join(composed, "loader.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/Loader/Module.h>\n"
+                "int main() {\n"
+                '    auto opened = skl::abix::loader::Module::open("abix-definitely-missing-module");\n'
+                "    return opened.ok() ? 1 : 0;\n"
+                "}\n"
+            )
+        with open(os.path.join(composed, "contract.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/Contract/AbixTable.h>\n"
+                "#include <SKL/ABIX/Contract/Null.h>\n"
+                "int main() {\n"
+                "    static const skl::abix::runtime::Entry entries[] = {\n"
+                '        {"add", 0x1234U, 0, 0, skl::abix::runtime::name_hash("add"), 0},\n'
+                "    };\n"
+                "    static const skl::abix::runtime::Table table{1U, SKL_ABIX_TABLE_MAGIC,\n"
+                "        SKL_ABIX_TABLE_FORMAT_VERSION, 0U, entries};\n"
+                "    const auto view = skl::abix::contract::AbixTableView::from_table(&table);\n"
+                "    skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};\n"
+                '    return view.find("add", 0x1234U, 0, index) == skl::abix::contract::LookupResult::ok ? 0 : 1;\n'
+                "}\n"
+            )
+        with open(os.path.join(composed, "lifetime.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/Lifetime/RefCount.h>\n"
+                "#include <SKL/ABIX/Lifetime/RwLock.h>\n"
+                "struct Probe { int id; };\n"
+                "static void reclaim(void *p) noexcept { delete static_cast<Probe *>(p); }\n"
+                "int main() {\n"
+                "    skl::abix::lifetime::RwLockSlot<Probe> rw(reclaim);\n"
+                "    if (rw.publish(new Probe{1}) != skl::abix::lifetime::Outcome::ok) return 1;\n"
+                "    { auto h = rw.acquire(); if (!h || h->id != 1) return 1; }\n"
+                "    if (rw.unload() != skl::abix::lifetime::Outcome::ok) return 1;\n"
+                "    skl::abix::lifetime::RefCountSlot<Probe> rc(reclaim);\n"
+                "    if (rc.publish(new Probe{2}) != skl::abix::lifetime::Outcome::ok) return 1;\n"
+                "    { auto h = rc.acquire(); if (!h || h->id != 2) return 1; }\n"
+                "    return rc.unload() == skl::abix::lifetime::Outcome::ok ? 0 : 1;\n"
+                "}\n"
+            )
+        with open(os.path.join(composed, "wasm.cpp"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "#include <SKL/ABIX/CABI/WASM/ABI.h>\n"
+                "#include <SKL/ABIX/CABI/WASM/Codec.h>\n"
+                "#include <SKL/ABIX/CABI/WASM/Contract.h>\n"
+                "int main() {\n"
+                "    uint8_t fixed[32] = {};\n"
+                "    uint8_t data[32] = {};\n"
+                "    uint8_t out[64] = {};\n"
+                "    abix_wasm_writer writer;\n"
+                "    abix_wasm_writer_init(&writer, fixed, sizeof(fixed), data, sizeof(data));\n"
+                "    if (!abix_wasm_write_i32(&writer, 42)) return 1;\n"
+                "    uint32_t size = 0;\n"
+                "    if (abix_wasm_finish(&writer, out, sizeof(out), &size) != ABIX_WASM_OK) return 1;\n"
+                "    if (size != 4 || out[0] != 42) return 1;\n"
+                "    const uint8_t body[4] = {0, 0, 0, 0};\n"
+                "    const abix_wasm_hash128 id = abix_wasm_contract_id(1, 1, body, sizeof(body));\n"
+                "    return id.lo == 0 && id.hi == 0 ? 1 : 0;\n"
+                "}\n"
+            )
+        configure = [
+            cmake,
+            "-S",
+            composed,
+            "-B",
+            os.path.join(composed, "build"),
+            f"-DCMAKE_PREFIX_PATH={prefix}",
+            "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
+            "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF",
+        ]
+        if args.cxx:
+            configure.append(f"-DCMAKE_CXX_COMPILER={args.cxx}")
+        run(configure)
+        run([cmake, "--build", os.path.join(composed, "build")])
+        composed_env = runtime_env(os.path.join(prefix, "bin"))
+        run([os.path.join(composed, "build", "loader_consumer")], env=composed_env)
+        run([os.path.join(composed, "build", "contract_consumer")], env=composed_env)
+        run([os.path.join(composed, "build", "lifetime_consumer")], env=composed_env)
+        run([os.path.join(composed, "build", "wasm_consumer")], env=composed_env)
+        print("  [PASS] ABIX::loader, ABIX::contract, ABIX::lifetime and ABIX::wasm are independently consumable")
+
+        # 0.6.0 is the super-refactor break boundary. SameMinorVersion accepts
+        # 0.6.x and rejects the previous 0.5.x line and future 0.7.x/0.8.x
+        # requests.
+        if not expect_version_rejected(cmake, prefix, "0.5.1", work, args.cxx):
             return 1
-        if not expect_version_rejected(cmake, prefix, "0.4.1", work, args.cxx):
+        if not expect_version_rejected(cmake, prefix, "0.7.0", work, args.cxx):
             return 1
-        if not expect_version_rejected(cmake, prefix, "0.6.0", work, args.cxx):
+        if not expect_version_rejected(cmake, prefix, "0.8.0", work, args.cxx):
             return 1
 
         # The same runtime target must be consumable from a parent project via

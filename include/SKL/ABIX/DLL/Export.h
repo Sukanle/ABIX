@@ -22,13 +22,9 @@
 #include <new>   // IWYU pragma: keep
 
 #include "SKL/ABIX/Util/Config.h"
-#include "SKL/MICS/Util/Hash.h"
+#include "SKL/ABIX/Util/AbiHash.h"
 
 namespace skl::abix {
-
-namespace cc {
-using tag = skl::mics::util::cc::tag;
-}
 
 #define SKL_ABIX_CCPICK_Cdecl ::skl::abix::cc::tag::Cdecl
 #define SKL_ABIX_CCPICK_Stdcall ::skl::abix::cc::tag::Stdcall
@@ -40,7 +36,7 @@ using tag = skl::mics::util::cc::tag;
         reinterpret_cast<uintptr_t>(&func), ::skl::abix::runtime::name_hash(name), flg}
 #define SKL_ABIX_ENTRY_CC(name, func, cctype) SKL_ABIX_ENTRY_FULL(name, func, cctype, 0, 0)
 #define SKL_ABIX_ENTRY(name, func) SKL_ABIX_ENTRY_CC(name, func, Cdecl)
-#define SKL_ABIX_VERSION(v) skl::mics::util::version(v)
+#define SKL_ABIX_VERSION(v) ::skl::abix::util::version(v)
 
 #define SKL_ABIX_TABLE_GETTER "abi_get_table"
 

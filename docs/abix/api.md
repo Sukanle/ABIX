@@ -9,6 +9,7 @@
 <summary>Contents</summary>
 
 - [Architecture Overview](#architecture-overview)
+- [Composable loader and contract (v0.6.0)](#composable-loader-and-contract-v060)
 - [ABI Metadata Runtime and AMC](#abi-metadata-runtime-and-amc)
 - [1. `SKL/ABIX/Util/Config.h` — Platform Detection & Core Enums](#1-abixutilconfigh--platform-detection--core-enums)
 - [2. `SKL/ABIX/Runtime/Type.h` — Core Types](#2-abixruntimetypeh--core-types)
@@ -65,6 +66,53 @@ flowchart TB
 
     D --- D3["*_dll_ptr<br/>Smart Pointer System"]
 ```
+
+## Composable loader and contract (v0.6.0)
+
+v0.6.0 splits the loader stack so a host no longer has to link ABIX's private runtime just to call `dlopen + dlsym`:
+
+| Target                 | Provides                                                       | Does not depend on                                                                |
+| ---------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `ABIX::loader`         | `loader::Module`, `loader::Options`, `loader::AllocatorOps`    | RCU, ABIX table, MICS, `libabix-runtime`                                          |
+| `ABIX::contract`       | `contract::View`, `AbixTableView`, `NullContract`              | OS loader, RCU, `libabix-runtime`                                                 |
+| `ABIX::lifetime`       | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`          | RCU/table/OS loader; use `ABIX::lifetime_rcu` for RCU, the others need no runtime |
+| `ABIX::wasm`           | `CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h` | runtime, MICS, OS loader, ABIX table                                              |
+| `ABIX::dll`            | `dll::Object`, `dll::Function`, RCU lifetime                   | —                                                                                 |
+| `ABIX::runtime`        | allocator, domain and process-wide state                       | OS loader, ABIX table                                                             |
+| `ABIX::capi_interface` | Interface catalog, module lease and discovery (C ABI)          | C++ forwarding layer; the `InterfaceRef` / `Proxy` call path                      |
+| `ABIX::ABIX`           | umbrella over the dll layer and runtime                        | —                                                                                 |
+
+`loader::Module` owns one OS module reference, copies its path for diagnostics and uses malloc/free unless the caller injects `AllocatorOps`. It is the boost::dll-equivalent layer: it does not promise reload safety, and a symbol is invalid after `close()`.
+
+`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; the build/lookup algorithm is compiled into `libabix-runtime-search` and called through `CABI/Search.h` for large tables.
+
+`ABIX::lifetime` publishes one object per slot with an explicit policy. `RcuSlot` (`Lifetime/Rcu.h`) waits for a real grace period and needs the RCU domain at link time; use `ABIX::lifetime_rcu` for it. `RwLockSlot` (`Lifetime/RwLock.h`) uses a shared/exclusive lock, so readers do not serialize and a writer waits. `RefCountSlot` (`Lifetime/RefCount.h`) returns `busy` instead of waiting while a call is active. `UnsafeSlot` (`Lifetime/None.h`) has no protection and is named to make that visible. Only `RcuSlot` is the default `ABIX::dll` path.
+
+`ABIX::wasm` is the header-only WASM profile surface. `CABI/WASM/ABI.h` carries the C value shapes and `abix_wasm_check_contract`; `CABI/WASM/Codec.h` encodes/decodes canonical scalars, strings, spans, POD, handles, errors, interfaces and events; `CABI/WASM/Contract.h` computes `abix_wasm_contract_id` over the canonical `.wasmcontract` body. It links no runtime and no MICS. See [`wasm-profile.md`](wasm-profile.md) and [`wasm-contract.md`](wasm-contract.md).
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+The existing `dll::Object` API is unchanged; internally it now loads through `loader::Module` and resolves raw symbols through the same OS layer.
 
 ## ABI Metadata Runtime and AMC
 
@@ -126,13 +174,13 @@ ABIX Runtime and AMC core metadata are covered by reproducible self-description 
 
 ### Platform Macros
 
-| Macro                   | Value                                           | Description                                                                                                                                             |
-| ----------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SKL_ABIX_WINDOWS`      | `1` or `0`                                      | Windows platform detection                                                                                                                              |
-| `SKL_ABIX_CALL_CDECL`   | `__cdecl` or empty                              | `__cdecl` calling convention attribute                                                                                                                  |
-| `SKL_ABIX_CALL_STDCALL` | `__stdcall` or empty                            | `__stdcall` calling convention attribute                                                                                                                |
-| `SKL_ABIX_DLL_EXPORT`   | `__declspec(dllexport)` or visibility attribute | Provider-side export for fixed C module entries (`abi_get_table`, `abix_module_query_v1`, provider handles). ABIX has no shared core library to import. |
-| `SKL_ABIX_MAGIC64`      | `0xFDFDFDFDFDFDFDFDULL`                         | Magic number for control blocks                                                                                                                         |
+| Macro                   | Value                                           | Description                                                                                                                                          |
+| ----------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SKL_ABIX_WINDOWS`      | `1` or `0`                                      | Windows platform detection                                                                                                                           |
+| `SKL_ABIX_CALL_CDECL`   | `__cdecl` or empty                              | `__cdecl` calling convention attribute                                                                                                               |
+| `SKL_ABIX_CALL_STDCALL` | `__stdcall` or empty                            | `__stdcall` calling convention attribute                                                                                                             |
+| `SKL_ABIX_DLL_EXPORT`   | `__declspec(dllexport)` or visibility attribute | Provider-side export for fixed C module entries (`abi_get_table`, `abix_module_query`, provider handles). ABIX has no shared core library to import. |
+| `SKL_ABIX_MAGIC64`      | `0xFDFDFDFDFDFDFDFDULL`                         | Magic number for control blocks                                                                                                                      |
 
 ## 2. `SKL/ABIX/Runtime/Type.h` — Core Types
 
@@ -149,11 +197,11 @@ ABIX Runtime and AMC core metadata are covered by reproducible self-description 
 
 ### Constants
 
-| Constant                        | Value         | Description                       |
-| ------------------------------- | ------------- | --------------------------------- |
-| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U` | Table magic number for validation |
-| `SKL_ABIX_TABLE_FORMAT_VERSION` | `1U`          | Table format version              |
-| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`      | Hot entry flag                    |
+| Constant                        | Value          | Description                       |
+| ------------------------------- | -------------- | --------------------------------- |
+| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U`  | Table magic number for validation |
+| `SKL_ABIX_TABLE_FORMAT_VERSION` | `0.1.0` packed | Table format version              |
+| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`       | Hot entry flag                    |
 
 ### `runtime::Entry` — Function Table Entry
 
@@ -212,7 +260,7 @@ Creates a static `Table` from a compile-time entry array. Used internally by `SK
 
 ### Memory Allocation
 
-All ABIX-internal allocation goes through the process-wide `abix_allocator` table in `SKL/ABIX/Util/Allocator.h`. The default path delegates to MICS's aligned `malloc`/`free` policy; the installed-table path keeps ABIX's own set-once and temporary-pair semantics. A host installs its own table with `abix_allocator_set()` before the first ABIX allocation; after that the path is frozen so a free never crosses allocators.
+All ABIX-internal allocation goes through the process-wide `abix_allocator` table in `SKL/ABIX/CABI/Allocator.h`. The default path delegates to MICS's aligned `malloc`/`free` policy; the installed-table path keeps ABIX's own set-once and temporary-pair semantics. A host installs its own table with `abix_allocator_set()` before the first ABIX allocation; after that the path is frozen so a free never crosses allocators.
 
 | ABI function                                  | Description                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -390,17 +438,27 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
+    // Extensible layout: the header leads, the 0.7.0 fields are already reserved.
+    uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
+    uint32_t struct_size = 0;                           // filled with sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY; Windows no-op (/DELAYLOAD is link-time)
     bool global = false;     // POSIX RTLD_GLOBAL; Windows no-op
     bool nodelete = false;   // POSIX RTLD_NODELETE; Windows pins the module
+    uint32_t loader_id = 0;  // reserved for 0.7.0
+    uint32_t reserved0 = 0;
+    uintptr_t resolver = 0;  // reserved for 0.7.0
+    uintptr_t integrity = 0; // reserved for 0.7.0
+    uint64_t reserved1 = 0;
 };
 ```
 
 - `contract` requires a valid ABIX table. A missing getter, a null table or a bad magic/version fails with `load_failed`.
 - `raw` never calls the table getter, even when the module exports one. `get_table()` is `nullptr`.
 - `automatic` uses contract mode when a valid table is present; when the getter is absent it falls back to raw and reports `is_degraded() == true`. A present but malformed table is still a hard `load_failed`; a broken contract is never treated as "no contract".
-- `reload(path)` inherits the current options. `reload(path, options)` replaces them.
+- `reload(path)` inherits the canonical options snapshot stored on `Control`; `reload(path, options)` replaces it. `load_options()` returns that snapshot.
+- An unknown `abi_version`, a `struct_size` smaller than this library's layout, or an out-of-range `mode` fails closed with `CallError::invalid`; nothing is published.
+- `loader_id`, `resolver` and `integrity` are reserved for 0.7.0. 0.6.0 validates and inherits them but assigns no meaning.
 - `nodelete` means "release the reference, keep the image mapped". It is not a leak: `unload()` succeeds, but the OS image is pinned for process lifetime.
 
 **Raw mode.** `resolve_raw<Sig>(name)` is the typed, lifetime-checked counterpart of `dll::Function` for modules without an ABIX table. `dlsym`/`GetProcAddress` only guarantee the name; the caller owns the signature, version and layout. The handle holds `SharedPtr<Control>` like a `Function`, so `unload()` is refused while it is alive, and an old handle fails with `table_changed` after a reload. `Function::raw()` returns `RawPointer<Fn>`, a non-callable pointer-plus-image snapshot; `RawFunction` is the callable handle.
@@ -811,6 +869,10 @@ Register a custom type tag for user type `T`, enabling stable cross-compiler typ
 ## 8. `SKL/ABIX/Runtime/Search.h` — Table Search Functions
 
 **Namespace:** `skl::abix::runtime`
+
+> The hash-index build and lookup algorithms are compiled into `libabix-runtime-search` and exported through `CABI/Search.h` (`abix_hash_index_build`, `abix_lookup_find_index`, `abix_lookup_find_entry`). This header keeps the shared layout, `constexpr` helpers and inline wrappers. The index is bind/reload-time work; `dll::Function::call` does not cross this ABI. A C consumer can include `SearchABI.h` without any C++ header.
+
+> `LookupResult` now lives in `SKL/ABIX/Contract/Result.h` (`skl::abix::contract::LookupResult`), so the contract layer can inspect a table without including this header. `runtime::LookupResult` is a compatibility alias.
 
 ### `runtime::LookupResult` Enum
 

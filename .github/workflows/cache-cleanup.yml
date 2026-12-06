@@ -6,8 +6,13 @@ name: Cache cleanup
 # (and the minutes spent managing it) stays bounded.
 #
 # Only caches produced by the ci.yml "Cache ..." steps are touched: their keys
-# contain "abix-deps-", "abix-ccache-", "abix-rust-" or "abix-zig-". Anything
+# contain "abix-ccache-", "abix-pinned-", "abix-rust-" or "abix-zig-". Anything
 # else is left alone.
+#
+# "abix-deps-msys2-" entries predate the switch to msys2/setup-msys2's own
+# package cache, and "setup-zig-cache-v2-" entries are per-run keys written by
+# older setup-zig versions. The workflow no longer creates either, but existing
+# entries stay until they age out unless the cleanup removes them.
 
 on:
   schedule:
@@ -54,7 +59,14 @@ jobs:
           import subprocess
           from datetime import datetime, timedelta, timezone
 
-          KEY_MARKERS = ("abix-deps-", "abix-ccache-", "abix-rust-", "abix-zig-")
+          KEY_MARKERS = (
+              "abix-ccache-",
+              "abix-pinned-",
+              "abix-rust-",
+              "abix-zig-",
+              "abix-deps-",
+              "setup-zig-cache-v2-",
+          )
           max_age = timedelta(days=int(os.environ["MAX_AGE_DAYS"]))
           dry_run = os.environ.get("DRY_RUN", "false").lower() in {"1", "true", "yes"}
           now = datetime.now(timezone.utc)

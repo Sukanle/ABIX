@@ -3,10 +3,10 @@
 // This consumer includes the same headers as the native library, so its
 // assertions are the C++ side of the C/C++/Rust/Zig layout matrix.
 
-#include "SKL/ABIX/STD/Callback.h"
+#include "SKL/ABIX/CABI/STD/Callback.h"
 #include "SKL/ABIX/STD/Optional.h"
 #include "SKL/ABIX/STD/OwnedSpan.h"
-#include "SKL/ABIX/STD/OwnedString.h"
+#include "SKL/ABIX/CABI/STD/OwnedString.h"
 #include "SKL/ABIX/STD/Result.h"
 #include "SKL/ABIX/STD/Span.h"
 #include "SKL/ABIX/STD/String.h"

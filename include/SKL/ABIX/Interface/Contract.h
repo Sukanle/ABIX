@@ -23,7 +23,7 @@
 #include <type_traits>
 
 #include "SKL/ABIX/Error/Diagnostics.h"
-#include "SKL/ABIX/Interface/ModuleABI.h"
+#include "SKL/ABIX/CABI/Interface.h"
 #include "SKL/ABIX/Model/ABI.h"
 #include "SKL/MICS/Util/Array.h"
 
@@ -69,7 +69,7 @@ struct InterfaceMethod {
     uint32_t flags;
 };
 
-// The C spelling in Interface/ModuleABI.h is the header a C consumer reads.
+// The C spelling in CABI/Module.h is the header a C consumer reads.
 // These assertions are the bridge: a field change on either side fails the C++
 // build instead of letting the two layouts drift.
 static_assert(sizeof(InterfaceMethod) == sizeof(::abix_interface_method), "InterfaceMethod wire layout changed");

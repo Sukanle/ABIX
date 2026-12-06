@@ -1,10 +1,10 @@
 #include "test_common.hpp"
 
-#include "SKL/ABIX/STD/Callback.h"
+#include "SKL/ABIX/CABI/STD/Callback.h"
 #include "SKL/ABIX/STD/Layout.h"
 #include "SKL/ABIX/STD/Optional.h"
 #include "SKL/ABIX/STD/OwnedSpan.h"
-#include "SKL/ABIX/STD/OwnedString.h"
+#include "SKL/ABIX/CABI/STD/OwnedString.h"
 #include "SKL/ABIX/STD/Result.h"
 #include "SKL/ABIX/STD/Span.h"
 #include "SKL/ABIX/STD/String.h"

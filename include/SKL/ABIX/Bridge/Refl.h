@@ -81,20 +81,17 @@ inline T any_cast_val(const DynamicAny &a) {
 
 using DynamicRegistry = DRefl::Registry;
 
+// Kept as a deprecated no-op.  A runtime::Table entry carries name/sig/version
+// and an untyped function pointer, not enough information to build a typed
+// MethodInvoker.  Reflected C++ types should register through SKL_RFD_AUTO or
+// an explicit TypeInfo; untyped table entries need a caller-provided signature
+// registry.
+[[deprecated(
+    "register_dll_table is not implemented; use SKL_RFD_AUTO for reflected types "
+    "or register a typed TypeInfo explicitly")]]
 inline void register_dll_table(const runtime::Table *t, const char *dll_name) {
-    if (!t || !dll_name) return;
-    auto &reg = DynamicRegistry::instance();
-    for (uint32_t i = 0; i < t->count; ++i) {
-        const runtime::Entry &e = t->entries[i];
-        if (!e.name) continue;
-        static DRefl::FnInfo fn_info;
-        fn_info.name = e.name;
-        fn_info.is_static = true;
-        fn_info.visibility = DRefl::Visibility::Public;
-        reg.register_type(nullptr);
-        (void)e;
-        (void)fn_info;
-    }
+    (void)t;
+    (void)dll_name;
 }
 
 using DynamicTypeInfo = DRefl::TypeInfo;
@@ -117,6 +114,9 @@ inline DynamicFieldAccessor make_offset_field(const char *name) {
     DynamicFieldAccessor acc;
     acc.info = DynamicFieldInfo(name, DRefl::type_id_of<T>(), static_cast<uint32_t>(Offset),
         DRefl::FieldKind::MemberVar, DRefl::Visibility::Public);
+    acc.info.size = sizeof(MemberT);
+    acc.info.alignment = alignof(MemberT);
+    acc.info.bit_width = sizeof(MemberT) * 8U;
     acc.getter = [](void *obj) -> void * { return static_cast<char *>(obj) + Offset; };
     acc.setter = [](void *obj, void *value) {
         *reinterpret_cast<MemberT *>(static_cast<char *>(obj) + Offset) = *static_cast<MemberT *>(value);

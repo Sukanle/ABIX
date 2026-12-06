@@ -201,7 +201,7 @@ typedef struct abix_owner_handle {
 } abix_owner_handle;
 ```
 
-On 64-bit targets the handle is 32 bytes with 8-byte alignment (`object=0`, `mode=8`, `flags=12`, `destroy=16`, `module_instance=24`). On 32-bit targets the size and offsets follow the target ABI; `SKL/ABIX/Interface/OwnerLeaseABI.h` is authoritative and AMC parses it instead of hard-coding the 64-bit values. The installed package exposes the canonical layout through `ABIX_OWNER_HANDLE_JSON` (`share/ABIX/owner_handle.json`).
+On 64-bit targets the handle is 32 bytes with 8-byte alignment (`object=0`, `mode=8`, `flags=12`, `destroy=16`, `module_instance=24`). On 32-bit targets the size and offsets follow the target ABI; `SKL/ABIX/Interface/OwnerLease.h` is authoritative and AMC parses it instead of hard-coding the 64-bit values. The installed package exposes the canonical layout through `ABIX_OWNER_HANDLE_JSON` (`share/ABIX/owner_handle.json`).
 
 ```text
 owner::handle = abix_owner_handle

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef NATIVE_SHAPES_HPP
+#define NATIVE_SHAPES_HPP
 
 #include <stdint.h>
 
@@ -41,4 +42,6 @@ SHAPES_API int32_t shape_live_count(void);
 
 #ifdef __cplusplus
 }
+#endif
+
 #endif

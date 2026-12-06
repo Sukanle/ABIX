@@ -61,7 +61,7 @@ target_link_libraries(renderer_plugin PRIVATE ABIX::runtime)
 set_target_properties(renderer_plugin PROPERTIES CXX_VISIBILITY_PRESET hidden)
 ```
 
-The provider exports one fixed entry, `abix_module_query_v1`, via `SKL_ABIX_DEFINE_MODULE_QUERY`. Do not export the adapter table or the concrete object layout unless the contract explicitly requires it.
+The provider exports one fixed entry, `abix_module_query`, via `SKL_ABIX_DEFINE_MODULE_QUERY`. Do not export the adapter table or the concrete object layout unless the contract explicitly requires it.
 
 ## Version and package notes
 

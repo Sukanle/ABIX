@@ -462,14 +462,15 @@ Compat is defined by the reader's supported versions and capabilities; it MUST N
 
 The ABIX-STD layout revision is part of the specification profile, not the `.abix` format version. v0.4.0 introduces an incompatible revision of `abix_optional`, `abix_result` and `abix_str`:
 
-| AMC         | ABIX       | ABIX-STD      | Action                                               |
-| ----------- | ---------- | ------------- | ---------------------------------------------------- |
-| `<= v0.3.2` | `0.3.x`    | v0.3.x layout | keep the old ref                                     |
-| `v0.3.3`    | `0.3.x`    | v0.3.x layout | additive transition release                          |
-| `>= v0.4.0` | `>= 0.4.0` | v0.4.0 layout | regenerate `.abix` and generated code                |
-| `>= v0.5.0` | `>= 0.5.0` | v0.4.0 layout | loader API 0.5.0; remove transitional string aliases |
+| AMC         | ABIX       | ABIX-STD      | Action                                                            |
+| ----------- | ---------- | ------------- | ----------------------------------------------------------------- |
+| `<= v0.3.2` | `0.3.x`    | v0.3.x layout | keep the old ref                                                  |
+| `v0.3.3`    | `0.3.x`    | v0.3.x layout | additive transition release                                       |
+| `>= v0.4.0` | `>= 0.4.0` | v0.4.0 layout | regenerate `.abix` and generated code                             |
+| `>= v0.5.0` | `>= 0.5.0` | v0.4.0 layout | loader API 0.5.0; remove transitional string aliases              |
+| `>= v0.6.0` | `>= 0.6.0` | v0.4.0 layout | composable loader/contract/lifetime/WASM; MICS descriptor rebuild |
 
-A v0.5.0 package MUST reject a `find_package(ABIX ...)` request outside `0.5.x`; the package version compatibility rule is `SameMinorVersion`, so `0.5.x` requests succeed and `0.4.x` / `0.6.x` requests fail. The loader API is source-breaking, while the `.abix` format remains `400000` and the runtime ABI remains `2`. Old artifacts and generated bindings are not accepted across the v0.4.0 STD boundary, and a mixed pair is a layout error rather than a runtime fallback.
+A v0.6.0 package MUST reject a `find_package(ABIX ...)` request outside `0.6.x`; the package version compatibility rule is `SameMinorVersion`, so `0.6.x` requests succeed and `0.5.x` / `0.7.x` requests fail. ABIX public source stays 0.5.0-compatible; the MICS `FieldInfo` / `FnInfo` / `BaseInfo` layout changed, so every plugin and generated host must be rebuilt against the bundled MICS revision. The `.abix` format remains `400000` and the runtime ABI remains `2`. Old artifacts and generated bindings are not accepted across the v0.4.0 STD boundary, and a mixed pair is a layout error rather than a runtime fallback.
 
 ## 15. Extension Rules
 
@@ -622,7 +623,7 @@ An interface is realised at the boundary through a provider-owned adapter table:
 
 ### 19.5 Discovery manifest
 
-A provider exposes one fixed entry (`abix_module_query_v1`) returning a versioned, self-describing manifest. The platform export table is consulted for that entry only; no mangled name is decoded and no interface meaning is inferred from a symbol. A consumer validates the manifest (version, bounds, non-zero ids, duplicate slot rejection) before registering anything; a malformed or unknown manifest fails clearly rather than being guessed at.
+A provider exposes one fixed entry (`abix_module_query`) returning a versioned, self-describing manifest. The platform export table is consulted for that entry only; no mangled name is decoded and no interface meaning is inferred from a symbol. A consumer validates the manifest (version, bounds, non-zero ids, duplicate slot rejection) before registering anything; a malformed or unknown manifest fails clearly rather than being guessed at.
 
 ## 20. 0.2.0 Cross-language Freeze
 

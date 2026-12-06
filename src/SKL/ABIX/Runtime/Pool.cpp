@@ -20,7 +20,7 @@
 // the recycle pool and quietly remove the reload-path benefit it exists for, so
 // it is one shared owner rather than header-local storage.
 
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
+#include "SKL/ABIX/CABI/Runtime.h"
 
 #include "SKL/ABIX/Runtime/Search.h"
 

@@ -285,7 +285,7 @@ int main() {
 | 绑定方式        | 运行时 `bind` / `bind_methods` 解析一次，之后使用缓存的 slot                            | 没有 registry 或 resolve 步骤，直接从指针构造 proxy                     |
 | 分派方式        | 按 slot 缓存的 adapter，做原生间接调用                                                  | facade 生成的 dispatch/accessor，通过类型擦除指针调用                   |
 | 版本            | 显式契约版本；支持精确/最新版本选择及 `version_mismatch`                                | facade 类型由源码定义；没有运行时版本协商                               |
-| 跨语言 / 跨 DLL | 固定 C ABI、`abix_module_query_v1`、lease，支持跨语言消费者                             | 仅 C++；facade 与实现共享同一 C++ ABI/工具链                            |
+| 跨语言 / 跨 DLL | 固定 C ABI、`abix_module_query`、lease，支持跨语言消费者                                | 仅 C++；facade 与实现共享同一 C++ ABI/工具链                            |
 | 所有权          | 借用的对象句柄；module lease；owned handle 由独立 Owner ABI 管理                        | 裸指针（不拥有）、`unique_ptr` / `shared_ptr`、或 `make_proxy` 原位存储 |
 | 失败模型        | `InterfaceStatus`（`interface_not_found`、`version_mismatch`、`signature_mismatch` 等） | 编译期约束；可选 `rtti` / `bad_proxy_cast`；可配置 weak dispatch        |
 | 重载            | 不同 slot/签名；成员重载需要显式成员指针转换                                            | 原生 overload resolution，支持一个 convention 下多个 overload           |
@@ -421,7 +421,7 @@ int x = axis(ref.object(), 0);
 
 ## 跨模块的动态发现
 
-生产者（动态库）暴露一个固定入口 `abix_module_query_v1`，返回稳定的 `ModuleManifest`，列出它实现的接口。平台导出表只用于找到该入口：不解码 mangled name，也不从符号推断接口含义。
+生产者（动态库）暴露一个固定入口 `abix_module_query`，返回稳定的 `ModuleManifest`，列出它实现的接口。平台导出表只用于找到该入口：不解码 mangled name，也不从符号推断接口含义。
 
 ```cpp
 const InterfaceMethod methods[] = {
@@ -460,6 +460,20 @@ registry.unregister_module(control.id);           // 租约未释放前返回 bu
 - 同一实例重复注册幂等；同一模块重复声明 `(interface_id, version)` 被拒绝；
 - 卸载先进入 draining（拒绝新租约），仅在所有租约释放后完成，因此缓存绑定永远不会是悬空函数指针；
 - 未知清单版本或结构损坏会明确失败，而不是猜测。
+
+## C ABI 生命周期：catalog、lease、discovery
+
+`SKL/ABIX/CABI/InterfaceLifecycle.h` 是 Interface 层的编译期 C 半边；链接 `ABIX::capi_interface`（`libabix-interface-abi`）。它把注册表与 lease 状态集中在一个库里，因此 C、Rust、Zig 消费者以及多个 DSO 共享同一份 catalog。
+
+- `abix_interface_catalog_create` / `_destroy`、`abix_interface_catalog_module_count` / `_interface_count`、`_module_capacity` / `_interface_capacity`；
+- `abix_module_control_create` / `_destroy`、`abix_module_control_instance`、`abix_module_control_set_name`；
+- `abix_lease_acquire` / `abix_lease_release` / `abix_lease_count`、`abix_wait_idle`；
+- `abix_interface_register` / `abix_interface_unregister`、`abix_interface_find` / `abix_interface_find_all`；
+- `abix_module_discover(module_handle, module_path, control, catalog)`。
+
+  0.6.0 的 catalog 容量固定为 64 个模块 / 512 个 interface，访问器会返回实际值。查找返回 `abix_interface_binding`，指向 provider 自己的方法表。调用期间必须持有 lease：它会在 OS 层 pin 住模块；只要还有 lease，`abix_interface_unregister` 就以 `ABIX_ERROR_BUSY` 失败。
+
+多态转发层保持 C++：`InterfaceRef`、`Proxy`、`Declaration` 只解析一次适配器，之后直接调用原生函数指针，因此刻意不进入 C ABI。
 
 ## Owner ABI
 
@@ -754,7 +768,7 @@ int main() {
 }
 ```
 
-要点：`discover_module` 只在导出表里查 `abix_module_query_v1` 一个符号；绑定持有租约期间模块无法卸载，因此缓存的 `width` 指针永远不会悬垂。
+要点：`discover_module` 只在导出表里查 `abix_module_query` 一个符号；绑定持有租约期间模块无法卸载，因此缓存的 `width` 指针永远不会悬垂。
 
 ### 示例 3 —— 一个接口的多个实现与版本共存
 
@@ -835,7 +849,7 @@ registry.unregister_module(control.id);   // 现在可以卸载
 | `SKL/ABIX/Interface/Contract.h`      | 接口身份、`InterfaceMethod` / `InterfaceImplementation`、`InterfaceStatus`、`interface_entry`                                 |
 | `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` —— 绑定期实现的注册与解析                                                                                  |
 | `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` —— 一次解析、按槽位缓存的原生调用句柄                                                                          |
-| `SKL/ABIX/Interface/Module.h`        | 固定入口 `abix_module_query_v1`、`ModuleManifest`、`validate_manifest`                                                        |
+| `SKL/ABIX/Interface/Module.h`        | 固定入口 `abix_module_query`、`ModuleManifest`、`validate_manifest`                                                           |
 | `SKL/ABIX/Interface/Lease.h`         | `ModuleControl` 状态机与 RAII `ModuleLease`                                                                                   |
 | `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` —— 动态发现模块的接口登记与查询                                                                               |
 | `SKL/ABIX/Interface/ModuleTable.h`   | `ModuleTable` —— host 实例表，锁不跨越 pin/unpin hook；`Reservation` 作为 unregister 门禁                                     |
@@ -944,10 +958,10 @@ provider 对象必须比句柄长寿，且必须正是适配器所针对的对�
 | `ModuleInstanceId`                                           | `uint64_t`                        | 每次加载唯一；同一文件加载两次或卸载后重载都得到新 id；`0` 无效 |
 | `invalid_module_instance`                                    | 常量                              |                                                                 |
 | `abix_manifest_version`                                      | `uint32_t`                        | 清单 ABI 自身版本；未知版本必须拒绝而非猜测                     |
-| `abix_module_query_symbol`                                   | `const char*`                     | 固定入口名 `"abix_module_query_v1"`                             |
+| `abix_module_query_symbol`                                   | `const char*`                     | 固定入口名 `"abix_module_query"`                                |
 | `abix_max_manifest_interfaces` / `abix_max_manifest_methods` | 常量                              | 上界，防止畸形清单驱动无界循环                                  |
 | `ModuleQueryFn`                                              | `const ModuleManifest* (*)(void)` | 固定入口签名                                                    |
-| `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | 宏                                | 定义 `extern "C"` 的 `abix_module_query_v1`                     |
+| `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | 宏                                | 定义 `extern "C"` 的 `abix_module_query`                        |
 | `ManifestStatus`                                             | 诊断枚举                          | `validate_manifest` 失败时的详细值；`to_string` 给出名字        |
 | `validate_manifest(const ModuleManifest*)`                   | `Status`                          | 校验清单                                                        |
 
@@ -970,7 +984,7 @@ provider 对象必须比句柄长寿，且必须正是适配器所针对的对�
 
 ### `Lease.h` —— 模块生命周期与租约
 
-契约头（`Contract.h`、`Catalog.h`、`Ref.h`、`Proxy.h`、`Module.h`、`Declaration.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。`Lease.h` / `Owner.h` / `ModuleCatalog.h` 同样不包含这些头，但它们的手工分配经过 `Util/Allocator.h`，因此生命周期层会链接 allocator ABI。`Runtime/ModuleId.h` 与 `Discovery.h` 属于 loader 层，负责分配模块实例 id 和驱动平台模块句柄，因此只有这一层依赖 Runtime 与 DLL。
+契约头（`Contract.h`、`Catalog.h`、`Ref.h`、`Proxy.h`、`Module.h`、`Declaration.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。`Lease.h` / `Owner.h` / `ModuleCatalog.h` 同样不包含这些头，但它们的手工分配经过 `CABI/Allocator.h`，因此生命周期层会链接 allocator ABI。`Runtime/ModuleId.h` 与 `Discovery.h` 属于 loader 层，负责分配模块实例 id 和驱动平台模块句柄，因此只有这一层依赖 Runtime 与 DLL。
 
 生命周期是一个带引用计数的小状态机：
 
@@ -1024,7 +1038,7 @@ loading ──activate──▶ active ──begin_unload──▶ draining ─�
 | 符号                                                                                                                                                     | 类型              | 说明                                                                                            |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------- |
 | `DiscoveryResult`                                                                                                                                        | struct            | `manifest`（`ManifestStatus`）、`registration`（`ModuleStatus`）、`queried`（清单指针）、`ok()` |
-| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | 从已加载模块解析 `abix_module_query_v1`，`validate_manifest` 校验后 `register_module`           |
+| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | 从已加载模块解析 `abix_module_query`，`validate_manifest` 校验后 `register_module`              |
 
 平台导出表**只为这一个符号**被查询：不解码任何其它导出，也不从符号推断接口含义。缺入口、未知清单版本、结构损坏或重复声明都明确失败。成功后 `control` 变为 `active`。
 
@@ -1596,7 +1610,7 @@ SKL_ABIX_INTERFACE_UNIQUE_DATA(Shape, SHAPE_METHODS, SHAPE_API);
 extern "C" SKL_ABIX_DLL_EXPORT const void *shape_instance(void);
 ```
 
-它和这里的接口类型属性是两件事：前者导出 `abi_get_table` / `abix_module_query_v1` 这类按名字查找的 C 符号，后者修饰生成的 `Traits` / proxy 类型。
+它和这里的接口类型属性是两件事：前者导出 `abi_get_table` / `abix_module_query` 这类按名字查找的 C 符号，后者修饰生成的 `Traits` / proxy 类型。
 
 #### 3. 生成的代理方法
 

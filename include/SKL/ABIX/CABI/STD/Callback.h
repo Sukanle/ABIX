@@ -13,8 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_STD_CALLBACK_H
-#define SKL_ABIX_STD_CALLBACK_H
+#ifndef SKL_ABIX_CABI_STD_CALLBACK_H
+#define SKL_ABIX_CABI_STD_CALLBACK_H
+
+#include "SKL/ABIX/CABI/Config.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -22,10 +24,7 @@
 // ABIX-STD callback (P1): a function entry point plus an opaque context. The
 // lifetime, unregister and thread constraints are part of the caller's
 // contract; ABIX only describes the layout.
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 typedef int32_t (*abix_callback_fn)(void *context);
 
 typedef struct abix_callback {
@@ -46,10 +45,7 @@ typedef struct abix_callback_owned {
     uint32_t reserved;
 } abix_callback_owned;
 
-#ifdef __cplusplus
-}
-#endif
-
+ABIX_CABI_EXTERN_END
 #ifdef __cplusplus
 static_assert(offsetof(abix_callback, invoke) == 0, "abix_callback layout changed");
 static_assert(offsetof(abix_callback, context) == sizeof(void *), "abix_callback layout changed");

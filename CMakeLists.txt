@@ -20,17 +20,20 @@ math(
     "(${ABIX_VERSION_MAJOR} % 100) * 10000000 + (${ABIX_VERSION_MINOR} % 100) * 100000 + (${ABIX_VERSION_PATCH} % 100000)"
 )
 
-# The runtime shared libraries carry the runtime ABI major in their soname, so
-# a consumer linked against ABI 2 is not silently handed ABI 3. Keep this value
-# in lockstep with RuntimeABI.h; the header also freezes it with a static_assert.
+# The runtime shared libraries carry the runtime ABI breaking axis in their
+# soname, so a consumer linked against ABI 0.2 is not silently handed 0.3.
+# Internal ABI versions are packed triples after the 0.6.0 break; before 1.0.0
+# the minor component is the breaking axis, so it is the SOVERSION. Keep this in
+# lockstep with CABI/Runtime.h, which freezes the packed value with a
+# static_assert.
 file(
-    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/SKL/ABIX/Runtime/RuntimeABI.h" _abix_runtime_abi_lines
-    REGEX "^#define ABIX_RUNTIME_ABI_VERSION UINT32_C\\([0-9]+\\)"
+    STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/SKL/ABIX/CABI/Runtime.h" _abix_runtime_abi_lines
+    REGEX "^#define ABIX_RUNTIME_ABI_VERSION_MINOR [0-9]+"
 )
-string(REGEX MATCH "UINT32_C\\(([0-9]+)\\)" _abix_runtime_abi_match "${_abix_runtime_abi_lines}")
+string(REGEX MATCH "ABIX_RUNTIME_ABI_VERSION_MINOR ([0-9]+)" _abix_runtime_abi_match "${_abix_runtime_abi_lines}")
 set(ABIX_RUNTIME_ABI_SOVERSION "${CMAKE_MATCH_1}")
 if(NOT ABIX_RUNTIME_ABI_SOVERSION)
-    message(FATAL_ERROR "ABIX_RUNTIME_ABI_VERSION is missing from Runtime/RuntimeABI.h")
+    message(FATAL_ERROR "ABIX_RUNTIME_ABI_VERSION_MINOR is missing from CABI/Runtime.h")
 endif()
 
 project(AbiCrossDllTests VERSION ${ABIX_VERSION_MAJOR}.${ABIX_VERSION_MINOR}.${ABIX_VERSION_PATCH} LANGUAGES C CXX)
@@ -383,21 +386,6 @@ if(NOT TARGET MICS::MICS)
     add_subdirectory(${SKL_ABIX_PROJ_DIR}/MICS ${CMAKE_CURRENT_BINARY_DIR}/MICS)
 endif()
 
-# A compile-only probe for the C profile. It includes the whole C++ umbrella
-# with the same flags an embedded host uses, but does not link: this is the
-# guard that keeps std::mutex / std::condition_variable / std::unordered_map /
-# std::string from creeping back into the runtime headers.
-if(ABIX_RUNTIME_PROFILE STREQUAL "c")
-    add_library(abix_freestanding_profile OBJECT test/freestanding/profile_compile.cpp)
-    target_compile_features(abix_freestanding_profile PRIVATE cxx_std_17)
-    target_include_directories(abix_freestanding_profile PRIVATE ${SKL_ABIX_INC_DIR})
-    target_link_libraries(abix_freestanding_profile PRIVATE MICS::MICS)
-    target_compile_options(abix_freestanding_profile PRIVATE -ffreestanding -fno-exceptions -fno-rtti)
-    if(NOT MSVC)
-        target_compile_options(abix_freestanding_profile PRIVATE -nostdlib++)
-    endif()
-endif()
-
 include(CTest)
 if(BUILD_TESTING)
     enable_testing()
@@ -412,13 +400,15 @@ endif()
 
 # Runtime support libraries. The runtime is split by state ownership, not by
 # source convenience: each real shared library below owns one kind of process
-# state and exports its part of Runtime/RuntimeABI.h.
+# state and exports its part of CABI/Runtime.h or its own C ABI.
 #
 #   abix-runtime-rcu          one epoch domain, reader registry, module ids
 #   abix-runtime-pool         one hash-index slot-buffer recycle bin
+#   abix-runtime-search       compiled hash-index build/lookup (stateless)
+#   abix-binary               ELF/Mach-O/PE parsing (stateless)
 #
 # `libabix-runtime` is the aggregate INTERFACE target consumers link
-# (`ABIX::runtime`); types, templates and algorithms remain header-only.
+# (`ABIX::runtime`); types and hot-path algorithms remain header-only.
 function(abix_add_runtime_library name source export_name)
     add_library(${name} SHARED ${source})
     target_compile_features(${name} PUBLIC cxx_std_17)
@@ -445,11 +435,23 @@ function(abix_add_runtime_library name source export_name)
     else()
         set(_abix_runtime_module_dir ${CMAKE_BINARY_DIR}/lib)
     endif()
+    # An installed support library must find its siblings through its own
+    # location: Debian/Ubuntu link with --as-needed, so libabix-runtime-pool can
+    # be a NEEDED of libabix-runtime-search rather than of the consumer, and an
+    # executable's DT_RUNPATH is not used for a dependency's dependencies.
+    set(_abix_module_rpath "")
+    if(APPLE)
+        set(_abix_module_rpath "@loader_path")
+    elseif(UNIX)
+        set(_abix_module_rpath "$ORIGIN")
+    endif()
     set_target_properties(
         ${name}
         PROPERTIES
             EXPORT_NAME
             ${export_name}
+            INSTALL_RPATH
+            "${_abix_module_rpath}"
             LIBRARY_OUTPUT_DIRECTORY
             ${_abix_runtime_module_dir}
             RUNTIME_OUTPUT_DIRECTORY
@@ -470,6 +472,12 @@ function(abix_add_runtime_library name source export_name)
 endfunction()
 
 abix_add_runtime_library(abix-runtime-rcu ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Core.cpp runtime_rcu)
+# The writer-side algorithm now lives in this library, so the shared domain must
+# always record its counters: a consumer compiled with
+# SKL_ABIX_RCU_ENABLE_STATS=1 reads them through the domain it shares with the
+# library. The option still controls whether an inline consumer includes the
+# diagnostic code; it no longer removes the counters from the process state.
+target_compile_definitions(abix-runtime-rcu PRIVATE SKL_ABIX_RCU_ENABLE_STATS=1)
 # The allocator table is part of the rcu library; only that TU exports it.
 target_compile_definitions(abix-runtime-rcu PRIVATE ABIX_ALLOCATOR_BUILDING=1)
 abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Pool.cpp runtime_pool)
@@ -478,34 +486,11 @@ abix_add_runtime_library(abix-runtime-pool ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Run
 # the final executable to provide the symbol.
 target_link_libraries(abix-runtime-pool PUBLIC abix-runtime-rcu)
 
-if(ABIX_RUNTIME_PROFILE STREQUAL "c")
-    # A linked, runnable smoke for the profile: lease acquire/release + idle wait,
-    # module table registration/reservation, and manifest validation. The
-    # executable itself is linked with -nostdlib++.
-    add_executable(abix_freestanding_smoke test/freestanding/profile_smoke.cpp)
-    target_compile_features(abix_freestanding_smoke PRIVATE cxx_std_17)
-    target_include_directories(abix_freestanding_smoke PRIVATE ${SKL_ABIX_INC_DIR})
-    target_link_libraries(abix_freestanding_smoke PRIVATE abix-runtime-rcu Threads::Threads)
-    target_compile_options(
-        abix_freestanding_smoke PRIVATE -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics)
-    if(NOT MSVC)
-        target_link_options(abix_freestanding_smoke PRIVATE -nostdlib++)
-    endif()
-    set_target_properties(abix_freestanding_smoke PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-    if(BUILD_TESTING)
-        add_test(NAME abix-freestanding-smoke COMMAND abix_freestanding_smoke)
-    endif()
-
-    find_package(Python3 COMPONENTS Interpreter QUIET)
-    if(Python3_Interpreter_FOUND)
-        add_custom_target(
-            abix_freestanding_size
-            COMMAND ${Python3_EXECUTABLE} ${SKL_ABIX_PROJ_DIR}/tools/freestanding_size.py --build-dir
-                    ${CMAKE_BINARY_DIR}
-            DEPENDS abix-runtime-rcu abix-runtime-pool abix_freestanding_smoke
-            USES_TERMINAL)
-    endif()
-endif()
+# Hash-index build/lookup. It is a separate deployment unit because it owns no
+# process state: it uses the pool for recycled slot buffers and the rcu library
+# for the allocator, but its algorithms are stateless.
+abix_add_runtime_library(abix-runtime-search ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Runtime/Search.cpp runtime_search)
+target_link_libraries(abix-runtime-search PUBLIC abix-runtime-pool)
 
 # Opt-in operator new/delete bridge. This is a STATIC library on purpose: a
 # shared-library interposer would be process-wide on ELF and CRT-local on
@@ -521,27 +506,13 @@ if(ABIX_BUILD_NEW_BRIDGE)
     add_library(ABIX::new_bridge ALIAS abix-new-bridge)
     abix_apply_runtime_contract(abix-new-bridge)
 
-    # The C-profile test subdirectory is skipped, so cover the bridge with the
-    # same standalone probe linked as a freestanding executable here.
-    if(BUILD_TESTING AND ABIX_RUNTIME_PROFILE STREQUAL "c")
-        add_executable(abix_new_bridge_smoke ${SKL_ABIX_PROJ_DIR}/test/new_bridge/new_bridge_test.cpp)
-        target_link_libraries(abix_new_bridge_smoke PRIVATE abix-new-bridge)
-        target_compile_definitions(abix_new_bridge_smoke PRIVATE ABIX_NEW_BRIDGE_FREESTANDING=1)
-        target_compile_options(
-            abix_new_bridge_smoke PRIVATE -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics)
-        if(NOT MSVC)
-            target_link_options(abix_new_bridge_smoke PRIVATE -nostdlib++)
-        endif()
-        set_target_properties(abix_new_bridge_smoke PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-        add_test(NAME abix-new-bridge-smoke COMMAND abix_new_bridge_smoke)
-    endif()
 endif()
 
 add_library(libabix-runtime INTERFACE)
 target_compile_features(libabix-runtime INTERFACE cxx_std_17)
 target_include_directories(
     libabix-runtime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool)
+target_link_libraries(libabix-runtime INTERFACE abix-runtime-rcu abix-runtime-pool abix-runtime-search)
 if(SKL_RUNTIME_PROFILE STREQUAL "c")
     target_compile_definitions(libabix-runtime INTERFACE SKL_ABIX_PROFILE_C=1)
     target_link_libraries(libabix-runtime INTERFACE Threads::Threads)
@@ -549,198 +520,170 @@ endif()
 set_target_properties(libabix-runtime PROPERTIES EXPORT_NAME runtime)
 add_library(ABIX::runtime ALIAS libabix-runtime)
 
-# Aggregate target. It starts as runtime-only and receives the format/ABI/
-# metadata/tools libraries below when those optional components are built.
-add_library(abix INTERFACE)
-target_link_libraries(abix INTERFACE libabix-runtime)
-set_target_properties(abix PROPERTIES EXPORT_NAME ABIX)
-add_library(ABIX::ABIX ALIAS abix)
-
-# C ABI consumer target. It carries the C standard, the public include root and
-# the runtime libraries; the C surface itself is `SKL/ABIX/CAPI.h`. C++ users
-# keep linking `ABIX::runtime` / `ABIX::ABIX`.
-add_library(abix-c INTERFACE)
-target_compile_features(abix-c INTERFACE c_std_11)
-target_include_directories(
-    abix-c INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(abix-c INTERFACE abix-runtime-rcu abix-runtime-pool)
-set_target_properties(abix-c PROPERTIES EXPORT_NAME c)
-add_library(ABIX::c ALIAS abix-c)
-
-function(abi_add_dll name)
-    add_library(${name} SHARED ${SKL_ABIX_PROJ_DIR}/dlls/${name}.cpp)
-    target_include_directories(${name} PRIVATE ${SKL_ABIX_INC_DIR})
-    target_link_libraries(${name} PRIVATE MICS::MICS libabix-runtime)
-    # Windows loadable modules (DLLs) must sit next to the executable because the
-    # loader has no RUNPATH; non-Windows shared libraries stay in lib. Import and
-    # static libraries are not loaded by the OS, so they always stay in lib.
+# Native container parsing. It owns no process state and links no runtime: the
+# public `BinaryImage.h` keeps the C++ model and calls the versioned C ABI in
+# this library for ELF / Mach-O / PE parsing.
+function(abix_add_binary_library name source export_name)
+    add_library(${name} SHARED ${source})
+    target_compile_features(${name} PUBLIC cxx_std_17)
+    target_include_directories(
+        ${name} PUBLIC $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(${name} PUBLIC MICS::MICS)
+    target_compile_definitions(${name} PRIVATE ABIX_BINARY_BUILDING=1)
     if(WIN32)
-        set(_abix_dll_runtime_dir ${CMAKE_BINARY_DIR}/bin)
-        set(_abix_dll_library_dir ${CMAKE_BINARY_DIR}/bin)
+        set(_abix_binary_module_dir ${CMAKE_BINARY_DIR}/bin)
     else()
-        set(_abix_dll_runtime_dir ${CMAKE_BINARY_DIR}/bin)
-        set(_abix_dll_library_dir ${CMAKE_BINARY_DIR}/lib)
+        set(_abix_binary_module_dir ${CMAKE_BINARY_DIR}/lib)
+    endif()
+    set(_abix_binary_rpath "")
+    if(APPLE)
+        set(_abix_binary_rpath "@loader_path")
+    elseif(UNIX)
+        set(_abix_binary_rpath "$ORIGIN")
     endif()
     set_target_properties(
         ${name}
         PROPERTIES
-            PREFIX
-            ""
-            OUTPUT_NAME
-            ${name}
-            RUNTIME_OUTPUT_DIRECTORY
-            ${_abix_dll_runtime_dir}
+            EXPORT_NAME
+            ${export_name}
+            INSTALL_RPATH
+            "${_abix_binary_rpath}"
             LIBRARY_OUTPUT_DIRECTORY
-            ${_abix_dll_library_dir}
+            ${_abix_binary_module_dir}
+            RUNTIME_OUTPUT_DIRECTORY
+            ${_abix_binary_module_dir}
             ARCHIVE_OUTPUT_DIRECTORY
             ${CMAKE_BINARY_DIR}/lib
             CXX_VISIBILITY_PRESET
             hidden
             VISIBILITY_INLINES_HIDDEN
-            ON)
+            ON
+            VERSION
+            ${PROJECT_VERSION}
+            # 0.6.0 keeps the five support libraries on one breaking axis so a
+            # runtime ABI bump also relinks the parser. The binary ABI version
+            # macro still records the parser contract independently.
+            SOVERSION
+            ${ABIX_RUNTIME_ABI_SOVERSION})
     abix_apply_runtime_contract(${name})
-    if(NOT WIN32)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_link_options(${name} PRIVATE -Wl,--no-undefined)
-        elseif(
-            CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND
-            (CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL
-                                                                                             "RelWithDebInfo"))
-            add_custom_command(
-                TARGET ${name}
-                POST_BUILD
-                COMMAND dsymutil $<TARGET_FILE:${name}> -o ${CMAKE_BINARY_DIR}/bin/${name}.dSYM
-                COMMENT "Generate dSYM file for ${name} on macOS")
-        endif()
-    endif()
 endfunction()
 
-if(BUILD_TESTING)
-    abi_add_dll(math_dll)
-    abi_add_dll(version_dll)
-    abi_add_dll(sigcheck_dll)
-    abi_add_dll(resource_dll)
-    if(WIN32)
-        target_link_libraries(resource_dll PRIVATE ws2_32)
-    endif()
-    abi_add_dll(callback_dll)
-    abi_add_dll(reload_dll_a)
-    abi_add_dll(reload_dll_b)
-    abi_add_dll(edge_dll)
-    abi_add_dll(edge_stdcall_dll)
-    abi_add_dll(raw_dll)
-    abi_add_dll(raw_bad_table_dll)
+abix_add_binary_library(abix-binary ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Binary/Binary.cpp binary)
+target_link_libraries(libabix-runtime INTERFACE abix-binary)
 
-    # `hotcache_dll.cpp` is generated (and gitignored), so a plain CMake
-    # configure must be able to produce it without the tools/run_build.py
-    # wrapper.
-    set(SKL_ABIX_HOTCACHE_SOURCE ${SKL_ABIX_PROJ_DIR}/dlls/hotcache_dll.cpp)
-    if(NOT EXISTS ${SKL_ABIX_HOTCACHE_SOURCE})
-        find_package(Python3 COMPONENTS Interpreter QUIET)
-        if(NOT Python3_Interpreter_FOUND)
-            message(FATAL_ERROR "dlls/hotcache_dll.cpp is missing and Python 3 is required to generate it")
-        endif()
-        add_custom_command(
-            OUTPUT ${SKL_ABIX_HOTCACHE_SOURCE}
-            COMMAND ${Python3_EXECUTABLE} ${SKL_ABIX_PROJ_DIR}/tools/gen_hotcache_dll.py
-            DEPENDS ${SKL_ABIX_PROJ_DIR}/tools/gen_hotcache_dll.py
-            COMMENT "Generating dlls/hotcache_dll.cpp")
-        set_source_files_properties(${SKL_ABIX_HOTCACHE_SOURCE} PROPERTIES GENERATED TRUE)
-    endif()
-
-    abi_add_dll(hotcache_dll)
-    abi_add_dll(closed_dll)
-    abi_add_dll(closed_dll_v2)
-    abi_add_dll(interface_dll)
-    abi_add_dll(owner_dll)
-    # Two independently loaded, hidden-visibility DSOs used by
-    # rcu_dso_state_test to prove the process-wide runtime state is shared.
-    abi_add_dll(runtime_dso_a)
-    abi_add_dll(runtime_dso_b)
-
-    # Plugins build straight into bin. Keep a phony umbrella target so a test or
-    # benchmark built on its own still pulls in the modules it loads; the target
-    # has no command, so it adds no line to the build log.
-    set(ABIX_TEST_PLUGIN_TARGETS
-        math_dll
-        version_dll
-        sigcheck_dll
-        resource_dll
-        callback_dll
-        reload_dll_a
-        reload_dll_b
-        edge_dll
-        edge_stdcall_dll
-        raw_dll
-        raw_bad_table_dll
-        hotcache_dll
-        closed_dll
-        closed_dll_v2
-        interface_dll
-        owner_dll
-        runtime_dso_a
-        runtime_dso_b)
-    add_custom_target(abix_test_plugins)
-    foreach(plugin ${ABIX_TEST_PLUGIN_TARGETS})
-        add_dependencies(abix_test_plugins ${plugin})
-    endforeach()
-endif()
-
-include_directories(${SKL_ABIX_PROJ_DIR})
+# Interface lifecycle C ABI: catalog, module lease and discovery. It wraps the
+# header-only C++ templates (ModuleCatalog / ModuleLease / discover_module) and
+# owns the state in one library so C, Rust or Zig consumers and several DSOs
+# share the same registry and lease accounting.
+abix_add_runtime_library(abix-interface-abi ${SKL_ABIX_PROJ_DIR}/src/SKL/ABIX/Interface/InterfaceABI.cpp interface_abi)
+target_compile_definitions(abix-interface-abi PRIVATE ABIX_INTERFACE_BUILDING=1)
+target_link_libraries(abix-interface-abi PUBLIC abix-runtime-rcu ${CMAKE_DL_LIBS})
 
 # ---------------------------------------------------------------------------
-# Cross-compiler C ABI acceptance fixture.
+# Composable header-only layers.
 #
-# The runner in test/cross_compiler/run_matrix.py configures this tree once per
-# toolchain and then mixes host, runtime and provider from different builds.
-# Keep these targets out of the normal test build: they are an acceptance gate,
-# not part of the behaviour suite.
+# `ABIX::loader` is the OS module layer: no RCU, no ABIX table, no MICS and no
+# `libabix-runtime`. `ABIX::contract` adds the name+sig table view but neither
+# the OS loader nor the runtime. `ABIX::dll` composes both with the lifetime
+# stack and is the target behind `dll::Object` / `dll::Function`.
 # ---------------------------------------------------------------------------
-if(ABIX_BUILD_CROSS_COMPILER_FIXTURE)
-    set(_abix_cross_dir ${SKL_ABIX_PROJ_DIR}/test/cross_compiler)
+add_library(abix-loader INTERFACE)
+target_compile_features(abix-loader INTERFACE cxx_std_17)
+target_include_directories(
+    abix-loader INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(abix-loader INTERFACE ${CMAKE_DL_LIBS})
+set_target_properties(abix-loader PROPERTIES EXPORT_NAME loader)
+add_library(ABIX::loader ALIAS abix-loader)
 
-    add_library(abix_cross_provider SHARED ${_abix_cross_dir}/provider.cpp)
-    target_include_directories(abix_cross_provider PRIVATE ${SKL_ABIX_INC_DIR} ${_abix_cross_dir})
-    target_link_libraries(abix_cross_provider PRIVATE MICS::MICS libabix-runtime)
-    set_target_properties(
-        abix_cross_provider
-        PROPERTIES
-            PREFIX
-            ""
-            OUTPUT_NAME
-            abix_cross_provider
-            RUNTIME_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/bin
-            LIBRARY_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/bin
-            ARCHIVE_OUTPUT_DIRECTORY
-            ${CMAKE_BINARY_DIR}/bin
-            CXX_VISIBILITY_PRESET
-            hidden
-            VISIBILITY_INLINES_HIDDEN
-            ON)
-    abix_apply_runtime_contract(abix_cross_provider)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_link_options(abix_cross_provider PRIVATE -Wl,--no-undefined)
-    endif()
+add_library(abix-contract INTERFACE)
+target_compile_features(abix-contract INTERFACE cxx_std_17)
+target_include_directories(
+    abix-contract INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(abix-contract PROPERTIES EXPORT_NAME contract)
+add_library(ABIX::contract ALIAS abix-contract)
 
-    add_executable(abix_cross_host ${_abix_cross_dir}/host.cpp)
-    target_include_directories(abix_cross_host PRIVATE ${SKL_ABIX_INC_DIR} ${_abix_cross_dir})
-    target_link_libraries(abix_cross_host PRIVATE MICS::MICS libabix-runtime ${CMAKE_DL_LIBS})
-    set_target_properties(abix_cross_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-    abix_apply_runtime_contract(abix_cross_host)
+add_library(abix-lifetime INTERFACE)
+target_compile_features(abix-lifetime INTERFACE cxx_std_17)
+target_include_directories(
+    abix-lifetime INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(abix-lifetime PROPERTIES EXPORT_NAME lifetime)
+add_library(ABIX::lifetime ALIAS abix-lifetime)
 
-    add_executable(abix_cross_c_consumer ${_abix_cross_dir}/c_consumer.c)
-    target_include_directories(abix_cross_c_consumer PRIVATE ${SKL_ABIX_INC_DIR})
-    target_link_libraries(abix_cross_c_consumer PRIVATE abix-runtime-rcu ${CMAKE_DL_LIBS})
-    set_target_properties(
-        abix_cross_c_consumer PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin C_STANDARD 11
-                                         C_STANDARD_REQUIRED ON)
-endif()
+add_library(abix-wasm INTERFACE)
+target_compile_features(abix-wasm INTERFACE c_std_11 cxx_std_17)
+target_include_directories(
+    abix-wasm INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set_target_properties(abix-wasm PROPERTIES EXPORT_NAME wasm)
+add_library(ABIX::wasm ALIAS abix-wasm)
 
-# The Catch2 suite uses std::chrono and the default synchronization profile; the
-# C profile has its own linked smoke target instead.
-if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c")
+# Convenience target for Lifetime/Rcu.h, whose inline code calls into the
+# process-wide RCU domain. The other lifetime headers do not need this.
+add_library(abix-lifetime-rcu INTERFACE)
+target_link_libraries(abix-lifetime-rcu INTERFACE abix-lifetime abix-runtime-rcu)
+set_target_properties(abix-lifetime-rcu PROPERTIES EXPORT_NAME lifetime_rcu)
+add_library(ABIX::lifetime_rcu ALIAS abix-lifetime-rcu)
+
+add_library(abix-dll INTERFACE)
+target_compile_features(abix-dll INTERFACE cxx_std_17)
+target_include_directories(
+    abix-dll INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(abix-dll INTERFACE abix-loader abix-contract abix-lifetime libabix-runtime MICS::MICS)
+set_target_properties(abix-dll PROPERTIES EXPORT_NAME dll)
+add_library(ABIX::dll ALIAS abix-dll)
+
+# Aggregate target. It starts as the composed dll layer and receives the
+# format/ABI/metadata/tools libraries below when those optional components are
+# built.
+add_library(abix INTERFACE)
+target_link_libraries(abix INTERFACE abix-dll libabix-runtime)
+set_target_properties(abix PROPERTIES EXPORT_NAME ABIX)
+add_library(ABIX::ABIX ALIAS abix)
+
+# C ABI consumer targets. `include/SKL/ABIX/CABI/` is the C11-only root:
+#
+#   ABIX::capi          core: runtime, allocator, owner/lease, module, STD
+#   ABIX::capi_binary   + libabix-binary
+#   ABIX::capi_search   + libabix-runtime-search
+#   ABIX::capi_wasm     header-only WASM profile/codec/contract
+#   ABIX::c             aggregate of the four
+#
+# C++ users keep linking `ABIX::runtime` / `ABIX::ABIX`.
+function(abi_add_capi_target name export_name)
+    add_library(${name} INTERFACE)
+    target_compile_features(${name} INTERFACE c_std_11)
+    target_include_directories(
+        ${name} INTERFACE $<BUILD_INTERFACE:${SKL_ABIX_INC_DIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    set_target_properties(${name} PROPERTIES EXPORT_NAME ${export_name})
+endfunction()
+
+abi_add_capi_target(abix-capi capi)
+target_link_libraries(abix-capi INTERFACE abix-runtime-rcu abix-runtime-pool)
+add_library(ABIX::capi ALIAS abix-capi)
+
+abi_add_capi_target(abix-capi-binary capi_binary)
+target_link_libraries(abix-capi-binary INTERFACE abix-binary)
+add_library(ABIX::capi_binary ALIAS abix-capi-binary)
+
+abi_add_capi_target(abix-capi-search capi_search)
+target_link_libraries(abix-capi-search INTERFACE abix-runtime-search)
+add_library(ABIX::capi_search ALIAS abix-capi-search)
+
+abi_add_capi_target(abix-capi-wasm capi_wasm)
+add_library(ABIX::capi_wasm ALIAS abix-capi-wasm)
+
+abi_add_capi_target(abix-capi-interface capi_interface)
+target_link_libraries(abix-capi-interface INTERFACE abix-interface-abi)
+add_library(ABIX::capi_interface ALIAS abix-capi-interface)
+
+add_library(abix-c INTERFACE)
+target_link_libraries(abix-c INTERFACE abix-capi abix-capi-binary abix-capi-search abix-capi-wasm)
+set_target_properties(abix-c PROPERTIES EXPORT_NAME c)
+add_library(ABIX::c ALIAS abix-c)
+
+# Everything below the library targets is test/support build: the Catch2 suite,
+# the module variants it loads, the cross-compiler acceptance fixture and the
+# C-profile probes. Each lives in its own subdirectory CMakeLists.txt.
+if(BUILD_TESTING OR BUILD_BENCHMARKS OR ABIX_BUILD_CROSS_COMPILER_FIXTURE OR ABIX_RUNTIME_PROFILE STREQUAL "c")
     add_subdirectory(test)
 endif()
 
@@ -791,8 +734,33 @@ endif()
 if(ABIX_INSTALL)
     set(ABIX_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/ABIX")
 
+    # The composable loader/contract layers are exported separately: a
+    # loader-only or contract-only consumer must not load the runtime/dll
+    # targets, whose interfaces reference MICS.
     install(
-        TARGETS abix-runtime-rcu abix-runtime-pool libabix-runtime abix abix-c
+        TARGETS abix-loader abix-contract abix-lifetime abix-wasm
+        EXPORT ABIXComposableTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+    install(
+        TARGETS
+        abix-runtime-rcu
+        abix-runtime-pool
+        abix-runtime-search
+        libabix-runtime
+        abix-binary
+        abix-dll
+        abix
+        abix-c
+        abix-capi
+        abix-capi-binary
+        abix-capi-search
+        abix-capi-wasm
+        abix-capi-interface
+        abix-interface-abi
+        abix-lifetime-rcu
         EXPORT ABIXTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -811,6 +779,11 @@ if(ABIX_INSTALL)
     # tree, so both generated and handwritten headers resolve with one include root.
     install(DIRECTORY ${SKL_ABIX_INC_DIR}/SKL/ABIX DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/SKL)
 
+    install(
+        EXPORT ABIXComposableTargets
+        FILE ABIXComposableTargets.cmake
+        NAMESPACE ABIX::
+        DESTINATION ${ABIX_CMAKE_INSTALL_DIR})
     install(EXPORT ABIXTargets FILE ABIXTargets.cmake NAMESPACE ABIX:: DESTINATION ${ABIX_CMAKE_INSTALL_DIR})
 
     configure_package_config_file(
@@ -818,9 +791,9 @@ if(ABIX_INSTALL)
         INSTALL_DESTINATION ${ABIX_CMAKE_INSTALL_DIR}
         PATH_VARS CMAKE_INSTALL_INCLUDEDIR CMAKE_INSTALL_DATAROOTDIR)
 
-    # v0.5.0 is a source-breaking loader boundary: a request outside 0.5.x must
-    # fail even though the major version is unchanged. SameMinorVersion accepts
-    # 0.5.x requests and rejects both 0.4.x and 0.6.x.
+    # v0.6.0 is the composable loader and MICS baseline boundary: a request
+    # outside 0.6.x must fail even though the major version is unchanged.
+    # SameMinorVersion accepts 0.6.x requests and rejects 0.5.x and 0.7.x.
     write_basic_package_version_file(
         ${CMAKE_CURRENT_BINARY_DIR}/ABIXConfigVersion.cmake
         VERSION ${PROJECT_VERSION}
@@ -836,30 +809,3 @@ if(ABIX_INSTALL)
         DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/licenses/ABIX)
 endif()
 
-find_program(ABIX_PYTHON_EXECUTABLE NAMES python3 python)
-if(ABIX_PYTHON_EXECUTABLE)
-    # Acceptance gate for the C ABI boundary. This target owns its own nested
-    # build trees (one per toolchain) and may be run from any configuration.
-    add_custom_target(
-        abix-cross-compiler-matrix
-        COMMAND ${ABIX_PYTHON_EXECUTABLE} ${SKL_ABIX_PROJ_DIR}/test/cross_compiler/run_matrix.py --root
-                ${SKL_ABIX_PROJ_DIR}
-        USES_TERMINAL
-        COMMENT "Running the cross-compiler C ABI matrix")
-endif()
-if(BUILD_TESTING AND ABIX_PYTHON_EXECUTABLE)
-    add_test(
-        NAME abix-cmake-runtime-package-test
-        COMMAND
-            ${ABIX_PYTHON_EXECUTABLE}
-            ${SKL_ABIX_PROJ_DIR}/test/cmake_runtime_package_test.py
-            ${SKL_ABIX_PROJ_DIR}
-            --cxx
-            ${CMAKE_CXX_COMPILER}
-            --cc
-            ${CMAKE_C_COMPILER})
-    set_tests_properties(abix-cmake-runtime-package-test PROPERTIES TIMEOUT 120)
-    if(SKL_ABIX_KEEP_TEST_ARTIFACTS)
-        set_tests_properties(abix-cmake-runtime-package-test PROPERTIES ENVIRONMENT "KEEP_ARTIFACTS=1")
-    endif()
-endif()

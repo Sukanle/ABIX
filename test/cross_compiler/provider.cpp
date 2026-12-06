@@ -19,18 +19,18 @@
 // This DSO is compiled by one toolchain and loaded by a host compiled with
 // another. It exports only C symbols:
 //
-//   abix_module_query_v1   the fixed interface manifest entry
+//   abix_module_query      the fixed interface manifest entry
 //   abix_cross_instance    the provider's opaque object handle
-//   abix_cross_probe       runtime/layout facts plus an allocator hand-off
+//   abix_cross_probe              runtime/layout facts plus an allocator hand-off
 //
 // The adapter table is the provider's own; the host calls through the raw
 // function pointer with the signature the manifest advertises.
 
 #include "SKL/ABIX/Interface/Module.h"
-#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/Interface/OwnerLease.h"
 #include "SKL/ABIX/RCU/Domain.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Runtime.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Util/Config.h"
 
 #include "cross_probe.h"
@@ -76,7 +76,7 @@ const ModuleManifest g_manifest = {
 
 abix_cross_layout observed_layout() {
     abix_cross_layout layout{};
-    layout.probe_size = static_cast<uint32_t>(sizeof(abix_cross_probe));
+    layout.probe_size = static_cast<uint32_t>(sizeof(abix_cross_probe_record));
     layout.owner_handle_size = static_cast<uint32_t>(sizeof(abix_owner_handle));
     layout.owner_handle_destroy_offset = static_cast<uint32_t>(offsetof(abix_owner_handle, destroy));
     layout.owner_handle_module_instance_offset = static_cast<uint32_t>(offsetof(abix_owner_handle, module_instance));
@@ -97,8 +97,8 @@ SKL_ABIX_DEFINE_MODULE_QUERY(&g_manifest)
 
 extern "C" SKL_ABIX_DLL_EXPORT const void *abix_cross_instance(void) { return &g_counter; }
 
-extern "C" SKL_ABIX_DLL_EXPORT abix_cross_probe abix_cross_probe_v1(void) {
-    abix_cross_probe probe{};
+extern "C" SKL_ABIX_DLL_EXPORT abix_cross_probe_record abix_cross_probe(void) {
+    abix_cross_probe_record probe{};
     probe.runtime_abi_version = ::abix_runtime_abi_version();
 
     if (const abix_rcu_layout *layout = ::abix_runtime_rcu_layout(); layout != nullptr) {

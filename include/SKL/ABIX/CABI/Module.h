@@ -13,15 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_INTERFACE_MODULE_ABI_H
-#define SKL_ABIX_INTERFACE_MODULE_ABI_H
+#ifndef SKL_ABIX_CABI_MODULE_H
+#define SKL_ABIX_CABI_MODULE_H
+
+#include "SKL/ABIX/CABI/Config.h"
 
 /*
  * C-visible spelling of the module manifest.
  *
  * `Interface/Module.h` is the C++ header: it carries the validation helpers and
  * the C++ type names. This header owns the same layout in plain C so a C
- * consumer (or a generator for Rust/Zig) can read `abix_module_query_v1`
+ * consumer (or a generator for Rust/Zig) can read `abix_module_query`
  * without a C++ compiler. `Module.h` and `Contract.h` assert that every C++
  * field has the same size and offset as the C spelling; if one side changes,
  * the C++ build fails instead of the two definitions drifting apart.
@@ -31,17 +33,32 @@
 #include <stdint.h>
 
 #include "SKL/ABIX/Util/Config.h"
+#include "SKL/ABIX/Util/Version.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+ABIX_CABI_EXTERN_BEGIN
 /* Version of the manifest ABI itself, not of the provider's interfaces. */
-#define ABIX_MANIFEST_VERSION 1u
+#define ABIX_MANIFEST_VERSION_MAJOR 0
+#define ABIX_MANIFEST_VERSION_MINOR 1
+#define ABIX_MANIFEST_VERSION_PATCH 0
+
+#define ABIX_MANIFEST_VERSION \
+    SKL_ABIX_VERSION_NUMBER(ABIX_MANIFEST_VERSION_MAJOR, ABIX_MANIFEST_VERSION_MINOR, ABIX_MANIFEST_VERSION_PATCH)
+
+#define ABIX_MANIFEST_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(  \
+        ABIX_MANIFEST_VERSION_MAJOR, ABIX_MANIFEST_VERSION_MINOR, ABIX_MANIFEST_VERSION_PATCH)
 
 /* The fixed export a provider exposes; the platform export table is only
  * consulted for this symbol. */
-#define ABIX_MODULE_QUERY_SYMBOL "abix_module_query_v1"
+#define ABIX_MODULE_QUERY_SYMBOL "abix_module_query"
+
+/* The 0.5 `_v1` entry is removed, not aliased. A consumer that still refers to
+ * the identifier gets a compile error; a provider that still defines it does
+ * not satisfy discovery (the host looks up `abix_module_query`). Define
+ * SKL_ABIX_ALLOW_REMOVED_V1 only in a migration fixture that must name it. */
+#if !defined(SKL_ABIX_ALLOW_REMOVED_V1)
+#  define abix_module_query_v1 ABIX_removed_abix_module_query_v1_use_abix_module_query
+#endif
 
 /* Sanity bounds so a malformed manifest cannot drive an unbounded loop. */
 // clang-format off
@@ -79,7 +96,7 @@ typedef struct abix_interface_manifest_entry {
     uint32_t reserved;
 } abix_interface_manifest_entry;
 
-/* The module manifest returned by `abix_module_query_v1`. `extensions` is an
+/* The module manifest returned by `abix_module_query`. `extensions` is an
  * opaque, optional, forward-compatible region. */
 typedef struct abix_module_manifest {
     uint32_t manifest_version;
@@ -94,36 +111,18 @@ typedef struct abix_module_manifest {
 
 typedef const abix_module_manifest *(*abix_module_query_fn)(void);
 
-#ifdef __cplusplus
-}
-#endif
-
-#if defined(__cplusplus)
+ABIX_CABI_EXTERN_END
 static_assert(sizeof(abix_hash128) == 16, "abix_hash128 wire layout changed");
 static_assert(sizeof(abix_interface_method) == 32, "abix_interface_method wire layout changed");
 static_assert(sizeof(abix_interface_manifest_entry) == 40, "abix_interface_manifest_entry wire layout changed");
 static_assert(sizeof(abix_module_manifest) == 40, "abix_module_manifest wire layout changed");
-#  if UINTPTR_MAX == UINT64_MAX
+#if UINTPTR_MAX == UINT64_MAX
 static_assert(offsetof(abix_interface_method, entry) == 16, "abix_interface_method::entry offset changed");
 static_assert(
     offsetof(abix_interface_manifest_entry, methods) == 24, "abix_interface_manifest_entry::methods offset changed");
 static_assert(offsetof(abix_module_manifest, interfaces) == 16, "abix_module_manifest::interfaces offset changed");
 static_assert(offsetof(abix_module_manifest, extensions) == 32, "abix_module_manifest::extensions offset changed");
-#  endif
-#else
-_Static_assert(sizeof(abix_hash128) == 16, "abix_hash128 wire layout changed");
-_Static_assert(sizeof(abix_interface_method) == 32, "abix_interface_method wire layout changed");
-_Static_assert(sizeof(abix_interface_manifest_entry) == 40, "abix_interface_manifest_entry wire layout changed");
-_Static_assert(sizeof(abix_module_manifest) == 40, "abix_module_manifest wire layout changed");
-#  if UINTPTR_MAX == UINT64_MAX
-_Static_assert(offsetof(abix_interface_method, entry) == 16, "abix_interface_method::entry offset changed");
-_Static_assert(
-    offsetof(abix_interface_manifest_entry, methods) == 24, "abix_interface_manifest_entry::methods offset changed");
-_Static_assert(offsetof(abix_module_manifest, interfaces) == 16, "abix_module_manifest::interfaces offset changed");
-_Static_assert(offsetof(abix_module_manifest, extensions) == 32, "abix_module_manifest::extensions offset changed");
-#  endif
 #endif
-
 #if defined(__cplusplus)
 #  define ABIX_MODULE_QUERY_LINKAGE extern "C"
 #else
@@ -132,9 +131,9 @@ _Static_assert(offsetof(abix_module_manifest, extensions) == 32, "abix_module_ma
 
 /* Define the fixed provider entry in C. A C++ provider uses
  * `SKL_ABIX_DEFINE_MODULE_QUERY` from Interface/Module.h instead. */
-#define ABIX_DEFINE_MODULE_QUERY(manifest_expression)                                                      \
-    ABIX_MODULE_QUERY_LINKAGE SKL_ABIX_DLL_EXPORT const abix_module_manifest *abix_module_query_v1(void) { \
-        return (manifest_expression);                                                                      \
+#define ABIX_DEFINE_MODULE_QUERY(manifest_expression)                                                   \
+    ABIX_MODULE_QUERY_LINKAGE SKL_ABIX_DLL_EXPORT const abix_module_manifest *abix_module_query(void) { \
+        return (manifest_expression);                                                                   \
     }
 
-#endif /* SKL_ABIX_INTERFACE_MODULE_ABI_H */
+#endif   // SKL_ABIX_CABI_MODULE_H

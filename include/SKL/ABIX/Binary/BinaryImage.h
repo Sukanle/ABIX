@@ -34,6 +34,7 @@
 
 #include <utility>
 
+#include "SKL/ABIX/CABI/Binary.h"
 #include "SKL/MICS/Util/StringView.h"
 #include "SKL/MICS/Util/Vector.h"
 
@@ -115,7 +116,7 @@ enum class Format : uint8_t {
 
 enum class OperatingSystem : uint8_t {
     unknown,
-    linux,
+    gnu_linux,
     windows,
     macos,
     freebsd,
@@ -380,25 +381,93 @@ inline Format detect_format(const uint8_t *data, size_t size) noexcept {
     return Format::unknown;
 }
 
-// Parses any supported container into the shared model. `image` is only
-// modified on success.
+// Parses any supported container into the shared model. The ELF / Mach-O / PE
+// adapters live in `abix-binary`; this wrapper copies the C records into the
+// MICS-backed model above. `image` is only modified on success.
 inline bool parse_binary_image(const uint8_t *data, size_t size, BinaryImage &image, Text &error) {
-    ParseResult result;
-    switch (detect_format(data, size)) {
-        case Format::elf:
-            if (!detail::parse_elf(data, size, result, error)) return false;
-            break;
-        case Format::macho:
-            if (!detail::parse_macho(data, size, result, error)) return false;
-            break;
-        case Format::pe:
-            if (!detail::parse_pe(data, size, result, error)) return false;
-            break;
-        case Format::unknown: error = "not a supported binary (expected ELF, Mach-O or PE)"; return false;
+    error.clear();
+
+    const ::abix_binary_parse_result parsed = ::abix_binary_parse(data, size);
+    if (parsed.image == nullptr) {
+        if (parsed.error.data != nullptr && parsed.error.size != 0)
+            error.assign(parsed.error.data, parsed.error.size);
+        else
+            error.assign("failed to parse binary");
+        return false;
     }
+
+    const ::abix_binary_image_info *info = ::abix_binary_info(parsed.image);
+    ParseResult result;
+    bool ok = info != nullptr;
+    if (ok) {
+        result.target.format = static_cast<Format>(info->target.format);
+        result.target.os = static_cast<OperatingSystem>(info->target.os);
+        result.target.architecture = static_cast<Architecture>(info->target.architecture);
+        result.target.endian = static_cast<Endianness>(info->target.endianness);
+        result.target.pointer_size = info->target.pointer_size;
+        result.target.image_base = info->target.image_base;
+
+        mics::util::vector_builder<Section> sections;
+        if (info->section_count != 0 && !sections.reserve(info->section_count)) ok = false;
+        for (uint32_t i = 0; ok && i < info->section_count; ++i) {
+            const ::abix_binary_section &source = info->sections[i];
+            Section section;
+            ok = section.name.assign(source.name.data, source.name.size)
+              && section.segment.assign(source.segment.data, source.segment.size);
+            section.file_offset = source.file_offset;
+            section.file_size = source.file_size;
+            section.address = source.address;
+            section.size = source.size;
+            section.alignment = source.alignment;
+            section.type = source.type;
+            section.flags = source.flags;
+            if (ok) ok = sections.push_back(std::move(section));
+        }
+        if (ok) result.sections = std::move(sections).build();
+
+        mics::util::vector_builder<Export> exports;
+        if (ok && info->export_count != 0 && !exports.reserve(info->export_count)) ok = false;
+        for (uint32_t i = 0; ok && i < info->export_count; ++i) {
+            const ::abix_binary_export &source = info->exports[i];
+            Export record;
+            ok = record.name.assign(source.name.data, source.name.size);
+            record.address = source.address;
+            record.ordinal = source.ordinal;
+            if (ok) ok = exports.push_back(std::move(record));
+        }
+        if (ok) result.exports = std::move(exports).build();
+    }
+
+    ::abix_binary_free(parsed.image);
+    if (!ok) {
+        error.assign("out of memory while materialising the binary model");
+        return false;
+    }
+
     image = BinaryImage(data, size, std::move(result));
     return true;
 }
+
+// The C++ model and the C wire enums are one vocabulary; keep them in lockstep.
+static_assert(static_cast<uint8_t>(Format::unknown) == ABIX_BINARY_FORMAT_UNKNOWN, "Format::unknown changed");
+static_assert(static_cast<uint8_t>(Format::elf) == ABIX_BINARY_FORMAT_ELF, "Format::elf changed");
+static_assert(static_cast<uint8_t>(Format::macho) == ABIX_BINARY_FORMAT_MACHO, "Format::macho changed");
+static_assert(static_cast<uint8_t>(Format::pe) == ABIX_BINARY_FORMAT_PE, "Format::pe changed");
+static_assert(static_cast<uint8_t>(OperatingSystem::unknown) == ABIX_BINARY_OS_UNKNOWN, "OS::unknown changed");
+static_assert(static_cast<uint8_t>(OperatingSystem::gnu_linux) == ABIX_BINARY_OS_LINUX, "OS::linux changed");
+static_assert(static_cast<uint8_t>(OperatingSystem::windows) == ABIX_BINARY_OS_WINDOWS, "OS::windows changed");
+static_assert(static_cast<uint8_t>(OperatingSystem::macos) == ABIX_BINARY_OS_MACOS, "OS::macos changed");
+static_assert(static_cast<uint8_t>(OperatingSystem::freebsd) == ABIX_BINARY_OS_FREEBSD, "OS::freebsd changed");
+static_assert(static_cast<uint8_t>(OperatingSystem::android) == ABIX_BINARY_OS_ANDROID, "OS::android changed");
+static_assert(static_cast<uint16_t>(Architecture::unknown) == ABIX_BINARY_ARCH_UNKNOWN, "Arch::unknown changed");
+static_assert(static_cast<uint16_t>(Architecture::x86) == ABIX_BINARY_ARCH_X86, "Arch::x86 changed");
+static_assert(static_cast<uint16_t>(Architecture::x86_64) == ABIX_BINARY_ARCH_X86_64, "Arch::x86_64 changed");
+static_assert(static_cast<uint16_t>(Architecture::arm32) == ABIX_BINARY_ARCH_ARM32, "Arch::arm32 changed");
+static_assert(static_cast<uint16_t>(Architecture::arm64) == ABIX_BINARY_ARCH_ARM64, "Arch::arm64 changed");
+static_assert(static_cast<uint16_t>(Architecture::riscv32) == ABIX_BINARY_ARCH_RISCV32, "Arch::riscv32 changed");
+static_assert(static_cast<uint16_t>(Architecture::riscv64) == ABIX_BINARY_ARCH_RISCV64, "Arch::riscv64 changed");
+static_assert(static_cast<uint8_t>(Endianness::little) == ABIX_BINARY_ENDIAN_LITTLE, "Endianness::little changed");
+static_assert(static_cast<uint8_t>(Endianness::big) == ABIX_BINARY_ENDIAN_BIG, "Endianness::big changed");
 
 }   // namespace skl::abix::binary
 

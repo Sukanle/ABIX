@@ -27,10 +27,10 @@
 
 #include "SKL/ABIX/Error/Diagnostics.h"
 #include "SKL/ABIX/Interface/Module.h"
-#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/Interface/OwnerLease.h"
 #include "SKL/ABIX/RCU/Domain.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Runtime.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 
 #include "cross_probe.h"
 
@@ -63,7 +63,7 @@ void check(bool ok, const char *what) {
 
 abix_cross_layout observed_layout() {
     abix_cross_layout layout{};
-    layout.probe_size = static_cast<uint32_t>(sizeof(abix_cross_probe));
+    layout.probe_size = static_cast<uint32_t>(sizeof(abix_cross_probe_record));
     layout.owner_handle_size = static_cast<uint32_t>(sizeof(abix_owner_handle));
     layout.owner_handle_destroy_offset = static_cast<uint32_t>(offsetof(abix_owner_handle, destroy));
     layout.owner_handle_module_instance_offset = static_cast<uint32_t>(offsetof(abix_owner_handle, module_instance));
@@ -98,7 +98,7 @@ void check_layout(const abix_cross_layout &provider, const abix_cross_layout &ho
 
 using ModuleQueryFn = const ModuleManifest *(*)();
 using InstanceFn = const void *(*)();
-using ProbeFn = abix_cross_probe (*)();
+using ProbeFn = abix_cross_probe_record (*)();
 using AddFn = int32_t (*)(const void *, int32_t);
 
 }   // namespace
@@ -126,7 +126,7 @@ int main(int argc, char **argv) {
 #  define ABIX_CROSS_SYMBOL(name) dlsym(handle, name)
 #endif
 
-    auto *query = reinterpret_cast<ModuleQueryFn>(ABIX_CROSS_SYMBOL("abix_module_query_v1"));
+    auto *query = reinterpret_cast<ModuleQueryFn>(ABIX_CROSS_SYMBOL(ABIX_MODULE_QUERY_SYMBOL));
     auto *instance = reinterpret_cast<InstanceFn>(ABIX_CROSS_SYMBOL(ABIX_CROSS_INSTANCE_SYMBOL));
     auto *probe_fn = reinterpret_cast<ProbeFn>(ABIX_CROSS_SYMBOL(ABIX_CROSS_PROBE_SYMBOL));
 
@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
     }
 #endif
 
-    check(query != nullptr, "symbol abix_module_query_v1");
+    check(query != nullptr, "symbol abix_module_query");
     check(instance != nullptr, "symbol abix_cross_instance");
     check(probe_fn != nullptr, "symbol abix_cross_probe");
     if (query == nullptr || instance == nullptr || probe_fn == nullptr) {
@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    const abix_cross_probe probe = probe_fn();
+    const abix_cross_probe_record probe = probe_fn();
     check(probe.runtime_abi_version == ::abix_runtime_abi_version(), "runtime ABI version");
     check(probe.runtime_abi_version == ABIX_RUNTIME_ABI_VERSION, "runtime ABI version is the header's");
     check(probe.manifest_version == skl::abix::poly::abix_manifest_version, "manifest version");

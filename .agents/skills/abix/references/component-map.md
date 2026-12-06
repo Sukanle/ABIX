@@ -92,7 +92,7 @@ Use it for cross-DLL, cross-language, or plugin polymorphism. Skip it when a sin
 | Headers      | `include/SKL/ABIX/STD/Span.h`, `String.h`, `Optional.h`, `Result.h`, `OwnedSpan.h`, `OwnedString.h`, `Callback.h`, `Layout.h` |
 | Namespace    | `abix_std` (types), C ABI spellings in the headers                                                                            |
 | Key types    | `abix_span<T>`, `abix_str*`, `abix_optional<T>`, `abix_result<T,E>`, `abix_callback`, owned string/span views                 |
-| Dependencies | C/C++ standard headers plus `Interface/OwnerLeaseABI.h` for owned views; no JSON, HTTP, RPC, or serialization library         |
+| Dependencies | C/C++ standard headers plus `CABI/OwnerLease.h` for owned views; no JSON, HTTP, RPC, or serialization library                 |
 | Standalone   | Yes, header-only                                                                                                              |
 | Owns         | A small standard set of native-boundary data-passing contracts: borrow, own, copy                                             |
 | Does not own | A replacement STL, a universal container model, a wire format, or a transport                                                 |

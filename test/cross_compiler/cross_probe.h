@@ -28,7 +28,7 @@
 
 #include <stdint.h>
 
-#define ABIX_CROSS_PROBE_SYMBOL "abix_cross_probe_v1"
+#define ABIX_CROSS_PROBE_SYMBOL "abix_cross_probe"
 #define ABIX_CROSS_INSTANCE_SYMBOL "abix_cross_instance"
 
 #define ABIX_CROSS_ADD_BASE 100
@@ -62,7 +62,7 @@ typedef struct abix_cross_layout {
     uint32_t domain_api_size;
 } abix_cross_layout;
 
-typedef struct abix_cross_probe {
+typedef struct abix_cross_probe_record {
     /* Runtime C ABI, read through the library that is loaded in the process. */ uint32_t runtime_abi_version;
     uint32_t rcu_layout_version;
     uint32_t rcu_max_readers;
@@ -82,6 +82,6 @@ typedef struct abix_cross_probe {
      * the host. The bytes are filled with 0xA5. */
     uint64_t allocator_size;
     void *allocator_ptr;
-} abix_cross_probe;
+} abix_cross_probe_record;
 
 #endif /* ABIX_TEST_CROSS_COMPILER_PROBE_H */

@@ -13,8 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_INTERFACE_OWNER_LEASE_ABI_H
-#define SKL_ABIX_INTERFACE_OWNER_LEASE_ABI_H
+#ifndef SKL_ABIX_CABI_OWNER_LEASE_H
+#define SKL_ABIX_CABI_OWNER_LEASE_H
+
+#include "SKL/ABIX/CABI/Config.h"
 
 // Canonical owner + lease C ABI.
 //
@@ -34,13 +36,36 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include "SKL/ABIX/Util/Version.h"
 
-#define ABIX_OWNER_LEASE_ABI_VERSION UINT32_C(2)
-#define ABIX_OWNER_ABI_VERSION UINT32_C(1)
-#define ABIX_LEASE_API_VERSION UINT32_C(1)
+ABIX_CABI_EXTERN_BEGIN
+#define ABIX_OWNER_LEASE_ABI_VERSION_MAJOR 0
+#define ABIX_OWNER_LEASE_ABI_VERSION_MINOR 2
+#define ABIX_OWNER_LEASE_ABI_VERSION_PATCH 0
+#define ABIX_OWNER_ABI_VERSION_MAJOR 0
+#define ABIX_OWNER_ABI_VERSION_MINOR 1
+#define ABIX_OWNER_ABI_VERSION_PATCH 0
+#define ABIX_LEASE_API_VERSION_MAJOR 0
+#define ABIX_LEASE_API_VERSION_MINOR 1
+#define ABIX_LEASE_API_VERSION_PATCH 0
+
+#define ABIX_OWNER_LEASE_ABI_VERSION \
+    SKL_ABIX_VERSION_NUMBER(         \
+        ABIX_OWNER_LEASE_ABI_VERSION_MAJOR, ABIX_OWNER_LEASE_ABI_VERSION_MINOR, ABIX_OWNER_LEASE_ABI_VERSION_PATCH)
+#define ABIX_OWNER_ABI_VERSION \
+    SKL_ABIX_VERSION_NUMBER(ABIX_OWNER_ABI_VERSION_MAJOR, ABIX_OWNER_ABI_VERSION_MINOR, ABIX_OWNER_ABI_VERSION_PATCH)
+#define ABIX_LEASE_API_VERSION \
+    SKL_ABIX_VERSION_NUMBER(ABIX_LEASE_API_VERSION_MAJOR, ABIX_LEASE_API_VERSION_MINOR, ABIX_LEASE_API_VERSION_PATCH)
+
+#define ABIX_OWNER_LEASE_ABI_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(         \
+        ABIX_OWNER_LEASE_ABI_VERSION_MAJOR, ABIX_OWNER_LEASE_ABI_VERSION_MINOR, ABIX_OWNER_LEASE_ABI_VERSION_PATCH)
+#define ABIX_OWNER_ABI_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(   \
+        ABIX_OWNER_ABI_VERSION_MAJOR, ABIX_OWNER_ABI_VERSION_MINOR, ABIX_OWNER_ABI_VERSION_PATCH)
+#define ABIX_LEASE_API_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(   \
+        ABIX_LEASE_API_VERSION_MAJOR, ABIX_LEASE_API_VERSION_MINOR, ABIX_LEASE_API_VERSION_PATCH)
 
 typedef enum abix_owner_mode {
     ABIX_OWNER_BORROWED = 0,
@@ -94,61 +119,15 @@ typedef struct abix_owner_lease {
     abix_lease lease;
 } abix_owner_lease;
 
-#ifdef __cplusplus
-}
-#endif
-
-#ifdef __cplusplus
-#  include "SKL/ABIX/Error/ErrorCode.h"
-
-namespace skl::abix {
-
-[[nodiscard]] constexpr ErrorCode to_error_code(abix_status status) noexcept {
-    switch (status) {
-        case ABIX_SUCCESS:            return success();
-        case ABIX_ERROR_INVALID:      return ErrorCode{call_domain, 7, 0};     // CallError::invalid
-        case ABIX_ERROR_NOT_FOUND:    return ErrorCode{module_domain, 7, 0};   // ModuleStatus::not_registered
-        case ABIX_ERROR_STALE_HANDLE: return ErrorCode{call_domain, 5, 0};     // CallError::stale_handle
-        case ABIX_ERROR_BUSY:         return ErrorCode{module_domain, 8, 0};   // ModuleStatus::busy
-        case ABIX_ERROR_UNLOADING:    return ErrorCode{call_domain, 9, 0};     // CallError::unloading
-    }
-    return ErrorCode{call_domain, static_cast<int32_t>(status), 0};
-}
-
-[[nodiscard]] constexpr bool is_success(abix_status status) noexcept { return status == ABIX_SUCCESS; }
-
-static_assert(ABIX_OWNER_LEASE_ABI_VERSION == 2, "owner/lease ABI v2 layout");
-static_assert(ABIX_OWNER_ABI_VERSION == 1, "owner handle ABI v1 layout");
-static_assert(ABIX_LEASE_API_VERSION == 1, "lease API v1 layout");
-static_assert(ABIX_SUCCESS == 0, "abix_status values are a stable C ABI");
-static_assert(ABIX_ERROR_UNLOADING == 5, "abix_status values are a stable C ABI");
-static_assert(is_success(to_error_code(ABIX_SUCCESS)), "ABIX_SUCCESS maps to canonical success");
-static_assert(!is_success(to_error_code(ABIX_ERROR_BUSY)), "ABIX_ERROR_BUSY maps to failure");
-
+ABIX_CABI_EXTERN_END
+/*
+ * This header is the C-only owner/lease ABI. The C++ error mapping and the
+ * richer layout assertions live in
+ * `SKL/ABIX/Interface/OwnerLease.h`, which includes this file.
+ */
 static_assert(offsetof(abix_owner_handle, object) == 0, "abix_owner_handle layout changed");
 static_assert(offsetof(abix_owner_handle, mode) == sizeof(void *), "abix_owner_handle layout changed");
 static_assert(offsetof(abix_owner_handle, flags) == sizeof(void *) + 4, "abix_owner_handle layout changed");
-static_assert(alignof(abix_owner_handle) >= alignof(void *), "abix_owner_handle alignment changed");
-static_assert(sizeof(abix_owner_handle) >= sizeof(void *) + 8 + sizeof(void *), "abix_owner_handle size changed");
 static_assert(offsetof(abix_owner_lease, owner) == 0, "abix_owner_lease layout changed");
-static_assert(offsetof(abix_owner_lease, lease) == sizeof(abix_owner_handle), "abix_owner_lease layout changed");
 
-#  if UINTPTR_MAX == UINT64_MAX
-static_assert(offsetof(abix_owner_handle, destroy) == 16, "abix_owner_handle layout changed");
-static_assert(offsetof(abix_owner_handle, module_instance) == 24, "abix_owner_handle layout changed");
-static_assert(sizeof(abix_owner_handle) == 32, "abix_owner_handle layout changed");
-static_assert(alignof(abix_owner_handle) == 8, "abix_owner_handle alignment changed");
-static_assert(sizeof(abix_owner_lease) == 40, "abix_owner_lease layout changed");
-static_assert(alignof(abix_owner_lease) == 8, "abix_owner_lease alignment changed");
-#  endif
-
-}   // namespace skl::abix
-
-#else
-_Static_assert(offsetof(abix_owner_handle, object) == 0, "abix_owner_handle layout changed");
-_Static_assert(offsetof(abix_owner_handle, mode) == sizeof(void *), "abix_owner_handle layout changed");
-_Static_assert(offsetof(abix_owner_handle, flags) == sizeof(void *) + 4, "abix_owner_handle layout changed");
-_Static_assert(offsetof(abix_owner_lease, owner) == 0, "abix_owner_lease layout changed");
-#endif
-
-#endif   // SKL_ABIX_INTERFACE_OWNER_LEASE_ABI_H
+#endif   // SKL_ABIX_CABI_OWNER_LEASE_H

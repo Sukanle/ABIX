@@ -5,7 +5,7 @@
  * the value from a C++ text<E> only proves the C++ wrapper.  These cases
  * build the struct by hand and call the C boundary.
  */
-#include "SKL/ABIX/STD/OwnedString.h"
+#include "SKL/ABIX/CABI/STD/OwnedString.h"
 #include "SKL/ABIX/STD/String.h"
 
 #include <stddef.h>

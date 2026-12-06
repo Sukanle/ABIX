@@ -166,6 +166,13 @@ inline T exchange_acq_rel(T *p, V v) noexcept {
     return detail::exchange_value(p, static_cast<T>(v));
 }
 
+// The MSVC exchange is a full-barrier interlocked operation already; the split
+// names keep the caller's requested ordering visible and portable.
+template<typename T, typename V>
+inline T exchange_seq_cst(T *p, V v) noexcept {
+    return detail::exchange_value(p, static_cast<T>(v));
+}
+
 template<typename T>
 inline bool compare_exchange(T *p, T &expected, T desired) noexcept {
     const T previous = detail::compare_exchange_value(p, desired, expected);

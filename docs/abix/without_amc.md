@@ -6,7 +6,7 @@
 
 ABIX and AMC have different jobs:
 
-- **ABIX** (`SKL/ABIX/`) is a runtime layer whose algorithms and types are header-based and which never includes `AMC/...`. Since v0.4.0 `ABIX::runtime` is an umbrella over two small shared libraries, split by state ownership: `libabix-runtime-rcu` (RCU domain, reader registry, module ids) and `libabix-runtime-pool` (hash-index buffer pool). The C ABI is in `Runtime/RuntimeABI.h`, because a header-local static would give every hidden DSO its own copy. Consumers link `ABIX::runtime`; the headers still provide all types and the inline fast paths.
+- **ABIX** (`SKL/ABIX/`) is a runtime layer whose algorithms and types are header-based and which never includes `AMC/...`. Since v0.6.0 `ABIX::runtime` is an umbrella over four small shared libraries: `libabix-runtime-rcu` (RCU domain, reader registry, module ids), `libabix-runtime-pool` (hash-index buffer pool), `libabix-runtime-search` (compiled hash-index build/lookup) and `libabix-binary` (compiled ELF / Mach-O / PE parsing). The state-owner C ABI is in `CABI/Runtime.h`; the stateless layers use `CABI/Search.h` and `CABI/Binary.h`. A header-local static would give every hidden DSO its own copy. Consumers link `ABIX::runtime`; the headers still provide all types and the inline fast paths.
 - **AMC** is a build-time toolchain (Clang/LLVM + `toml++`) that extracts C++ semantics, computes canonical ABI identities, writes `.abix` artifacts and generates thunks, adapters and C++ projections.
 
 A C++-only project can therefore depend on ABIX alone. AMC is never a runtime dependency — even when it is used, the produced binaries do not link it — and a hand-written C++ contract does not need it at build time either.
@@ -26,7 +26,7 @@ The trade-off is that the contract becomes manual: you write the adapter tables 
 | ABIX's own type/layout digests           | `SKL/ABIX/Model/ABI.h`, `SKL/ABIX/Model/Compat.h`                                            | No — `canonical_type_id`, `canonical_layout_hash`, `abi_signature_hash`         |
 | Plain C `.so` / `.dll` without a table   | `SKL/ABIX/DLL/Object.h`                                                                      | No — `LoadMode::raw` + `resolve_raw<Sig>`; explicit and type-unsafe             |
 
-Raw mode is for modules that do not carry an ABIX table at all. `load(path, LoadOptions{LoadMode::raw})` skips the table getter, `resolve_raw<Sig>(name)` resolves a C-linkage symbol inside an RCU read-side section, and the returned handle keeps the same reload/unload lifetime rules as `Function`. Nothing validates the signature, version or layout: the caller owns that contract, exactly as with a bare `dlsym` call. Use `SKL_ABIX_ENTRY` / `SKL_ABIX_DEFINE_TABLE` when you want the checked path.
+Raw mode is for modules that do not carry an ABIX table at all. `load(path, options)` with `options.mode = LoadMode::raw` skips the table getter, `resolve_raw<Sig>(name)` resolves a C-linkage symbol inside an RCU read-side section, and the returned handle keeps the same reload/unload lifetime rules as `Function`. Nothing validates the signature, version or layout: the caller owns that contract, exactly as with a bare `dlsym` call. Use `SKL_ABIX_ENTRY` / `SKL_ABIX_DEFINE_TABLE` when you want the checked path.
 
 The contract headers (`Contract.h` through `Owner.h`) stay header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. Only the loader-facing `Discovery.h` and `Runtime/ModuleId.h` drive the platform module handle and the process-wide instance counter.
 

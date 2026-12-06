@@ -21,6 +21,7 @@
 #include "SKL/ABIX/Error/StatusOr.h"
 #include "SKL/ABIX/DLL/Export.h"
 #include "SKL/ABIX/DLL/SharedPtr.h"
+#include "SKL/ABIX/Loader/Module.h"
 #include "SKL/ABIX/Runtime/Search.h"
 #include "SKL/ABIX/RCU/Config.h"
 #include "SKL/ABIX/RCU/Domain.h"
@@ -29,24 +30,12 @@
 #include "SKL/ABIX/Util/Mem.h"
 #include "SKL/ABIX/Util/OwnedText.h"
 #include "SKL/ABIX/Util/Tsan.h"
+#include "SKL/ABIX/Util/Version.h"
 #include <new>
-#ifdef SKL_ABIX_WINDOWS
-#  include <errhandlingapi.h>
-#  include <libloaderapi.h>
-#  include <stringapiset.h>
-#  include <winnls.h>
-#  include <winnt.h>
-#else
-#  include <dlfcn.h>
-#endif
 
 namespace skl::abix::dll {
 
-#ifdef SKL_ABIX_WINDOWS
-using ModuleHandle = HMODULE;
-#else
-using ModuleHandle = void *;
-#endif
+using ModuleHandle = ::skl::abix::loader::NativeHandle;
 
 // How a module is loaded. `contract` requires a valid ABIX name+sig table;
 // `raw` skips the table entirely and only makes C-linkage symbols resolvable
@@ -61,11 +50,41 @@ enum class LoadMode : uint8_t {
 // Platform loading options. The defaults are the historical `RTLD_NOW |
 // RTLD_LOCAL` / `LoadLibraryW` behaviour, so callers that do not opt in see no
 // change.
+//
+// 0.6.0 makes the layout extensible instead of a four-byte packed word:
+// `abi_version`/`struct_size` lead the record, the 0.6.0 fields follow, and the
+// 0.7.0 loader backend / resolver / integrity fields are reserved now so adding
+// their semantics is an append, not a layout break. `Object` normalises a zero
+// `struct_size` to `sizeof(LoadOptions)` before use and stores the canonical
+// snapshot on its `Control`; `reload()` inherits exactly that snapshot.
+#define ABIX_LOAD_OPTIONS_VERSION_MAJOR 0
+#define ABIX_LOAD_OPTIONS_VERSION_MINOR 1
+#define ABIX_LOAD_OPTIONS_VERSION_PATCH 0
+
+#define ABIX_LOAD_OPTIONS_VERSION \
+    SKL_ABIX_VERSION_NUMBER(      \
+        ABIX_LOAD_OPTIONS_VERSION_MAJOR, ABIX_LOAD_OPTIONS_VERSION_MINOR, ABIX_LOAD_OPTIONS_VERSION_PATCH)
+
+#define ABIX_LOAD_OPTIONS_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(      \
+        ABIX_LOAD_OPTIONS_VERSION_MAJOR, ABIX_LOAD_OPTIONS_VERSION_MINOR, ABIX_LOAD_OPTIONS_VERSION_PATCH)
+
 struct LoadOptions {
+    uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;
+    uint32_t struct_size = 0;   // filled with sizeof(LoadOptions) when zero
+
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX: RTLD_LAZY; Windows: no-op (/DELAYLOAD is link-time)
     bool global = false;     // POSIX: RTLD_GLOBAL; Windows: no-op
     bool nodelete = false;   // POSIX: RTLD_NODELETE; Windows: pin the module
+
+    // Reserved for 0.7.0. 0.6.0 validates, stores and inherits them but assigns
+    // no meaning yet, so the loader backend can be wired without another break.
+    uint32_t loader_id = 0;
+    uint32_t reserved0 = 0;
+    uintptr_t resolver = 0;
+    uintptr_t integrity = 0;
+    uint64_t reserved1 = 0;
 };
 
 class Object;
@@ -87,8 +106,8 @@ enum class ReclaimOutcome : uint8_t {
 };
 
 struct Image {
-    ModuleHandle module;
-    const runtime::Table *export_table;
+    ::skl::abix::loader::Module module;
+    const runtime::Table *export_table = nullptr;
     runtime::HashIndex index;
     // Immutable snapshot for lock-free diagnostics. `mode` is the mode that was
     // actually used (automatic resolves to contract or raw); `degraded` is true
@@ -99,119 +118,32 @@ struct Image {
 };
 
 namespace detail {
-// `LoadOptions` is four small fields. Packing it into one word lets the
-// canonical value live on `Control` without adding a second lock: reload()
-// inherits the options with a single acquire load.
-inline uint32_t encode_options(const LoadOptions &options) noexcept {
-    uint32_t bits = static_cast<uint32_t>(options.mode) & 0x3U;
-    if (options.lazy) bits |= 1U << 2;
-    if (options.global) bits |= 1U << 3;
-    if (options.nodelete) bits |= 1U << 4;
-    return bits;
-}
-inline LoadOptions decode_options(uint32_t bits) noexcept {
-    LoadOptions options;
-    options.mode = static_cast<LoadMode>(bits & 0x3U);
-    options.lazy = (bits & (1U << 2)) != 0;
-    options.global = (bits & (1U << 3)) != 0;
-    options.nodelete = (bits & (1U << 4)) != 0;
-    return options;
+// Validate an extensible `LoadOptions`. A zero `struct_size` means "the layout
+// I was compiled against", so the caller's own sizeof is the canonical value; a
+// smaller explicit size is a consumer built against a layout this library no
+// longer supports, and a newer abi_version fails closed. A larger size is a
+// newer consumer whose appended fields this library safely ignores.
+inline bool normalize_options(LoadOptions &options) noexcept {
+    if (options.struct_size == 0) options.struct_size = static_cast<uint32_t>(sizeof(LoadOptions));
+    if (options.abi_version != ABIX_LOAD_OPTIONS_VERSION) return false;
+    if (options.struct_size < sizeof(LoadOptions)) return false;
+    return static_cast<uint8_t>(options.mode) <= static_cast<uint8_t>(LoadMode::automatic);
 }
 
 inline ModuleHandle load_module(const char *path, const LoadOptions &options = {}) noexcept {
-#ifdef SKL_ABIX_WINDOWS
-    // The public path contract is UTF-8. LoadLibraryA reinterprets those bytes in
-    // the process ANSI code page, so a non-ASCII install directory fails to load.
-    // Convert explicitly and fail closed: an invalid UTF-8 path must not fall
-    // back to the ACP and load a different file.
-    if (path == nullptr) {
-        ABIX_LOG_ERROR("LoadLibraryW: module path is null");
-        return nullptr;
-    }
-    const int path_len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
-    if (path_len == 0) {
-        ABIX_LOG_ERROR("LoadLibraryW: '%s' is not valid UTF-8 (GetLastError()=%lu)", path,
-            static_cast<unsigned long>(GetLastError()));
-        return nullptr;
-    }
-    wchar_t stack_buffer[512];
-    constexpr int stack_capacity = static_cast<int>(sizeof(stack_buffer) / sizeof(stack_buffer[0]));
-    wchar_t *wide = stack_buffer;
-    bool temporary = false;
-    if (path_len > stack_capacity) {
-        wide = static_cast<wchar_t *>(
-            ::skl::abix::mem::alloc_array_temporary(static_cast<size_t>(path_len), sizeof(wchar_t)));
-        if (!wide) {
-            ABIX_LOG_ERROR("LoadLibraryW: out of memory converting '%s'", path);
-            return nullptr;
-        }
-        temporary = true;
-    }
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, path_len) == 0) {
-        const DWORD error = GetLastError();
-        if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
-        ABIX_LOG_ERROR("LoadLibraryW: UTF-8 conversion of '%s' failed (GetLastError()=%lu)", path,
-            static_cast<unsigned long>(error));
-        return nullptr;
-    }
-    HMODULE module = LoadLibraryW(wide);
-    if (module == nullptr) {
-        const DWORD error = GetLastError();
-        if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
-        ABIX_LOG_ERROR("LoadLibraryW('%s') failed (GetLastError()=%lu)", path, static_cast<unsigned long>(error));
-        return nullptr;
-    }
-    if (temporary) ::skl::abix::mem::dealloc_temporary(wide);
-    if (options.nodelete) {
-        // Pin the module for the life of the process. FreeLibrary still drops the
-        // reference, but the address space stays mapped; this is the Windows
-        // equivalent of RTLD_NODELETE.
-        HMODULE pinned = nullptr;
-        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                reinterpret_cast<LPCWSTR>(module), &pinned)) {
-            ABIX_LOG_ERROR("GetModuleHandleExW(PIN, '%s') failed (GetLastError()=%lu)", path,
-                static_cast<unsigned long>(GetLastError()));
-            FreeLibrary(module);
-            return nullptr;
-        }
-    }
-    return module;
-#else
-    int flags = options.lazy ? RTLD_LAZY : RTLD_NOW;
-    flags |= options.global ? RTLD_GLOBAL : RTLD_LOCAL;
-#  if defined(RTLD_NODELETE)
-    if (options.nodelete) flags |= RTLD_NODELETE;
-#  endif
-    ModuleHandle m = dlopen(path, flags);
-    if (!m) {
-        const char *err = dlerror();
-        ABIX_LOG_ERROR("dlopen('%s') failed: %s", path, err ? err : "unknown error");
-    }
-    return m;
-#endif
+    loader::Options loader_options;
+    loader_options.lazy = options.lazy;
+    loader_options.global = options.global;
+    loader_options.nodelete = options.nodelete;
+    return loader::detail::os_open(path, loader_options, loader::default_allocator());
 }
-inline void *resolve_symbol(ModuleHandle m, const char *name) noexcept {
-    if (!m) return nullptr;
-#ifdef SKL_ABIX_WINDOWS
-    return reinterpret_cast<void *>(GetProcAddress(m, name));
-#else
-    return dlsym(m, name);
-#endif
-}
-inline void unload_module(ModuleHandle m) noexcept {
-    if (m) {
-#ifdef SKL_ABIX_WINDOWS
-        FreeLibrary(m);
-#else
-        dlclose(m);
-#endif
-    }
-}
+inline void *resolve_symbol(ModuleHandle m, const char *name) noexcept { return loader::detail::os_symbol(m, name); }
+inline void unload_module(ModuleHandle m) noexcept { loader::detail::os_close(m); }
 
 inline void reclaim_image(void *p) noexcept {
     auto *img = static_cast<Image *>(p);
     img->index.destroy();
-    unload_module(img->module);
+    img->module.close();
     ::skl::abix::mem::destroy(img);
 }
 
@@ -237,9 +169,10 @@ struct Control {
     // behaviour described in docs/abix/api.md.
     uint64_t reclaim_timeout_ms = 0;
     uint32_t last_reclaim = static_cast<uint32_t>(ReclaimOutcome::not_attempted);
-    // Canonical options for reload(); packed by detail::encode_options(). Kept
-    // on Control so a handle that outlives the Object still carries the mode.
-    uint32_t options = 0;
+    // Canonical options snapshot: replaced under the writer lock on every
+    // successful load/reload. A handle that outlives the Object still carries
+    // the full value, and reload() inherits it without re-packing a word.
+    LoadOptions options;
 };
 
 namespace detail {
@@ -313,11 +246,17 @@ public:
     // image in place, which is what reload() already did.
     Status load(const char *path, const LoadOptions &options = {}) noexcept {
         if (!_c) return CallError::load_failed;
+        LoadOptions normalized = options;
+        if (!detail::normalize_options(normalized)) {
+            ABIX_LOG_ERROR("Object::load: invalid LoadOptions (abi 0x%08X, size %u)",
+                static_cast<unsigned>(normalized.abi_version), static_cast<unsigned>(normalized.struct_size));
+            return CallError::invalid;
+        }
         // The new module is loaded and indexed with no lock held, and the writer lock
         // is taken only for the swap (publish_image). Holding it across LoadLibrary +
         // the index build was the long critical section that made every other
         // operation's lock acquisition unbounded.
-        Image *new_img = load_image(path, options);
+        Image *new_img = load_image(path, normalized);
         if (!new_img) {
             ABIX_LOG_ERROR("Object::load: failed to load module '%s'", path);
             return CallError::load_failed;
@@ -327,7 +266,7 @@ public:
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
         const bool raw = new_img->mode == LoadMode::raw;
         const bool degraded = new_img->degraded;
-        if (!publish_image(new_img, rcu::State::active, path, options)) {
+        if (!publish_image(new_img, rcu::State::active, path, normalized)) {
             discard_image(new_img);
             return CallError::lock_timeout;
         }
@@ -352,25 +291,44 @@ public:
         unlock_writer();
         if (img) {
             img->index.destroy();
-            detail::unload_module(img->module);
+            img->module.close();
             ::skl::abix::mem::destroy(img);
         }
     }
 
-    // Reload while inheriting the options of the current load. A raw object
-    // therefore stays raw instead of silently returning to contract mode.
+    // Reload while inheriting the options snapshot of the current load. A raw
+    // object therefore stays raw instead of silently returning to contract mode.
     Status reload(const char *path) noexcept {
         if (!_c) return CallError::load_failed;
-        return reload(path, detail::decode_options(util::load_acquire(&_c->options)));
+        if (!lock_writer(/*bounded=*/true)) return CallError::lock_timeout;
+        LoadOptions inherited = _c->options;
+        unlock_writer();
+        return reload(path, inherited);
+    }
+
+    // Snapshot of the options that produced the current image. A reload without
+    // explicit options inherits exactly this value.
+    LoadOptions load_options() const noexcept {
+        if (!_c) return {};
+        if (!lock_writer(/*bounded=*/true)) return {};
+        LoadOptions snapshot = _c->options;
+        unlock_writer();
+        return snapshot;
     }
 
     // Reload with explicit options; the new options become the inherited value
     // once the image is published.
     Status reload(const char *path, const LoadOptions &options) noexcept {
         if (!_c) return CallError::load_failed;
+        LoadOptions normalized = options;
+        if (!detail::normalize_options(normalized)) {
+            ABIX_LOG_ERROR("Object::reload: invalid LoadOptions (abi 0x%08X, size %u)",
+                static_cast<unsigned>(normalized.abi_version), static_cast<unsigned>(normalized.struct_size));
+            return CallError::invalid;
+        }
         ABIX_LOG_INFO("Object::reload: loading new module, then swap and retire old");
 
-        Image *new_img = load_image(path, options);
+        Image *new_img = load_image(path, normalized);
         if (!new_img) {
             ABIX_LOG_ERROR("Object::reload: failed to load module '%s'", path);
             return CallError::load_failed;
@@ -380,7 +338,7 @@ public:
         const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
         const bool raw = new_img->mode == LoadMode::raw;
         const bool degraded = new_img->degraded;
-        if (!publish_image(new_img, rcu::State::active, path, options)) {
+        if (!publish_image(new_img, rcu::State::active, path, normalized)) {
             discard_image(new_img);
             return CallError::lock_timeout;
         }
@@ -416,7 +374,7 @@ public:
     ModuleHandle module() const noexcept {
         if (!_c) return nullptr;
         auto *img = util::load_acquire(&_c->image);
-        return img ? img->module : nullptr;
+        return img ? img->module.native() : nullptr;
     }
 
     // The load path (owned by the Object; stable until the next load/reload).
@@ -488,7 +446,7 @@ private:
     // reclaim timeout bounds the wait, because a host with a time budget should not
     // spin behind another operation. Returns false on timeout, in which case the
     // caller has changed nothing.
-    bool lock_writer(bool bounded) noexcept {
+    bool lock_writer(bool bounded) const noexcept {
         if (!_c) return false;
         if (!bounded || _c->reclaim_timeout_ms == 0) {
             while (!util::cas_relaxed(&_c->writer_lock, 0U, 1U)) {}
@@ -504,7 +462,7 @@ private:
         SKL_ABIX_TSAN_ACQUIRE(&_c->writer_lock);
         return true;
     }
-    void unlock_writer() noexcept {
+    void unlock_writer() const noexcept {
         if (_c) {
             SKL_ABIX_TSAN_RELEASE(&_c->writer_lock);
             util::store_relaxed(&_c->writer_lock, 0U);
@@ -526,7 +484,7 @@ private:
         if (!lock_writer(/*bounded=*/true)) return false;
         Image *previous = util::exchange_acq_rel(&_c->image, new_img);
         util::store_release(&_c->state, static_cast<uint32_t>(state));
-        util::store_release(&_c->options, detail::encode_options(options));
+        _c->options = options;
         if (path != nullptr) _path = static_cast<OwnedText &&>(next_path);
         unlock_writer();
         if (retired_out) *retired_out = previous;
@@ -543,25 +501,28 @@ private:
             ABIX_LOG_ERROR("Object::load: invalid load mode %u", static_cast<unsigned>(options.mode));
             return nullptr;
         }
-        ModuleHandle m = detail::load_module(path, options);
-        if (!m) return nullptr;
+
+        loader::Options loader_options;
+        loader_options.lazy = options.lazy;
+        loader_options.global = options.global;
+        loader_options.nodelete = options.nodelete;
+        auto opened = loader::Module::open(path, loader_options);
+        if (!opened) return nullptr;
+        loader::Module module = static_cast<loader::Module &&>(*opened);
 
         const runtime::Table *t = nullptr;
         LoadMode actual_mode = options.mode;
         bool degraded = false;
         if (options.mode != LoadMode::raw) {
-            auto getter =
-                reinterpret_cast<const runtime::Table *(*)(void)>(detail::resolve_symbol(m, SKL_ABIX_TABLE_GETTER));
+            auto getter = reinterpret_cast<const runtime::Table *(*)(void)>(module.symbol(SKL_ABIX_TABLE_GETTER));
             if (getter) t = getter();
             // A present but malformed table is always a hard failure, including
             // under automatic: a broken contract must not be mistaken for "no
             // contract".
             if (t && (t->magic != SKL_ABIX_TABLE_MAGIC || t->format_version != SKL_ABIX_TABLE_FORMAT_VERSION)) {
-                detail::unload_module(m);
                 return nullptr;
             }
             if (options.mode == LoadMode::contract && t == nullptr) {
-                detail::unload_module(m);
                 return nullptr;
             }
             if (options.mode == LoadMode::automatic) {
@@ -579,11 +540,8 @@ private:
         }
 
         auto *img = ::skl::abix::mem::create<Image>();
-        if (!img) {
-            detail::unload_module(m);
-            return nullptr;
-        }
-        img->module = m;
+        if (!img) return nullptr;
+        img->module = static_cast<loader::Module &&>(module);
         img->export_table = t;
         img->index = {};
         img->mode = actual_mode;
@@ -598,7 +556,7 @@ private:
     static void discard_image(Image *img) noexcept {
         if (!img) return;
         img->index.destroy();
-        detail::unload_module(img->module);
+        img->module.close();
         ::skl::abix::mem::destroy(img);
     }
 

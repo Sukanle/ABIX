@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.5.0-orange.svg" alt="Status: 0.5.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.6.0-orange.svg" alt="Status: 0.6.0 (unstable)">
 </p>
 
 <p align="center">
@@ -321,7 +321,7 @@ The core architectural rule:
 
 > **There should be one source of ABI truth.** The runtime may use a projection of the ABI model, but must not independently redefine ABI semantics.
 
-The ABIX runtime is a composition of small shared libraries under the `libabix-runtime` umbrella (`ABIX::runtime`): `libabix-runtime-rcu` owns the RCU domain, reader registry and module-instance counter; `libabix-runtime-pool` owns the hash-index buffer recycle pool. Algorithms, types, templates and contracts remain header-based. Each DLL boundary is a state owner, which is what makes two `-fvisibility=hidden` DSOs share one domain without turning the whole library into a DLL. The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
+The ABIX runtime is a composition of small shared libraries under the `libabix-runtime` umbrella (`ABIX::runtime`): `libabix-runtime-rcu` owns the RCU domain, reader registry and module-instance counter; `libabix-runtime-pool` owns the hash-index buffer recycle pool; `libabix-runtime-search` owns the compiled hash-index build/lookup; `libabix-binary` owns the compiled ELF / Mach-O / PE parser. Types, templates, `constexpr` identities and the hot paths remain header-based. Each DLL boundary is either a state owner or a versioned C ABI, which is what makes two `-fvisibility=hidden` DSOs share one domain without turning the whole library into a DLL. The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser. The runtime layers stay independent: the ABI model and metadata projection, native DLL binding with RCU lifecycle, and the interface contract layer.
 
 ---
 
@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.5.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,11 +464,88 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 The package installs `SKL/ABIX`, MICS/HLMD and the CMake package. It does not require AMC, LLVM/Clang, fmt or static libraries. `ABIX::ABIX` is a convenience aggregate for the runtime.
 
-> **v0.5.0 loader boundary:** the loader API returns `Status`, uses `LoadOptions`, renames `RawFunction` to `RawPointer`, and adds the callable `RawFunction` / `Object::resolve_raw`. The `abix_str_utf8` and `abix_owned_str_utf8` aliases are removed. A request outside `0.5.x` is rejected. The `.abix` format stays `400000` and `libabix-runtime` stays ABI `2`. See [`CHANGELOG.md`](CHANGELOG.md) for the migration table.
+> **v0.6.0 compatibility:** this is the super-refactor release. Internal ABIs are packed `0.3.0`/`0.2.0`/`0.1.0` values, the runtime-side support libraries use `.so.3` (including `libabix-binary` and `libabix-interface-abi`), and the C ABI headers are organized under `SKL/ABIX/CABI/`; every consumer, plugin and generated host must be rebuilt. Requests outside `0.6.x` are rejected. The `.abix` container stays `400000`, but the ABIX table format and module manifest moved from bare `1` to `0.1.0` packed (`100000`), so generated tables/manifests must use the macros. Published `_v1` C ABI names are removed without aliases and old names fail closed. Hash-index build/lookup and the binary parser are compiled C ABI libraries; types, templates, `constexpr` identities and `Function::call`/`LockGuard` remain header-only. v0.7.0 is additive: loader backend, custom images and integrity. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ABIX installs its bundled MICS package by default. Set `-DABIX_INSTALL_BUNDLED_MICS=OFF` when MICS is provided separately. The package config resolves only `MICS`. `ABIX_INSTALL` defaults to ON for a top-level build and OFF when ABIX is added as a subproject.
 
 The artifact libraries (`format`/`abi`/`metadata`/`tools`) are owned by the standalone AMC package and are exported there as `AMC::format`, `AMC::abi`, `AMC::metadata` and `AMC::tools`.
+
+#### Composable targets (v0.6.0)
+
+The loader, contract and lifetime layers are independent of `libabix-runtime`:
+
+```cmake
+find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)
+
+# OS module only: dlopen/dlsym, no RCU, no ABIX table, no MICS.
+target_link_libraries(loader_app PRIVATE ABIX::loader)
+
+# Name+sig table view: no OS loader and no runtime support library.
+target_link_libraries(contract_app PRIVATE ABIX::contract)
+
+# rwlock / refcount / none lifetime policies: no runtime link.
+target_link_libraries(lifetime_app PRIVATE ABIX::lifetime)
+
+# WASM canonical values, codec and contract id: no runtime/MICS.
+target_link_libraries(wasm_bridge PRIVATE ABIX::wasm)
+
+# RcuSlot additionally needs the process-wide RCU domain.
+target_link_libraries(rcu_lifetime_app PRIVATE ABIX::lifetime_rcu)
+
+# Full dll::Object / dll::Function layer (still the default).
+target_link_libraries(app PRIVATE ABIX::dll)
+```
+
+```cpp
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *fn = reinterpret_cast<int (*)(int, int)>(module->symbol("add"));
+if (fn) return fn(1, 2);
+```
+
+`ABIX::loader` is a boost::dll-equivalent layer: it does **not** promise reload safety, and modules / symbols are invalid after `close()`. `ABIX::contract` borrows a table and never owns or unloads a module. `ABIX::dll` keeps the existing RCU-protected `dll::Object` semantics and now uses the same OS loader and contract view internally.
+
+The middle layer is loader + contract:
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+`View` is non-owning: keep the module open for as long as the table or any resolved entry is used.
+
+`ABIX::lifetime` provides the same publish/acquire/reclaim shape for four policies:
+
+| Header                | Policy         | Reload/unload safety                            |
+| --------------------- | -------------- | ----------------------------------------------- |
+| `Lifetime/Rcu.h`      | `RcuSlot`      | Full grace period; update waits, then reclaims  |
+| `Lifetime/RwLock.h`   | `RwLockSlot`   | Full; writer blocks until current readers leave |
+| `Lifetime/RefCount.h` | `RefCountSlot` | Fails with `busy` while any call is active      |
+| `Lifetime/None.h`     | `UnsafeSlot`   | None; the caller owns all synchronisation       |
+
+`RcuSlot` includes `RCU/Domain.h` and therefore needs the RCU domain at link time: use `ABIX::lifetime_rcu` (which adds `ABIX::runtime`), or link the runtime yourself. The other three headers link nothing beyond `ABIX::lifetime`. `ABIX::dll` still uses the RCU path and keeps `dll::Object`'s existing semantics.
+
+`ABIX::wasm` is the C11/C++17 WASM profile surface: `CABI/WASM/ABI.h` defines the canonical value shapes and `abix_wasm_check_contract`; `CABI/WASM/Codec.h` provides allocation-free encode/decode for scalars, strings, spans, POD, handles, errors, interfaces and events; `CABI/WASM/Contract.h` provides `abix_wasm_contract_id` over the canonical `.wasmcontract` body. It links no runtime or MICS. See [`docs/abix/wasm-profile.md`](docs/abix/wasm-profile.md) and [`docs/abix/wasm-contract.md`](docs/abix/wasm-contract.md).
+
+> **MICS 0.6.0 baseline:** the bundled MICS descriptors (`FieldInfo` / `FnInfo` / `BaseInfo`) changed layout and `cc::tag` moved to `SKL/ABIX/Util/AbiHash.h`. Rebuild every plugin and generated host against the same MICS revision; do not mix old descriptors with the new ones. `ABIX::loader` and `ABIX::contract` do not depend on MICS reflection.
 
 ### Try it
 
@@ -543,7 +620,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 
 ## Current Status
 
-**ABIX 0.5.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
+**ABIX 0.6.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
 
 - **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` reader/writer (packed format version `400000`, CLE v2).
 - **ABI workflow**: inspection, query, context, diff, compatibility classification, verification, adapter generation and `.abic.toml` configuration.
@@ -554,7 +631,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.5.0` finishes the loader API and adds raw mode. `Status` replaces the `bool + out-parameter` overloads, `LoadOptions` carries `contract` / `raw` / `automatic` plus the platform load flags, and `Object::resolve_raw<Sig>` gives a lifetime-checked callable for plain C-linkage modules. Raw mode is explicit and never the default: `dlsym` only guarantees the name, so the caller owns the signature contract. ABIX remains a contract and hot-reload layer, not a `boost::dll` replacement; the checked call is about 5.10 ns, the bound call about 4.0 ns and the raw pointer about 1.1 ns on the documented reference host.
+`ABIX 0.6.0` is the super-refactor release: it moves slow paths into versioned C ABI libraries, organizes the C surface under `SKL/ABIX/CABI/`, resets the internal ABI versions and keeps the hot paths header-only. `ABIX::loader`, `ABIX::contract`, `ABIX::lifetime` and `ABIX::wasm` can still be consumed independently of `libabix-runtime`; the `Function::call` / `LockGuard` fast paths remain inline. The `.abix` container remains `400000`; the runtime and table/manifest ABI versions are packed and require a rebuild. `ABIX 0.7.0` is additive: third-party loader backend, custom images and integrity.
 
 Current focus:
 
@@ -579,7 +656,9 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.2.4 — No-exception runtime** (ABIX runtime without exceptions or RTTI; AMC keeps both)
 - **ABIX 0.3.0 — Ecosystem** (AMC split into an independent project, Interface devirtualization, LSP, package management; advanced MCP/agent tools under discussion)
 - **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (RCU layout validation and caller-scoped call batches)
-- **ABIX 0.5.0 — Loader API cleanup and raw mode** (current; `Status` + `LoadOptions`, `find_symbol`, `resolve_raw`, explicit contract / raw / automatic modes)
+- **ABIX 0.5.0 — Loader API cleanup and raw mode** (released; `Status` + `LoadOptions`, `find_symbol`, `resolve_raw`, explicit contract / raw / automatic modes)
+- **ABIX 0.6.0 — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset** (current; CABI organization, P1 handles, `LoadOptions` layout, `libabix-runtime-search` / `libabix-binary`, MICS 0.6.0 baseline)
+- **ABIX 0.7.0 — Third-party loader backend and custom images** (planned; additive on 0.6.0)
 
 ```mermaid
 graph LR

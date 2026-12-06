@@ -6,7 +6,7 @@
 
 ABIX 和 AMC 的职责不同：
 
-- **ABIX**（`SKL/ABIX/`）是运行时层：算法和类型以头文件提供，且从不 include `AMC/...`。从 v0.4.0 起 `ABIX::runtime` 是两个小型共享库的聚合目标，按状态所有权拆分：`libabix-runtime-rcu`（RCU Domain、读者注册表、模块 ID）和 `libabix-runtime-pool`（hash-index 缓冲池）。C ABI 位于 `Runtime/RuntimeABI.h`，因为 header-local static 会让每个 hidden DSO 各持一份。消费者需要链接 `ABIX::runtime`；类型和 inline 快路径仍由头文件提供。
+- **ABIX**（`SKL/ABIX/`）是运行时层：算法和类型以头文件提供，且从不 include `AMC/...`。从 v0.6.0 起 `ABIX::runtime` 是四个小型共享库的聚合目标：`libabix-runtime-rcu`（RCU Domain、读者注册表、模块 ID）、`libabix-runtime-pool`（hash-index 缓冲池）、`libabix-runtime-search`（编译期 hash-index build/lookup）和 `libabix-binary`（编译期 ELF / Mach-O / PE 解析）。状态所有者的 C ABI 位于 `CABI/Runtime.h`；无状态层分别使用 `CABI/Search.h` 与 `CABI/Binary.h`。header-local static 会让每个 hidden DSO 各持一份。消费者需要链接 `ABIX::runtime`；类型和 inline 快路径仍由头文件提供。
 - **AMC** 是构建期工具链（Clang/LLVM + `toml++`）：提取 C++ 语义、计算规范 ABI 身份、生成 `.abix` 产物，并生成 thunk、adapter 与 C++ 投影。
 
 因此，纯 C++ 项目可以只依赖 ABIX。AMC 从来不是运行时依赖——即使使用它，最终二进制也不链接AMC；而手写的 C++ 契约在构建期同样不需要它。
@@ -26,7 +26,7 @@ ABIX 和 AMC 的职责不同：
 | ABIX 自己的类型/布局摘要            | `SKL/ABIX/Model/ABI.h`、`SKL/ABIX/Model/Compat.h`                                            | 否——`canonical_type_id`、`canonical_layout_hash`、`abi_signature_hash`       |
 | 没有 ABIX 表的普通 C `.so` / `.dll` | `SKL/ABIX/DLL/Object.h`                                                                      | 否——`LoadMode::raw` + `resolve_raw<Sig>`；显式开启且类型不安全               |
 
-raw 模式面向完全不携带 ABIX 表的模块。`load(path, LoadOptions{LoadMode::raw})` 跳过表 getter，`resolve_raw<Sig>(name)` 在 RCU 读段内解析 C 链接符号，返回的句柄沿用与 `Function` 相同的 reload/unload 生命周期规则。签名、版本与布局都不校验：契约由调用方负责，和裸 `dlsym` 一样。需要 checked 路径时使用 `SKL_ABIX_ENTRY` / `SKL_ABIX_DEFINE_TABLE`。
+raw 模式面向完全不携带 ABIX 表的模块。`load(path, options)`（`options.mode = LoadMode::raw`）跳过表 getter，`resolve_raw<Sig>(name)` 在 RCU 读段内解析 C 链接符号，返回的句柄沿用与 `Function` 相同的 reload/unload 生命周期规则。签名、版本与布局都不校验：契约由调用方负责，和裸 `dlsym` 一样。需要 checked 路径时使用 `SKL_ABIX_ENTRY` / `SKL_ABIX_DEFINE_TABLE`。
 
 契约头（`Contract.h` 到 `Owner.h`）保持 header-only，不包含 `Runtime/*`、`DLL/*`、`RCU/*`。只有面向 loader 的 `Discovery.h` 与 `Runtime/ModuleId.h` 会驱动平台模块句柄和进程级实例计数。
 

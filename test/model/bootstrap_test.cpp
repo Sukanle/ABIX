@@ -43,7 +43,7 @@ TEST_CASE("bootstrap rejects malformed records") {
         {0, 1, 1, &sink},
     };
     const skl::abix::model::BootImage image{
-        invalid, 1, SKL_ABIX_BOOTSTRAP_FORMAT_VERSION, SKL_ABIX_BOOTSTRAP_FORMAT_VERSION, consume, &sink};
+        invalid, 1, SKL_ABIX_BOOTSTRAP_FORMAT_VERSION, SKL_ABIX_BOOTSTRAP_LITTLE_ENDIAN, consume, &sink};
 
     REQUIRE(skl::abix::model::abix_bootstrap(image) == skl::abix::model::BootStatus::invalid_image);
     REQUIRE(sink.records == nullptr);

@@ -18,12 +18,14 @@
  * Pure C consumer of the ABIX C ABI.
  *
  * This file is compiled as C, not C++. It covers the runtime/owner/lease
- * headers plus Interface/ModuleABI.h, the C spelling of the module manifest.
+ * headers plus CABI/Module.h, the C spelling of the module manifest.
  * When a provider path is passed, it also opens the provider, reads
- * abix_module_query_v1 through the C structs and calls the raw adapter.
+ * abix_module_query through the C structs and calls the raw adapter.
  */
 
-#include "SKL/ABIX/CAPI.h"
+#include "SKL/ABIX/CABI/Binary.h"
+#include "SKL/ABIX/CABI/CAPI.h"
+#include "SKL/ABIX/CABI/Search.h"
 
 #include "cross_probe.h"
 
@@ -44,10 +46,12 @@ _Static_assert(offsetof(abix_owner_handle, module_instance) == 24, "abix_owner_h
 _Static_assert(sizeof(abix_owner_lease) == 40, "abix_owner_lease must stay 40 bytes on 64-bit targets");
 #endif
 
-_Static_assert(ABIX_RUNTIME_ABI_VERSION == 2, "runtime ABI v2");
-_Static_assert(ABIX_DOMAIN_API_VERSION == 1, "domain API v1");
-_Static_assert(ABIX_OWNER_LEASE_ABI_VERSION == 2, "owner/lease ABI v2");
-_Static_assert(ABIX_MANIFEST_VERSION == 1, "manifest ABI v1");
+_Static_assert(ABIX_RUNTIME_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 3, 0), "runtime ABI v0.3.0");
+_Static_assert(ABIX_DOMAIN_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 2, 0), "domain API v0.2.0");
+_Static_assert(ABIX_OWNER_LEASE_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 2, 0), "owner/lease ABI v0.2.0");
+_Static_assert(ABIX_MANIFEST_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "manifest ABI v0.1.0");
+_Static_assert(ABIX_SEARCH_API_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "search API v0.1.0");
+_Static_assert(ABIX_BINARY_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "binary API v0.1.0");
 _Static_assert(ABIX_SUCCESS == 0, "abix_status success value");
 
 static int g_fail;
@@ -103,7 +107,7 @@ static void check_manifest(const char *path) {
 
     abix_module_query_fn query = query_symbol(handle);
     abix_cross_instance_fn instance = instance_symbol(handle);
-    check(query != NULL, "C manifest abix_module_query_v1");
+    check(query != NULL, "C manifest abix_module_query");
     check(instance != NULL, "C manifest abix_cross_instance");
     if (query != NULL && instance != NULL) {
         const abix_module_manifest *manifest = query();
@@ -139,6 +143,8 @@ int main(int argc, char **argv) {
     abix_runtime *runtime = abix_runtime_process();
     check(runtime != NULL, "abix_runtime_process");
     check(abix_runtime_abi_version() == ABIX_RUNTIME_ABI_VERSION, "abix_runtime_abi_version");
+    check(abix_search_abi_version() == ABIX_SEARCH_API_VERSION, "abix_search_abi_version");
+    check(abix_binary_abi_version() == ABIX_BINARY_ABI_VERSION, "abix_binary_abi_version");
 
     const abix_rcu_layout *layout = abix_runtime_rcu_layout();
     check(layout != NULL, "abix_runtime_rcu_layout");

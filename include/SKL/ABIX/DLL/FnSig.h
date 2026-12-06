@@ -18,7 +18,7 @@
 
 #include "SKL/ABIX/DLL/Export.h"
 #include "SKL/ABIX/Runtime/TypeSig.h"
-#include "SKL/MICS/Util/FnHash.h"
+#include "SKL/ABIX/Util/AbiHash.h"
 
 namespace skl::abix {
 template<typename T>
@@ -38,8 +38,8 @@ namespace detail {
 template<cc::tag C, typename Ret, typename... Args>
 struct FnSigImpl {
     static constexpr runtime::sig_t value = [] {
-        auto h = static_cast<runtime::sig_t>(skl::mics::util::compute_fn_hash<type_sig<Ret>(), type_sig<Args>()...>());
-        h = skl::mics::util::mix(h, static_cast<runtime::sig_t>(static_cast<uint8_t>(C)) * 0x10001ULL);
+        auto h = static_cast<runtime::sig_t>(skl::abix::util::compute_fn_hash<type_sig<Ret>(), type_sig<Args>()...>());
+        h = skl::abix::util::mix(h, static_cast<runtime::sig_t>(static_cast<uint8_t>(C)) * 0x10001ULL);
         return h;
     }();
 };
@@ -56,7 +56,7 @@ struct FnSigCC<C, Ret (*)(Args...)> : detail::FnSigImpl<C, Ret, Args...> {};
 template<cc::tag C, typename Ret, typename... Args>
 struct FnSigCC<C, Ret(Args..., ...)> : detail::FnSigImpl<C, Ret, Args...> {
     static constexpr runtime::sig_t value =
-        skl::mics::util::mix(detail::FnSigImpl<C, Ret, Args...>::value, skl::mics::util::cstr64("variadic"));
+        skl::abix::util::mix(detail::FnSigImpl<C, Ret, Args...>::value, skl::abix::util::cstr64("variadic"));
 };
 template<cc::tag C, typename Ret, typename... Args>
 struct FnSigCC<C, Ret (*)(Args..., ...)> : FnSigCC<C, Ret(Args..., ...)> {};

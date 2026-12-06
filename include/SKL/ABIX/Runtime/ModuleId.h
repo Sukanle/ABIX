@@ -17,7 +17,7 @@
 #define SKL_ABIX_RUNTIME_MODULE_ID_H
 
 #include "SKL/ABIX/Interface/Module.h"
-#include "SKL/ABIX/Runtime/RuntimeABI.h"
+#include "SKL/ABIX/CABI/Runtime.h"
 
 namespace skl::abix::poly {
 

@@ -18,7 +18,7 @@
 
 #include "SKL/ABIX/Runtime/Closure.h"        // IWYU pragma: keep
 #include "SKL/ABIX/Runtime/TypeRegistry.h"   // IWYU pragma: keep
-#include "SKL/ABIX/Runtime/RuntimeABI.h"     // IWYU pragma: keep
+#include "SKL/ABIX/CABI/Runtime.h"           // IWYU pragma: keep
 #include "SKL/ABIX/Runtime/Search.h"         // IWYU pragma: keep
 #include "SKL/ABIX/Runtime/Type.h"           // IWYU pragma: keep
 #include "SKL/ABIX/Runtime/TypeSig.h"        // IWYU pragma: keep

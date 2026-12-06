@@ -26,7 +26,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "SKL/ABIX/Util/Allocator.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Util/Config.h"
 
 namespace skl::abix::mem {

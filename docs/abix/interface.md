@@ -286,7 +286,7 @@ The macro roles are different: ABIX's `SKL_ABIX_INTERFACE_DECLARE` generates the
 | Binding                    | Runtime lookup once (`bind` / `bind_methods`), then cached slot entries                  | No registry or resolve step; the proxy is constructed from a pointer                             |
 | Dispatch                   | Slot-indexed native indirect call through a cached adapter                               | Facade-generated dispatch/accessor over a type-erased pointer                                    |
 | Versioning                 | Explicit contract version; exact/newest selection; `version_mismatch`                    | Source-level facade definition; no runtime version negotiation                                   |
-| Cross-language / cross-DLL | Stable C ABI, `abix_module_query_v1`, leases, cross-language consumers                   | C++ only; facade and implementation share the same C++ ABI/toolchain                             |
+| Cross-language / cross-DLL | Stable C ABI, `abix_module_query`, leases, cross-language consumers                      | C++ only; facade and implementation share the same C++ ABI/toolchain                             |
 | Ownership                  | Borrowed object handle; module `lease`; separate Owner ABI for owned handles             | Raw pointer (non-owning), `unique_ptr` / `shared_ptr`, or in-place `make_proxy`                  |
 | Failure model              | `InterfaceStatus` (`interface_not_found`, `version_mismatch`, `signature_mismatch`, ...) | Compile-time constraints; optional `rtti` / `bad_proxy_cast`; weak dispatch can be configured    |
 | Overloads                  | Separate slots/signatures; explicit member-pointer cast for overloaded members           | Native overload resolution across convention overloads                                           |
@@ -423,7 +423,7 @@ int x = axis(ref.object(), 0);
 
 ## Dynamic discovery across a module boundary
 
-A provider (a shared library) exposes one fixed entry, `abix_module_query_v1`, returning a stable `ModuleManifest` that lists the interfaces it implements. The platform export table is only consulted to find that entry: no mangled name is decoded and no interface meaning is inferred from a symbol.
+A provider (a shared library) exposes one fixed entry, `abix_module_query`, returning a stable `ModuleManifest` that lists the interfaces it implements. The platform export table is only consulted to find that entry: no mangled name is decoded and no interface meaning is inferred from a symbol.
 
 ```cpp
 const InterfaceMethod methods[] = {
@@ -462,6 +462,20 @@ Rules:
 - re-registering the same instance is idempotent; a module that declares the same `(interface_id, version)` twice is rejected;
 - unload begins a drain (no new leases) and completes only after every lease is released, so a cached binding is never a dangling function pointer;
 - an unknown manifest version, or a malformed shape, fails clearly rather than being guessed at.
+
+## C ABI lifecycle: catalog, lease, discovery
+
+`SKL/ABIX/CABI/InterfaceLifecycle.h` is the compiled C half of the Interface layer; link `ABIX::capi_interface` (`libabix-interface-abi`). It owns the registry and lease state in one library, so C, Rust and Zig consumers and several DSOs share the same catalog.
+
+- `abix_interface_catalog_create` / `_destroy`, `abix_interface_catalog_module_count` / `_interface_count`, `_module_capacity` / `_interface_capacity`;
+- `abix_module_control_create` / `_destroy`, `abix_module_control_instance`, `abix_module_control_set_name`;
+- `abix_lease_acquire` / `abix_lease_release` / `abix_lease_count`, `abix_wait_idle`;
+- `abix_interface_register` / `abix_interface_unregister`, `abix_interface_find` / `abix_interface_find_all`;
+- `abix_module_discover(module_handle, module_path, control, catalog)`.
+
+The catalog capacity is fixed at 64 modules / 512 interfaces for 0.6.0; the accessors report it. A lookup returns an `abix_interface_binding` that points at the provider-owned method table. Hold a lease for the duration of a call: it pins the module at the OS level, and `abix_interface_unregister` fails with `ABIX_ERROR_BUSY` until every lease is released.
+
+The polymorphic forwarding layer stays C++: `InterfaceRef`, `Proxy` and `Declaration` resolve an adapter once and call the native pointer directly. They are deliberately absent from the C ABI.
 
 ## Owner ABI
 
@@ -761,7 +775,7 @@ int main() {
 }
 ```
 
-The point: `discover_module` consults the export table for the single symbol `abix_module_query_v1`; while a binding holds a lease the module cannot unload, so the cached `width` pointer can never dangle.
+The point: `discover_module` consults the export table for the single symbol `abix_module_query`; while a binding holds a lease the module cannot unload, so the cached `width` pointer can never dangle.
 
 ### Example 3 — several implementations of one interface, and versions
 
@@ -843,7 +857,7 @@ The symbols below come from `SKL/ABIX/ABIX.h`. Everything lives in namespace `sk
 | `SKL/ABIX/Interface/Contract.h`      | Interface identity, `InterfaceMethod` / `InterfaceImplementation`, `InterfaceStatus`, `interface_entry`                               |
 | `SKL/ABIX/Interface/Catalog.h`       | `InterfaceCatalog` — binding-time registration and resolution                                                                         |
 | `SKL/ABIX/Interface/Ref.h`           | `InterfaceRef` — resolve once, call natively through a slot cache                                                                     |
-| `SKL/ABIX/Interface/Module.h`        | The fixed entry `abix_module_query_v1`, `ModuleManifest`, `validate_manifest`                                                         |
+| `SKL/ABIX/Interface/Module.h`        | The fixed entry `abix_module_query`, `ModuleManifest`, `validate_manifest`                                                            |
 | `SKL/ABIX/Interface/Lease.h`         | The `ModuleControl` state machine and the RAII `ModuleLease`                                                                          |
 | `SKL/ABIX/Interface/ModuleCatalog.h` | `ModuleCatalog` — register and query discovered module interfaces                                                                     |
 | `SKL/ABIX/Interface/ModuleTable.h`   | `ModuleTable` — host instance table whose lock never spans a pin/unpin hook; `Reservation` gates unregister                           |
@@ -952,10 +966,10 @@ The provider's object must outlive the handle and must be the object the adapter
 | `ModuleInstanceId`                                           | `uint64_t`                        | Unique per load; the same file loaded twice, or reloaded, gets a new id; `0` is invalid                      |
 | `invalid_module_instance`                                    | constant                          |                                                                                                              |
 | `abix_manifest_version`                                      | `uint32_t`                        | Version of the manifest ABI itself; a consumer that does not know a version must refuse it rather than guess |
-| `abix_module_query_symbol`                                   | `const char*`                     | The fixed entry name `"abix_module_query_v1"`                                                                |
+| `abix_module_query_symbol`                                   | `const char*`                     | The fixed entry name `"abix_module_query"`                                                                   |
 | `abix_max_manifest_interfaces` / `abix_max_manifest_methods` | constants                         | Sanity bounds so a malformed manifest cannot drive an unbounded loop                                         |
 | `ModuleQueryFn`                                              | `const ModuleManifest* (*)(void)` | The fixed entry signature                                                                                    |
-| `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | macro                             | Defines the `extern "C"` `abix_module_query_v1`                                                              |
+| `SKL_ABIX_DEFINE_MODULE_QUERY(manifest)`                     | macro                             | Defines the `extern "C"` `abix_module_query`                                                                 |
 | `ManifestStatus`                                             | diagnostics enum                  | Detail values behind a failed `validate_manifest`; `to_string` gives the name                                |
 | `validate_manifest(const ModuleManifest*)`                   | `Status`                          | Validates a manifest                                                                                         |
 
@@ -978,7 +992,7 @@ The provider's object must outlive the handle and must be the object the adapter
 
 ### `Lease.h` — module lifecycle and leases
 
-The contract headers (`Contract.h`, `Catalog.h`, `Ref.h`, `Proxy.h`, `Module.h`, `Declaration.h`) are header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. `Lease.h` / `Owner.h` / `ModuleCatalog.h` are also free of those headers, but their manual allocations go through `Util/Allocator.h`, so the lifecycle layer links the allocator ABI. `Runtime/ModuleId.h` and `Discovery.h` are the loader layer: they allocate the module instance id and drive the platform module handle, so only that layer depends on Runtime and DLL.
+The contract headers (`Contract.h`, `Catalog.h`, `Ref.h`, `Proxy.h`, `Module.h`, `Declaration.h`) are header-only and do not include `Runtime/*`, `DLL/*` or `RCU/*`. `Lease.h` / `Owner.h` / `ModuleCatalog.h` are also free of those headers, but their manual allocations go through `CABI/Allocator.h`, so the lifecycle layer links the allocator ABI. `Runtime/ModuleId.h` and `Discovery.h` are the loader layer: they allocate the module instance id and drive the platform module handle, so only that layer depends on Runtime and DLL.
 
 The lifecycle is a small state machine with a lease count:
 
@@ -1031,10 +1045,10 @@ Several modules may implement one interface; queries return all of them and neve
 
 ### `Discovery.h` — load and discover
 
-| Symbol                                                                                                                                                   | Type              | Description                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `DiscoveryResult`                                                                                                                                        | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`            |
-| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query_v1` from a loaded module, validates it with `validate_manifest`, then `register_module` |
+| Symbol                                                                                                                                                   | Type              | Description                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DiscoveryResult`                                                                                                                                        | struct            | `manifest` (`ManifestStatus`), `registration` (`ModuleStatus`), `queried` (the manifest pointer), `ok()`         |
+| `discover_module<ModuleCapacity = SKL_ABIX_MODULE_REGISTRY_CAPACITY, InterfaceCapacity = SKL_ABIX_MODULE_INTERFACE_CAPACITY>(module, control, registry)` | `DiscoveryResult` | Resolves `abix_module_query` from a loaded module, validates it with `validate_manifest`, then `register_module` |
 
 The platform export table is consulted for **that one symbol only**: no other export is decoded and no interface meaning is inferred from a symbol. A missing entry, an unknown manifest version, a malformed manifest or a duplicate declaration all fail explicitly. On success `control` becomes `active`.
 
@@ -1607,7 +1621,7 @@ Be clear about the scope: ABIX Interface is header-only. `ShapeTraits` / `Shape`
 extern "C" SKL_ABIX_DLL_EXPORT const void *shape_instance(void);
 ```
 
-It exports symbols found by name (`abi_get_table`, `abix_module_query_v1`); the interface macro attribute decorates the generated `Traits` / proxy type.
+It exports symbols found by name (`abi_get_table`, `abix_module_query`); the interface macro attribute decorates the generated `Traits` / proxy type.
 
 #### 3. Generated proxy methods
 

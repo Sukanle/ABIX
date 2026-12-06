@@ -102,6 +102,11 @@ inline T exchange_acq_rel(T *p, V v) noexcept {
     return __atomic_exchange_n(p, static_cast<T>(v), __ATOMIC_ACQ_REL);
 }
 
+template<typename T, typename V>
+inline T exchange_seq_cst(T *p, V v) noexcept {
+    return __atomic_exchange_n(p, static_cast<T>(v), __ATOMIC_SEQ_CST);
+}
+
 // Strong compare-exchange, relaxed success/failure ordering. On failure
 // `expected` is updated with the value observed in `*p` (the builtin does this
 // by itself through the `expected` pointer).

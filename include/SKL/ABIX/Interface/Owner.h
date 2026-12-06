@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #include "SKL/ABIX/Interface/Lease.h"
-#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/CABI/OwnerLease.h"
 
 // ABIX Interface layer — the owner ABI.
 //

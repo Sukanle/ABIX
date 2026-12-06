@@ -192,7 +192,7 @@ typedef struct abix_owner_handle {
 } abix_owner_handle;
 ```
 
-64 位目标上 handle 为 32 字节、8 字节对齐（`object=0`、`mode=8`、`flags=12`、`destroy=16`、`module_instance=24`）。32 位目标的大小与偏移由目标 ABI 决定；`SKL/ABIX/Interface/OwnerLeaseABI.h` 是权威，AMC 解析它而不是硬编码 64 位值。安装包通过 `ABIX_OWNER_HANDLE_JSON`（`share/ABIX/owner_handle.json`）暴露规范布局。
+64 位目标上 handle 为 32 字节、8 字节对齐（`object=0`、`mode=8`、`flags=12`、`destroy=16`、`module_instance=24`）。32 位目标的大小与偏移由目标 ABI 决定；`SKL/ABIX/Interface/OwnerLease.h` 是权威，AMC 解析它而不是硬编码 64 位值。安装包通过 `ABIX_OWNER_HANDLE_JSON`（`share/ABIX/owner_handle.json`）暴露规范布局。
 
 ```text
 owner::handle = abix_owner_handle

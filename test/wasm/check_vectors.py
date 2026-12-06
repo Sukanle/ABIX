@@ -20,6 +20,27 @@ FIXTURES = HERE / "fixtures"
 MAGIC = b"ABIX"
 FORMAT_VERSION = 400000
 HEADER_SIZE = 24
+CONTRACT_DOMAIN = 0x6388D8A6274480D9
+HASH_LO_OFFSET = 0xCBF29CE484222325
+HASH_LO_PRIME = 0x100000001B3
+HASH_HI_PRIME = 0xC2B2AE3D27D4EB4F
+MASK64 = (1 << 64) - 1
+
+
+def contract_id(profile: int, contract: int, body: bytes) -> tuple[int, int]:
+    lo = HASH_LO_OFFSET ^ CONTRACT_DOMAIN
+    hi = (HASH_LO_PRIME + CONTRACT_DOMAIN) & MASK64
+
+    def feed(data: bytes) -> None:
+        nonlocal lo, hi
+        for byte in data:
+            lo = ((lo ^ byte) * HASH_LO_PRIME) & MASK64
+            hi = ((hi ^ (byte + 31)) * HASH_HI_PRIME) & MASK64
+
+    feed(struct.pack(">I", profile))
+    feed(struct.pack(">I", contract))
+    feed(body)
+    return lo, hi
 
 
 def fail(message: str) -> None:
@@ -53,8 +74,8 @@ def main() -> int:
     manifest = load_json(VECTORS / "manifest.json")
     if manifest.get("profile") != "abix-wasm/1":
         fail("manifest profile must be abix-wasm/1")
-    if manifest.get("wasm_profile_version") != 1:
-        fail("manifest wasm_profile_version must be 1")
+    if manifest.get("wasm_profile_version") != 100000:
+        fail("manifest wasm_profile_version must be 0.1.0 packed")
     if manifest.get("endianness") != "little":
         fail("manifest endianness must be little")
     if manifest.get("record_layout") != "packed":
@@ -94,8 +115,33 @@ def main() -> int:
             fail(f"duplicate diagnostic id {code}")
         ids.add(code)
 
+    contract_vectors = load_json(VECTORS / "contract_id.json")
+    if contract_vectors.get("domain") != hex(CONTRACT_DOMAIN):
+        fail("contract_id domain does not match ABIX_WASM_CONTRACT_DOMAIN")
+    if contract_vectors.get("endianness") != "big":
+        fail("contract_id endianness must be big")
+    contract_cases = contract_vectors.get("cases", [])
+    for case in contract_cases:
+        body = bytes.fromhex(case["body_hex"])
+        lo, hi = contract_id(contract_vectors["wasm_profile_version"], contract_vectors["wasm_contract_version"], body)
+        if case["id_lo"] != f"0x{lo:016x}" or case["id_hi"] != f"0x{hi:016x}":
+            fail(f"contract id mismatch for {case['name']}")
+
+    classification = load_json(VECTORS / "classification.json")
+    if classification.get("fixture_classification") != "safe":
+        fail("the fixture must classify as safe")
+    unsafe = classification.get("unsafe", [])
+    missing = sorted(set(unsafe) - ids)
+    if missing:
+        fail(f"classification references unknown rejection ids: {missing}")
+    for key, code in classification.get("load_gate", {}).items():
+        if code not in ids:
+            fail(f"load gate {key} references unknown diagnostic id {code}")
+
     print(
-        f"ok: {len(seen)} canonical vectors, {len(ids)} rejection ids, {fixture.name} format_version={FORMAT_VERSION}"
+        f"ok: {len(seen)} canonical vectors, {len(ids)} rejection ids, "
+        f"{len(contract_cases)} contract ids, {len(unsafe)} classified unsafe cases, "
+        f"{fixture.name} format_version={FORMAT_VERSION}"
     )
     return 0
 

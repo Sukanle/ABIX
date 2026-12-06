@@ -13,8 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef SKL_ABIX_UTIL_ALLOCATOR_H
-#define SKL_ABIX_UTIL_ALLOCATOR_H
+#ifndef SKL_ABIX_CABI_ALLOCATOR_H
+#define SKL_ABIX_CABI_ALLOCATOR_H
+
+#include "SKL/ABIX/CABI/Config.h"
 
 // Process-wide allocator ABI.
 //
@@ -37,17 +39,26 @@
 // for objects that outlive a frame. `allocate_temporary`/`deallocate_temporary`
 // are optional; when both are null the temporary path calls the persistent one.
 //
-// This header deliberately has no dependency on Runtime/RuntimeABI.h so the
+// This header deliberately has no dependency on CABI/Runtime.h so the
 // contract layer can use Util/Mem.h without pulling the runtime state headers.
 
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include "SKL/ABIX/Util/Version.h"
 
-#define ABIX_ALLOCATOR_ABI_VERSION UINT32_C(1)
+ABIX_CABI_EXTERN_BEGIN
+#define ABIX_ALLOCATOR_ABI_VERSION_MAJOR 0
+#define ABIX_ALLOCATOR_ABI_VERSION_MINOR 1
+#define ABIX_ALLOCATOR_ABI_VERSION_PATCH 0
+
+#define ABIX_ALLOCATOR_ABI_VERSION \
+    SKL_ABIX_VERSION_NUMBER(       \
+        ABIX_ALLOCATOR_ABI_VERSION_MAJOR, ABIX_ALLOCATOR_ABI_VERSION_MINOR, ABIX_ALLOCATOR_ABI_VERSION_PATCH)
+
+#define ABIX_ALLOCATOR_ABI_VERSION_STRING \
+    SKL_ABIX_VERSION_STRING_TRIPLE(       \
+        ABIX_ALLOCATOR_ABI_VERSION_MAJOR, ABIX_ALLOCATOR_ABI_VERSION_MINOR, ABIX_ALLOCATOR_ABI_VERSION_PATCH)
 
 #if defined(_WIN32) || defined(__CYGWIN__)
 #  if defined(ABIX_ALLOCATOR_BUILDING)
@@ -103,13 +114,9 @@ ABIX_ALLOCATOR_API void abix_allocator_free(void *ptr);
 ABIX_ALLOCATOR_API void *abix_allocator_alloc_temporary(size_t size, size_t align);
 ABIX_ALLOCATOR_API void abix_allocator_free_temporary(void *ptr);
 
-#ifdef __cplusplus
-}
-#endif
+ABIX_CABI_EXTERN_END
 
-#ifdef __cplusplus
-static_assert(ABIX_ALLOCATOR_ABI_VERSION == 1, "allocator ABI v1");
+static_assert(ABIX_ALLOCATOR_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 1, 0), "allocator ABI v0.1.0");
 static_assert(sizeof(abix_allocator) == sizeof(uint32_t) * 2 + sizeof(void *) * 6, "abix_allocator layout changed");
-#endif
 
-#endif   // SKL_ABIX_UTIL_ALLOCATOR_H
+#endif   // SKL_ABIX_CABI_ALLOCATOR_H

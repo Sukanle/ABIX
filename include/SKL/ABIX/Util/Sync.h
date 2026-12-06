@@ -41,6 +41,7 @@
 #  include <chrono>
 #  include <condition_variable>
 #  include <mutex>
+#  include <shared_mutex>
 #  include <thread>
 #endif
 
@@ -92,6 +93,58 @@ private:
     SRWLOCK _native = SRWLOCK_INIT;
 #  else
     pthread_mutex_t _native;
+#  endif
+};
+
+// Reader/writer lock used by the rwlock lifetime policy. Windows SRWLOCK and
+// POSIX pthread_rwlock both have a first-class shared mode, so readers do not
+// serialize behind each other; a writer waits for all current readers.
+class SharedMutex {
+public:
+#  if defined(SKL_ABIX_WINDOWS)
+    SharedMutex() noexcept = default;
+#  else
+    SharedMutex() noexcept { pthread_rwlock_init(&_native, nullptr); }
+    ~SharedMutex() { pthread_rwlock_destroy(&_native); }
+#  endif
+
+    SharedMutex(const SharedMutex &) = delete;
+    SharedMutex &operator=(const SharedMutex &) = delete;
+
+    void lock_shared() noexcept {
+#  if defined(SKL_ABIX_WINDOWS)
+        AcquireSRWLockShared(&_native);
+#  else
+        pthread_rwlock_rdlock(&_native);
+#  endif
+    }
+    void unlock_shared() noexcept {
+#  if defined(SKL_ABIX_WINDOWS)
+        ReleaseSRWLockShared(&_native);
+#  else
+        pthread_rwlock_unlock(&_native);
+#  endif
+    }
+    void lock() noexcept {
+#  if defined(SKL_ABIX_WINDOWS)
+        AcquireSRWLockExclusive(&_native);
+#  else
+        pthread_rwlock_wrlock(&_native);
+#  endif
+    }
+    void unlock() noexcept {
+#  if defined(SKL_ABIX_WINDOWS)
+        ReleaseSRWLockExclusive(&_native);
+#  else
+        pthread_rwlock_unlock(&_native);
+#  endif
+    }
+
+private:
+#  if defined(SKL_ABIX_WINDOWS)
+    SRWLOCK _native = SRWLOCK_INIT;
+#  else
+    pthread_rwlock_t _native;
 #  endif
 };
 
@@ -218,6 +271,7 @@ inline void yield() noexcept {
 #else   // default profile: std::mutex / std::condition_variable
 
 using Mutex = std::mutex;
+using SharedMutex = std::shared_mutex;
 using LockGuard = std::lock_guard<Mutex>;
 
 class UniqueLock {
@@ -253,6 +307,59 @@ private:
 inline void yield() noexcept { std::this_thread::yield(); }
 
 #endif
+
+class SharedLockGuard {
+public:
+    SharedLockGuard() noexcept = default;
+    explicit SharedLockGuard(SharedMutex &mutex) noexcept
+        : _mutex(&mutex) {
+        _mutex->lock_shared();
+    }
+    SharedLockGuard(SharedLockGuard &&other) noexcept
+        : _mutex(other._mutex) {
+        other._mutex = nullptr;
+    }
+    SharedLockGuard &operator=(SharedLockGuard &&other) noexcept {
+        if (this != &other) {
+            reset();
+            _mutex = other._mutex;
+            other._mutex = nullptr;
+        }
+        return *this;
+    }
+    SharedLockGuard(const SharedLockGuard &) = delete;
+    SharedLockGuard &operator=(const SharedLockGuard &) = delete;
+    ~SharedLockGuard() {
+        if (_mutex != nullptr) _mutex->unlock_shared();
+    }
+
+    void reset() noexcept {
+        if (_mutex != nullptr) {
+            _mutex->unlock_shared();
+            _mutex = nullptr;
+        }
+    }
+    bool valid() const noexcept { return _mutex != nullptr; }
+
+private:
+    SharedMutex *_mutex = nullptr;
+};
+
+class ExclusiveLockGuard {
+public:
+    explicit ExclusiveLockGuard(SharedMutex &mutex) noexcept
+        : _mutex(&mutex) {
+        _mutex->lock();
+    }
+    ExclusiveLockGuard(const ExclusiveLockGuard &) = delete;
+    ExclusiveLockGuard &operator=(const ExclusiveLockGuard &) = delete;
+    ~ExclusiveLockGuard() {
+        if (_mutex != nullptr) _mutex->unlock();
+    }
+
+private:
+    SharedMutex *_mutex = nullptr;
+};
 
 }   // namespace skl::abix::util
 

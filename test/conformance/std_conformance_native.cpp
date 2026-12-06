@@ -19,10 +19,10 @@
 // v0.4.0 explicit layout itself instead of reusing a language-native optional,
 // result or string type.
 
-#include "SKL/ABIX/Interface/OwnerLeaseABI.h"
+#include "SKL/ABIX/Interface/OwnerLease.h"
 #include "SKL/ABIX/STD/Optional.h"
 #include "SKL/ABIX/STD/OwnedSpan.h"
-#include "SKL/ABIX/STD/OwnedString.h"
+#include "SKL/ABIX/CABI/STD/OwnedString.h"
 #include "SKL/ABIX/STD/Result.h"
 #include "SKL/ABIX/STD/Span.h"
 #include "SKL/ABIX/STD/String.h"

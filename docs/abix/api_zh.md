@@ -9,6 +9,7 @@
 <summary>目录</summary>
 
 - [架构概览](#架构概览)
+- [可组合的 loader 与 contract（v0.6.0）](#可组合的-loader-与-contractv060)
 - [ABI 元数据运行时与 AMC](#abi-元数据运行时与-amc)
 - [1. `SKL/ABIX/Util/Config.h` — 平台检测与核心枚举](#1-abixutilconfigh--平台检测与核心枚举)
 - [2. `SKL/ABIX/Runtime/Type.h` — 核心类型](#2-abixruntimetypeh--核心类型)
@@ -65,6 +66,53 @@ flowchart TB
 
     D --- D3["*_dll_ptr<br/>智能指针体系"]
 ```
+
+## 可组合的 loader 与 contract（v0.6.0）
+
+v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再被迫链接 ABIX 的私有 runtime。
+
+| 目标                   | 提供                                                           | 不依赖                                                            |
+| ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `ABIX::loader`         | `loader::Module`、`loader::Options`、`loader::AllocatorOps`    | RCU、ABIX 表、MICS、`libabix-runtime`                             |
+| `ABIX::contract`       | `contract::View`、`AbixTableView`、`NullContract`              | OS loader、RCU、`libabix-runtime`                                 |
+| `ABIX::lifetime`       | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`          | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
+| `ABIX::wasm`           | `CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h` | runtime、MICS、OS loader、ABIX 表                                 |
+| `ABIX::dll`            | `dll::Object`、`dll::Function`、RCU 生命周期                   | —                                                                 |
+| `ABIX::runtime`        | allocator、domain 与进程级状态                                 | OS loader、ABIX 表                                                |
+| `ABIX::capi_interface` | Interface catalog、module lease、discovery（C ABI）            | C++ 转发层；`InterfaceRef` / `Proxy` 调用路径                     |
+| `ABIX::ABIX`           | dll 层与 runtime 的伞形目标                                    | —                                                                 |
+
+`loader::Module` 持有一个 OS 模块引用，复制路径用于诊断；默认使用 malloc/free，调用方可以注入 `AllocatorOps`。它等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后符号失效。
+
+`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`；build/lookup 算法已编译进 `libabix-runtime-search`，通过 `CABI/Search.h` 供大表使用。
+
+`ABIX::lifetime` 为每个 slot 发布一个对象，并显式选择策略。`RcuSlot`（`Lifetime/Rcu.h`）等待真正的 grace period，链接时需要 RCU domain，使用 `ABIX::lifetime_rcu`。`RwLockSlot`（`Lifetime/RwLock.h`）使用共享/独占锁，读者之间不串行，writer 等待。`RefCountSlot`（`Lifetime/RefCount.h`）在调用活跃时返回 `busy`，不等待。`UnsafeSlot`（`Lifetime/None.h`）没有保护，命名即提示风险。只有 `RcuSlot` 是 `ABIX::dll` 的默认路径。
+
+`ABIX::wasm` 是 header-only WASM profile 表面。`CABI/WASM/ABI.h` 携带 C 值形状与 `abix_wasm_check_contract`；`CABI/WASM/Codec.h` 编解码 canonical scalar、string、span、POD、handle、error、interface、event；`CABI/WASM/Contract.h` 在 canonical `.wasmcontract` body 上计算 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`wasm-profile_zh.md`](wasm-profile_zh.md) 与 [`wasm-contract_zh.md`](wasm-contract_zh.md)。
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+现有 `dll::Object` API 不变；内部已改为通过 `loader::Module` 加载，并通过同一 OS 层解析 raw 符号。
 
 ## ABI 元数据运行时与 AMC
 
@@ -126,13 +174,13 @@ ABIX Runtime 和 AMC core metadata 均有可重复的 self-description 测试。
 
 ### 平台宏
 
-| 宏                      | 值                                   | 说明                                                                                                                              |
-| ----------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `SKL_ABIX_WINDOWS`      | `1` 或 `0`                           | Windows 平台检测                                                                                                                  |
-| `SKL_ABIX_CALL_CDECL`   | `__cdecl` 或空                       | `__cdecl` 调用约定属性                                                                                                            |
-| `SKL_ABIX_CALL_STDCALL` | `__stdcall` 或空                     | `__stdcall` 调用约定属性                                                                                                          |
-| `SKL_ABIX_DLL_EXPORT`   | `__declspec(dllexport)` 或可见性属性 | provider 侧固定 C 模块入口（`abi_get_table`、`abix_module_query_v1`、provider handle）的导出标记。ABIX 没有需要导入的共享核心库。 |
-| `SKL_ABIX_MAGIC64`      | `0xFDFDFDFDFDFDFDFDULL`              | 控制块的魔数                                                                                                                      |
+| 宏                      | 值                                   | 说明                                                                                                                           |
+| ----------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `SKL_ABIX_WINDOWS`      | `1` 或 `0`                           | Windows 平台检测                                                                                                               |
+| `SKL_ABIX_CALL_CDECL`   | `__cdecl` 或空                       | `__cdecl` 调用约定属性                                                                                                         |
+| `SKL_ABIX_CALL_STDCALL` | `__stdcall` 或空                     | `__stdcall` 调用约定属性                                                                                                       |
+| `SKL_ABIX_DLL_EXPORT`   | `__declspec(dllexport)` 或可见性属性 | provider 侧固定 C 模块入口（`abi_get_table`、`abix_module_query`、provider handle）的导出标记。ABIX 没有需要导入的共享核心库。 |
+| `SKL_ABIX_MAGIC64`      | `0xFDFDFDFDFDFDFDFDULL`              | 控制块的魔数                                                                                                                   |
 
 ## 2. `SKL/ABIX/Runtime/Type.h` — 核心类型
 
@@ -149,11 +197,11 @@ ABIX Runtime 和 AMC core metadata 均有可重复的 self-description 测试。
 
 ### 常量
 
-| 常量                            | 值            | 说明             |
-| ------------------------------- | ------------- | ---------------- |
-| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U` | 表魔数，用于校验 |
-| `SKL_ABIX_TABLE_FORMAT_VERSION` | `1U`          | 表格式版本       |
-| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`      | 热点条目标志     |
+| 常量                            | 值             | 说明             |
+| ------------------------------- | -------------- | ---------------- |
+| `SKL_ABIX_TABLE_MAGIC`          | `0xAB1E7A81U`  | 表魔数，用于校验 |
+| `SKL_ABIX_TABLE_FORMAT_VERSION` | `0.1.0` packed | 表格式版本       |
+| `SKL_ABIX_ENTRY_HOT`            | `0x1ULL`       | 热点条目标志     |
 
 ### `runtime::Entry` — 函数表条目
 
@@ -212,7 +260,7 @@ inline const Table *make_table(const Entry (&arr)[N]) noexcept;
 
 ### 内存分配
 
-ABIX 的所有内部分配都经过 `SKL/ABIX/Util/Allocator.h` 中的进程级 `abix_allocator` 表。默认路径委托给 MICS 的对齐 malloc/free policy；安装表后仍保留 ABIX 自己的 set-once 与临时分配语义。宿主必须在第一次 ABIX 分配之前调用 `abix_allocator_set()` 安装自己的表；之后路径被冻结，避免 free 跨 allocator。
+ABIX 的所有内部分配都经过 `SKL/ABIX/CABI/Allocator.h` 中的进程级 `abix_allocator` 表。默认路径委托给 MICS 的对齐 malloc/free policy；安装表后仍保留 ABIX 自己的 set-once 与临时分配语义。宿主必须在第一次 ABIX 分配之前调用 `abix_allocator_set()` 安装自己的表；之后路径被冻结，避免 free 跨 allocator。
 
 | ABI 函数                                      | 说明                                                                  |
 | --------------------------------------------- | --------------------------------------------------------------------- |
@@ -386,17 +434,27 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
+    // 可扩展布局：头部在前，0.7.0 字段已预留。
+    uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
+    uint32_t struct_size = 0;                           // 由 Object 填为 sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY；Windows 无操作（/DELAYLOAD 是链接期）
     bool global = false;     // POSIX RTLD_GLOBAL；Windows 无操作
     bool nodelete = false;   // POSIX RTLD_NODELETE；Windows 固定模块
+    uint32_t loader_id = 0;  // 0.7.0 预留
+    uint32_t reserved0 = 0;
+    uintptr_t resolver = 0;  // 0.7.0 预留
+    uintptr_t integrity = 0; // 0.7.0 预留
+    uint64_t reserved1 = 0;
 };
 ```
 
 - `contract` 要求合法 ABIX 表：getter 缺失、表为空或 magic/version 错误都返回 `load_failed`。
 - `raw` 完全不调用表 getter，即使模块导出了它；`get_table()` 为 `nullptr`。
 - `automatic` 有合法表时走 contract；getter 缺失时回退 raw 并令 `is_degraded() == true`。**表存在但损坏仍是硬失败**，不会把坏契约当成"无契约"。
-- `reload(path)` 继承当前 options；`reload(path, options)` 替换它们。
+- `reload(path)` 继承 `Control` 上保存的规范 options 快照；`reload(path, options)` 替换它。`load_options()` 返回该快照。
+- 未知 `abi_version`、小于本库布局的 `struct_size`、越界的 `mode` 都以 `CallError::invalid` fail-closed，且不发布任何 image。
+- `loader_id`、`resolver`、`integrity` 为 0.7.0 预留；0.6.0 校验并继承，但不赋予语义。
 - `nodelete` 的语义是"释放引用但保持镜像 mapped"，不是泄漏：`unload()` 成功，但 OS 镜像固定到进程结束。
 
 **raw 模式。** `resolve_raw<Sig>(name)` 是 `dll::Function` 在无 ABIX 表模块上的类型化、带生命周期检查的对应物。`dlsym`/`GetProcAddress` 只保证名字，签名、版本与布局由调用方负责。句柄和 `Function` 一样持有 `SharedPtr<Control>`，因此存活期间 `unload()` 会被拒绝；reload 后旧句柄返回 `table_changed`。`Function::raw()` 返回 `RawPointer<Fn>`（指针 + image 快照，不可调用）；`RawFunction` 才是可调用句柄。
@@ -825,6 +883,10 @@ constexpr sig_t int_sig = type_sig<int>();
 ## 8. `SKL/ABIX/Runtime/Search.h` — 表查找函数
 
 **命名空间：** `skl::abix`
+
+> hash-index build 与 lookup 算法已编译进 `libabix-runtime-search`，通过 `CABI/Search.h` 导出（`abix_hash_index_build`、`abix_lookup_find_index`、`abix_lookup_find_entry`）。本头文件只保留共享布局、`constexpr` 辅助和 inline 包装。索引是 bind/reload 期结构；`dll::Function::call` 不经过该 ABI。C 消费者可以只 include `SearchABI.h`，不需要任何 C++ 头文件。
+
+> `LookupResult` 现在定义在 `SKL/ABIX/Contract/Result.h`（`skl::abix::contract::LookupResult`），contract 层无需 include 本头文件即可检查表。`runtime::LookupResult` 是兼容别名。
 
 ### `runtime::LookupResult` 枚举
 

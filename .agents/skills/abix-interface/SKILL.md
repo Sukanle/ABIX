@@ -179,7 +179,7 @@ Use `discover_module()` when loading the library from a path; use `register_modu
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Abstract base class + `override`              | Keep the class; add free-function adapters and a `Traits`/proxy. Consumers bind through the contract; no inheritance is required.  |
 | `std::vector<std::unique_ptr<Base>>`          | Store `{void* object, TypeId type}` plus a shared slot table; or bind a proxy per element.                                         |
-| `dlsym`/`GetProcAddress` factory              | Export one `abix_module_query_v1` manifest; use `discover_module` + `ModuleCatalog`.                                               |
+| `dlsym`/`GetProcAddress` factory              | Export one `abix_module_query` manifest; use `discover_module` + `ModuleCatalog`.                                                  |
 | Custom plugin refcount                        | Use `ModuleLease` / `BoundInterface`; use Owner ABI for objects that outlive a call.                                               |
 | Versioned plugin API with `if (version >= N)` | Register exact interface versions; `version == 0` selects the newest. Append slots instead of branching on version inside methods. |
 | C++ exceptions across a plugin boundary       | Return `Status` / `abix_result<T,E>`; ABIX runtime is no-exception by default.                                                     |
@@ -206,7 +206,7 @@ Interface's differentiator is the combination of **stable contract identity + na
 - [ ] Slot policy: append-only, no reuse, version bump for breaks.
 - [ ] Adapter ownership: who writes/casts the object handle; no `this` adjustment surprises.
 - [ ] Registry population: single-threaded setup or serialized `add()`.
-- [ ] Discovery: manifest, `abix_module_query_v1`, `validate_manifest`, `discover_module`.
+- [ ] Discovery: manifest, `abix_module_query`, `validate_manifest`, `discover_module`.
 - [ ] Lifetime: `ModuleLease` / `BoundInterface` / `owner::guard`.
 - [ ] Error mapping: `InterfaceStatus` / `ModuleStatus` to the host's error domain.
 - [ ] Boundary data: no STL across foreign boundaries; ABIX-STD or marshalling.

@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.5.0-orange.svg" alt="Status: 0.5.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.6.0-orange.svg" alt="Status: 0.6.0 (unstable)">
 </p>
 
 <p align="center">
@@ -321,7 +321,7 @@ graph TD
 
 > **ABI 事实只能有一个来源。** 运行时可以使用 ABI 模型的投影，但不得自行重新定义 ABI 语义。
 
-ABIX runtime 是 `libabix-runtime` 聚合目标（`ABIX::runtime`）下的一组小型共享库：`libabix-runtime-rcu` 持有 RCU Domain、读者注册表和模块实例计数器；`libabix-runtime-pool` 持有 hash-index 缓冲回收池。算法、类型、模板和契约仍以头文件提供。每个 DLL 边界对应一个状态所有者，因此两个 `-fvisibility=hidden` 的 DSO 能共享同一个 Domain，而不必把整个库变成 DLL。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
+ABIX runtime 是 `libabix-runtime` 聚合目标（`ABIX::runtime`）下的一组小型共享库：`libabix-runtime-rcu` 持有 RCU Domain、读者注册表和模块实例计数器；`libabix-runtime-pool` 持有 hash-index 缓冲回收池；`libabix-runtime-search` 持有编译期 hash-index build/lookup；`libabix-binary` 持有编译期 ELF / Mach-O / PE parser。类型、模板、`constexpr` 身份和热路径仍以头文件提供。每个 DLL 边界要么是状态所有者，要么是版本化 C ABI，因此两个 `-fvisibility=hidden` 的 DSO 能共享同一个 Domain，而不必把整个库变成 DLL。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
 
 ---
 
@@ -456,7 +456,7 @@ cmake --install build/runtime --prefix /opt/abix-runtime
 ```
 
 ```cmake
-find_package(ABIX 0.5.0 CONFIG REQUIRED COMPONENTS runtime)
+find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE ABIX::runtime)
@@ -464,11 +464,88 @@ target_link_libraries(app PRIVATE ABIX::runtime)
 
 包会安装 `SKL/ABIX`、MICS/HLMD 和 CMake 包，不需要 AMC、LLVM/Clang、fmt 或静态库。`ABIX::ABIX` 是 runtime 的便利聚合目标。
 
-> **v0.5.0 loader 边界：** loader API 统一返回 `Status`，引入 `LoadOptions`，旧 `RawFunction` 更名为 `RawPointer`，并新增可调用的 `RawFunction` / `Object::resolve_raw`。`abix_str_utf8` 与 `abix_owned_str_utf8` 别名已移除。`0.5.x` 之外的请求会被拒绝；`.abix` 格式仍为 `400000`，`libabix-runtime` 仍为 ABI `2`。迁移表见 [`CHANGELOG.md`](CHANGELOG.md)。
+> **v0.6.0 兼容性：** 这是超大重构版本。内部 ABI 改为打包的 `0.3.0`/`0.2.0`/`0.1.0` 值，runtime-side 支持库统一到 `.so.3`（包括 `libabix-binary` 与 `libabix-interface-abi`），C ABI 头统一到 `SKL/ABIX/CABI/`；所有消费者、插件与生成代码宿主必须重新编译。`0.6.x` 之外的请求会被拒绝。`.abix` 容器仍为 `400000`，但 ABIX table format 与 module manifest 从裸 `1` 改为打包的 `0.1.0`（`100000`），生成的 table/manifest 必须使用宏。已发布的 `_v1` C ABI 名字直接删除、不保留 alias，旧名字 fail-closed。hash-index build/lookup 与 binary parser 现在是编译期 C ABI 库；类型、模板、`constexpr` 身份以及 `Function::call`/`LockGuard` 仍留头文件。v0.7.0 只做加法：loader backend、自定义镜像与完整性。完整破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时加 `-DABIX_INSTALL_BUNDLED_MICS=OFF`。包配置只解析 `MICS`。`ABIX_INSTALL` 在顶层构建时默认 ON，作为子项目时默认 OFF。
 
 artifact 库（`format`/`abi`/`metadata`/`tools`）属于独立的 AMC package，在 AMC 中以 `AMC::format`、`AMC::abi`、`AMC::metadata`、`AMC::tools` 导出。
+
+#### 可组合目标（v0.6.0）
+
+loader、contract 与 lifetime 层不依赖 `libabix-runtime`：
+
+```cmake
+find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)
+
+# 只取 OS 模块层：dlopen/dlsym，不引入 RCU、ABIX 表或 MICS。
+target_link_libraries(loader_app PRIVATE ABIX::loader)
+
+# 只取 name+sig 表视图：不依赖 OS loader，也不依赖 runtime 支持库。
+target_link_libraries(contract_app PRIVATE ABIX::contract)
+
+# rwlock / refcount / none 生命周期策略：不链接 runtime。
+target_link_libraries(lifetime_app PRIVATE ABIX::lifetime)
+
+# WASM canonical 值、codec 与 contract id：不链接 runtime/MICS。
+target_link_libraries(wasm_bridge PRIVATE ABIX::wasm)
+
+# RcuSlot 还需要进程级 RCU domain。
+target_link_libraries(rcu_lifetime_app PRIVATE ABIX::lifetime_rcu)
+
+# 完整的 dll::Object / dll::Function 层（仍然是默认用法）。
+target_link_libraries(app PRIVATE ABIX::dll)
+```
+
+```cpp
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *fn = reinterpret_cast<int (*)(int, int)>(module->symbol("add"));
+if (fn) return fn(1, 2);
+```
+
+`ABIX::loader` 等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后模块与符号失效。`ABIX::contract` 只借用表，不拥有、也不卸载模块。`ABIX::dll` 保持现有 RCU 保护的 `dll::Object` 语义，并在内部复用同一个 OS loader 与 contract view。
+
+中间层是 loader + contract：
+
+```cpp
+#include "SKL/ABIX/Contract/View.h"
+#include "SKL/ABIX/DLL/Export.h"
+#include "SKL/ABIX/DLL/FnSig.h"
+#include "SKL/ABIX/Loader/Module.h"
+
+auto module = skl::abix::loader::Module::open("plugin.so");
+if (!module) return 1;
+auto *getter =
+    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
+const auto *table = getter ? getter() : nullptr;
+const auto view = skl::abix::contract::View::from_table(table);
+
+skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
+if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
+    == skl::abix::contract::LookupResult::ok) {
+    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
+    return fn(1, 2);
+}
+```
+
+`View` 是非拥有视图：只要还会使用表或解析出的 entry，就必须保持模块打开。
+
+`ABIX::lifetime` 用同一套 publish/acquire/reclaim 形状提供四种策略：
+
+| 头文件                | 策略           | reload/unload 安全性              |
+| --------------------- | -------------- | --------------------------------- |
+| `Lifetime/Rcu.h`      | `RcuSlot`      | 完整 grace period；更新等待后回收 |
+| `Lifetime/RwLock.h`   | `RwLockSlot`   | 完整；writer 等待当前读者离开     |
+| `Lifetime/RefCount.h` | `RefCountSlot` | 有活跃调用时返回 `busy`，不等待   |
+| `Lifetime/None.h`     | `UnsafeSlot`   | 无保护；同步完全由调用方负责      |
+
+`RcuSlot` 会 include `RCU/Domain.h`，因此链接时需要 RCU domain：使用 `ABIX::lifetime_rcu`（会引入 `ABIX::runtime`），或自行链接 runtime。其余三个头文件只需要 `ABIX::lifetime`。`ABIX::dll` 仍然使用 RCU 路径，`dll::Object` 语义不变。
+
+`ABIX::wasm` 是 C11/C++17 的 WASM profile 表面：`CABI/WASM/ABI.h` 定义 canonical 值形状与 `abix_wasm_check_contract`；`CABI/WASM/Codec.h` 提供无分配的 scalar、string、span、POD、handle、error、interface、event encode/decode；`CABI/WASM/Contract.h` 提供 canonical `.wasmcontract` body 的 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`docs/abix/wasm-profile_zh.md`](docs/abix/wasm-profile_zh.md) 与 [`docs/abix/wasm-contract_zh.md`](docs/abix/wasm-contract_zh.md)。
+
+> **MICS 0.6.0 基线：** 随包的 MICS 描述符（`FieldInfo` / `FnInfo` / `BaseInfo`）布局已变化，`cc::tag` 已迁到 `SKL/ABIX/Util/AbiHash.h`。所有插件与生成代码宿主必须使用同一 MICS 版本重新编译，禁止新旧描述符混用。`ABIX::loader` 与 `ABIX::contract` 不依赖 MICS 反射。
 
 ### 试用
 
@@ -543,7 +620,7 @@ amc context build/demo/build/amc_test.abix --format llm
 
 ## 当前状态
 
-**ABIX 0.5.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
+**ABIX 0.6.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
 
 - **ABI 模型与 artifact**：`TypeID` / `LayoutHash` / `ABIHash`、规范化哈希、规范化布局编码，以及 `.abix` 读写（打包格式版本 `400000`，CLE v2）。
 - **ABI 工作流**：inspect、query、context、diff、兼容性分类、verify、adapter 生成与 `.abic.toml` 配置。
@@ -554,7 +631,7 @@ amc context build/demo/build/amc_test.abix --format llm
 - **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影，均由 AMC 工具链交付。
 - **Aue**：实验性 Lua 边界层与差分一致性测试。
 
-`ABIX 0.5.0` 完成 loader API 收敛并加入 raw 模式。`Status` 取代 `bool + 出参` 重载，`LoadOptions` 携带 `contract` / `raw` / `automatic` 与平台加载标志，`Object::resolve_raw<Sig>` 为普通 C 链接模块提供带生命周期检查的可调用句柄。raw 必须显式开启、绝不是默认行为：`dlsym` 只保证名字，签名契约由调用方负责。ABIX 仍是“契约 + 热重载”层，不是 boost::dll 的替代品；在文档给定的参考主机上，checked 调用约 5.10 ns、bound 约 4.0 ns、raw 指针约 1.1 ns。
+`ABIX 0.6.0` 是超大重构版本：把慢路径迁入版本化 C ABI 库，把 C 面统一到 `SKL/ABIX/CABI/`，重置内部 ABI 版本，热路径仍留头文件。`ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 仍可独立于 `libabix-runtime` 消费；`Function::call` / `LockGuard` 快路径仍为 inline。`.abix` 容器仍为 `400000`；runtime 与 table/manifest ABI 版本改为打包值，需要重新编译。`ABIX 0.7.0` 只做加法：第三方 loader backend、自定义镜像与完整性。
 
 当前重点：
 
@@ -579,7 +656,9 @@ ABIX 的发布按项目阶段划分，而不是功能清单：
 - **ABIX 0.2.4 — No-exception runtime** (ABIX runtime 无异常、无 RTTI；AMC 保留两者)
 - **ABIX 0.3.0 — Ecosystem** (AMC 拆分为独立工程、Interface 去分派、LSP、包管理；MCP/Agent 高级工具待议)
 - **ABIX 0.4.0 — Process-wide runtime、ABIX-STD 破坏式布局与高级跨语言契约** (进程级运行时、RCU 布局校验、调用方作用域 batch)
-- **ABIX 0.5.0 — Loader API 收敛与 raw 模式** (当前；`Status` + `LoadOptions`、`find_symbol`、`resolve_raw`、显式 contract / raw / automatic 模式)
+- **ABIX 0.5.0 — Loader API 收敛与 raw 模式** (已发布；`Status` + `LoadOptions`、`find_symbol`、`resolve_raw`、显式 contract / raw / automatic 模式)
+- **ABIX 0.6.0 — 超大重构：packed 内部 ABI、编译慢路径、C ABI 重置** (当前；CABI 组织、P1 句柄、`LoadOptions` 布局、`libabix-runtime-search` / `libabix-binary`、MICS 0.6.0 基线)
+- **ABIX 0.7.0 — 第三方 loader backend 与自定义镜像** (计划；在 0.6.0 上加法)
 
 ```mermaid
 graph LR

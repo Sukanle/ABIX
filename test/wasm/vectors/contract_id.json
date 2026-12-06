@@ -1,0 +1,24 @@
+{
+  "profile": "abix-wasm/1",
+  "wasm_profile_version": 100000,
+  "wasm_contract_version": 100000,
+  "domain_tag": "ABIX-WASM-CONTRACT",
+  "domain": "0x6388d8a6274480d9",
+  "endianness": "big",
+  "cases": [
+    {
+      "name": "empty_contract",
+      "body_hex": "00000000000000000000000000000000",
+      "id_lo": "0x0cfa9fe2f83f9f20",
+      "id_hi": "0x7ac68e909199c140",
+      "notes": "Four zero u32 fields: type_count, function_count, interface_count and event_count."
+    },
+    {
+      "name": "one_function",
+      "body_hex": "00000000000000010000000361646411111111111111112222222222222222000000020000000000000001000000000000000000000000000000010000000000000000000000000000000100000000000000000000000000000000",
+      "id_lo": "0xd9423ba9c01c8a64",
+      "id_hi": "0x33e9e73b3a754663",
+      "notes": "A type-free function named add with a synthetic signature and two i32 parameters."
+    }
+  ]
+}

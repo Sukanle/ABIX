@@ -40,7 +40,7 @@
 // ABIX's runtime is header-only: there is no ABIX shared library whose public
 // symbols need import/export decoration. What does need an export annotation is
 // the provider side of the module ABI: the fixed C entry points
-// (`abi_get_table`, `abix_module_query_v1`) and provider handles that a consumer
+// (`abi_get_table`, `abix_module_query`) and provider handles that a consumer
 // resolves through `dlsym` / `GetProcAddress`.
 //
 // ABIX uses one macro for those definitions. On Windows every use in this
