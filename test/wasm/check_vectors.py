@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Validate the ABIX WASM profile conformance vectors.
 
-This is a data checker, not a codec: it verifies that the committed `.bin`
-files match the hex recorded in `manifest.json`, that the profile version is
-pinned, and that the `.abix` fixture is a structurally current artifact. It has
-no ABIX runtime dependency and is deliberately not wired into CMake or ctest;
-AMC and ABIX can run it directly while sharing the same files.
+This is a data checker, not a codec: it writes the canonical `.bin` vectors from
+the hex recorded in `manifest.json` and `records_extra.json`, reads them back,
+checks the contract ids, and verifies that the `.abix` fixture is a structurally
+current artifact. The bytes are generated into `--out-dir` (the build tree in
+ctest/CI) and are not tracked. It has no ABIX runtime dependency; AMC and ABIX
+can run it directly while sharing the same JSON files.
 """
 
 import argparse
@@ -13,6 +14,7 @@ import json
 import pathlib
 import struct
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 VECTORS = HERE / "vectors"
@@ -27,7 +29,7 @@ HASH_HI_PRIME = 0xC2B2AE3D27D4EB4F
 MASK64 = (1 << 64) - 1
 
 
-def contract_id(profile: int, contract: int, body: bytes) -> tuple[int, int]:
+def contract_id(profile: int, contract: int, features: int, pointer_bits: int, body: bytes) -> tuple[int, int]:
     lo = HASH_LO_OFFSET ^ CONTRACT_DOMAIN
     hi = (HASH_LO_PRIME + CONTRACT_DOMAIN) & MASK64
 
@@ -39,6 +41,7 @@ def contract_id(profile: int, contract: int, body: bytes) -> tuple[int, int]:
 
     feed(struct.pack(">I", profile))
     feed(struct.pack(">I", contract))
+    feed(struct.pack(">II", features, pointer_bits))
     feed(body)
     return lo, hi
 
@@ -55,6 +58,16 @@ def load_json(path: pathlib.Path):
         fail(f"{path}: {error}")
 
 
+def write_vector(name: str, file_name: str, expected: bytes, out_dir: pathlib.Path) -> None:
+    if pathlib.PurePath(file_name).name != file_name:
+        fail(f"{name}: vector file must be a bare name, got {file_name!r}")
+    target = out_dir / file_name
+    target.write_bytes(expected)
+    actual = target.read_bytes()
+    if actual != expected:
+        fail(f"{name}: {target} does not match bytes_hex after writing")
+
+
 def check_abi_fixture(path: pathlib.Path) -> None:
     data = path.read_bytes()
     if len(data) < HEADER_SIZE:
@@ -68,8 +81,19 @@ def check_abi_fixture(path: pathlib.Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="write each .bin from its manifest hex")
+    parser.add_argument(
+        "--out-dir",
+        type=pathlib.Path,
+        help="directory for the generated .bin vectors (default: a temporary directory)",
+    )
     args = parser.parse_args()
+
+    if args.out_dir is None:
+        temp = tempfile.TemporaryDirectory(prefix="abix-wasm-vectors-")
+        out_dir = pathlib.Path(temp.name)
+    else:
+        out_dir = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     manifest = load_json(VECTORS / "manifest.json")
     if manifest.get("profile") != "abix-wasm/1":
@@ -94,14 +118,7 @@ def main() -> int:
             expected = bytes.fromhex(case["bytes_hex"])
         except ValueError as error:
             fail(f"{name}: invalid bytes_hex: {error}")
-        target = VECTORS / case["file"]
-        if args.write:
-            target.write_bytes(expected)
-        if not target.is_file():
-            fail(f"{name}: missing {target}")
-        actual = target.read_bytes()
-        if actual != expected:
-            fail(f"{name}: {target.name} has {len(actual)} bytes, expected {len(expected)} from bytes_hex")
+        write_vector(name, case["file"], expected, out_dir)
 
     rejections = load_json(VECTORS / "rejections.json")
     if rejections.get("profile") != manifest["profile"]:
@@ -123,9 +140,47 @@ def main() -> int:
     contract_cases = contract_vectors.get("cases", [])
     for case in contract_cases:
         body = bytes.fromhex(case["body_hex"])
-        lo, hi = contract_id(contract_vectors["wasm_profile_version"], contract_vectors["wasm_contract_version"], body)
+        lo, hi = contract_id(
+            contract_vectors["wasm_profile_version"],
+            contract_vectors["wasm_contract_version"],
+            contract_vectors["features_mask"],
+            contract_vectors["guest_pointer_bits"],
+            body,
+        )
         if case["id_lo"] != f"0x{lo:016x}" or case["id_hi"] != f"0x{hi:016x}":
             fail(f"contract id mismatch for {case['name']}")
+
+    feature_contracts = load_json(VECTORS / "contract_id_features.json")
+    if feature_contracts.get("schema") != "abix.wasmcontract/1":
+        fail("contract_id_features schema must be abix.wasmcontract/1")
+    if feature_contracts.get("wasm_profile_version") != 100000:
+        fail("contract_id_features profile must stay 0.1.0 packed")
+    if feature_contracts.get("wasm_contract_version") != 100000:
+        fail("contract_id_features contract must stay 0.1.0 packed")
+    if feature_contracts.get("domain") != hex(CONTRACT_DOMAIN):
+        fail("contract_id_features domain does not match ABIX_WASM_CONTRACT_DOMAIN")
+    feature_cases = feature_contracts.get("cases", [])
+    for case in feature_cases:
+        body = bytes.fromhex(case["body_hex"])
+        lo, hi = contract_id(
+            feature_contracts["wasm_profile_version"],
+            feature_contracts["wasm_contract_version"],
+            case["features_mask"],
+            case["guest_pointer_bits"],
+            body,
+        )
+        if case["id_lo"] != f"0x{lo:016x}" or case["id_hi"] != f"0x{hi:016x}":
+            fail(f"feature contract id mismatch for {case['name']}")
+    if {case["guest_pointer_bits"] for case in feature_cases} != {32, 64}:
+        fail("contract_id_features must cover both wasm32 and wasm64")
+
+    records = load_json(VECTORS / "records_extra.json")
+    if records.get("profile") != "abix-wasm/1":
+        fail("records_extra profile must be abix-wasm/1")
+    record_cases = records.get("cases", [])
+    for case in record_cases:
+        expected = bytes.fromhex(case["bytes_hex"])
+        write_vector(case["name"], case["file"], expected, out_dir)
 
     classification = load_json(VECTORS / "classification.json")
     if classification.get("fixture_classification") != "safe":
@@ -140,8 +195,9 @@ def main() -> int:
 
     print(
         f"ok: {len(seen)} canonical vectors, {len(ids)} rejection ids, "
-        f"{len(contract_cases)} contract ids, {len(unsafe)} classified unsafe cases, "
-        f"{fixture.name} format_version={FORMAT_VERSION}"
+        f"{len(contract_cases)} body + {len(feature_cases)} feature-matrix contract ids, {len(record_cases)} additive records, "
+        f"{len(unsafe)} classified unsafe cases, "
+        f"{fixture.name} format_version={FORMAT_VERSION}, vectors in {out_dir}"
     )
     return 0
 

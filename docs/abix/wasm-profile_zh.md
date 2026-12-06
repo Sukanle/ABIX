@@ -1,10 +1,10 @@
-# WASM 投影 profile（v1）
+# WASM 投影 Profile（v1）
 
 <p align="center">
   English · <a href="wasm-profile.md">中文</a>
 </p>
 
-> **状态：ABIX 0.6.0 profile + 最小 API。** WASM 仍是 profile，不是 ABIX target：`.abix` 保持 `400000`，`ABIX_RUNTIME_ABI_VERSION` 保持 `0.3.0`，`target.pointer_bits` 保持 `64`。0.6.0 增加 header-only `ABIX::wasm` 层（`CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h`）、`.wasmcontract/1` schema 与 canonical `wasm_contract_id`，不引入 runtime/MICS 依赖，也不把 profile 嵌入 `.abix`。
+> **状态：ABIX 0.6.0。** WASM **profile 与 contract 均为 v1**（`wasm_profile_version = 1`、`wasm_contract_version = 1`），sidecar 为 `abix.wasmcontract/1`。contract 用排序后的 `features` 表达 shared-memory、async-events、nested-records 与 wasm64。`.abix` 保持 `400000`，`target.pointer_bits` 保持 `64`，基础值布局不变；`ABIX::wasm` 仍不依赖 runtime/MICS。
 
 ## 1. 定位：profile 不是 target
 
@@ -41,12 +41,33 @@ profile v1 有意保持最小：
 
 - Rust guest，目标 `wasm32-unknown-unknown`；
 - 一个 host bridge runtime（WAMR 或 wasmtime，由 AMC 选默认）；
-- 同步 import、单个 event export；
-- copy-in / copy-out；
-- UTF-8 string 和 flat POD record；
+- 同步 import，加上显式 async task 入口；
+- copy-in / copy-out，加上显式 shared span；
+- UTF-8 string 和 flat POD record，加上 nested / fixed-array / optional record descriptor；
 - 显式 handle 创建与 release。
 
-其他内容不属于 v1：其他 guest 语言、异步事件、共享内存大 buffer、wasm64、异常、host 指针、host STL。它们是 v0.6.0 或更晚的决定，不是本 profile 的隐式扩展。
+contract 携带排序后的 feature mask：`copy-in-out`、`shared-memory`、`async-events`、`nested-records`、`wasm64`。host 必须支持 guest 声明的全部 feature。其他内容仍不在范围内：其他 guest 语言、异常、host 指针和 host STL。
+
+### 2.1 contract v1：显式 feature mask
+
+profile 与 contract 都是 v1：
+
+- `wasm_profile_version` 为 `1`（`100000`）；
+- `wasm_contract_version` 为 `1`（`100000`）；
+- sidecar 为 `abix.wasmcontract/1`，携带排序后的 `features`；
+- feature 名映射为 mask：`copy-in-out`、`shared-memory`、`async-events`、`nested-records`、`wasm64`。
+
+host 必须支持 guest 声明的全部 feature；`wasm_contract_id` 同时包含 mask 与 `guest_pointer_bits`，因此所选能力面就是身份的一部分。
+
+feature 记录（基础布局不变）：
+
+- `abix_wasm_shared_span` — `{ offset, len, flags, generation }`；8 字节 `abix_wasm_span` 仍是 copy-in/copy-out 形式。
+- `abix_wasm_event_ex` — event id、task id、state、timeout 与 payload；`on_event_ex` 是 feature 入口，同步 `on_event` 保留。
+- `abix_wasm_record_desc` — nested / fixed-array / optional record 形状；flat POD record 编码不变。
+- `abix_wasm_async_token` / `abix_wasm_async_completion` — guest future/timer 身份与完成。
+- `abix_wasm_on_async` / `abix_wasm_on_cancel` 入口名。
+
+`wasm64` 是 **feature**，不是 profile：`guest_pointer_bits = 64` 且 feature 位必须一致。wasm64 contract 通过 feature mask 与 contract id 和 wasm32 contract 区分。非 UTF-8 编码仍不在本 contract 范围内；`abix_str8` 与 string 布局不变。
 
 ## 3. canonical 值编码
 
@@ -341,7 +362,7 @@ id         = hash(input)          // hash_algorithm 取自 .abix header
 - `vectors/rejections.json` 固定 fail-closed 诊断 id；
 - `vectors/contract_id.json` 固定 canonical contract id 算法与参考 body；
 - `vectors/classification.json` 固定 fixture 的 safe 分类与 unsafe 构造集合；
-- `check_vectors.py` 校验 `.bin`、contract id 与 `.abix` header，并作为 `abix-wasm-vectors` 接入 `ctest`。
+- `check_vectors.py` 在构建目录生成 `.bin` 并校验字节、contract id 与 `.abix` header，作为 `abix-wasm-vectors` 接入 `ctest`。
 
 `ABIX::wasm`（`CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h`）由 `abix-wasm-codec` 和 no-runtime 链接检查覆盖。
 

@@ -78,19 +78,23 @@ static inline abix_wasm_hash_state abix_wasm_hash_u64_be(abix_wasm_hash_state st
 }
 
 // `canonical_body` is the bounded WASM-safe contract body. The profile and
-// contract versions are part of the hashed input, so a version bump cannot
-// collide with an unversioned body.
-static inline abix_wasm_hash128 abix_wasm_contract_id(
-    uint32_t profile_version, uint32_t contract_version, const uint8_t *canonical_body, size_t canonical_body_size) {
+// contract versions, the feature mask and the guest pointer width are part of
+// the hashed prefix; AMC maps the sorted feature names to the same mask.
+static inline abix_wasm_hash128 abix_wasm_contract_id(uint32_t profile_version, uint32_t contract_version,
+    uint32_t features, uint32_t guest_pointer_bits, const uint8_t *canonical_body, size_t canonical_body_size) {
     abix_wasm_hash_state state = abix_wasm_hash_begin(ABIX_WASM_CONTRACT_DOMAIN);
     state = abix_wasm_hash_u32_be(state, profile_version);
     state = abix_wasm_hash_u32_be(state, contract_version);
+    state = abix_wasm_hash_u32_be(state, features);
+    state = abix_wasm_hash_u32_be(state, guest_pointer_bits);
     state = abix_wasm_hash_bytes(state, canonical_body, canonical_body_size);
     abix_wasm_hash128 id;
     id.lo = state.lo;
     id.hi = state.hi;
     return id;
 }
+
+
 
 ABIX_CABI_EXTERN_END
 #endif   // SKL_ABIX_CABI_WASM_CONTRACT_H

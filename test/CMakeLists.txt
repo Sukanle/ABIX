@@ -105,7 +105,9 @@ if(BUILD_TESTING AND ABIX_Catch2_FOUND AND NOT ABIX_RUNTIME_PROFILE STREQUAL "c"
 
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        add_test(NAME abix-wasm-vectors COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/wasm/check_vectors.py)
+        add_test(
+            NAME abix-wasm-vectors COMMAND ${Python3_EXECUTABLE} ${TEST_PROJ_DIR}/wasm/check_vectors.py --out-dir
+                                           ${CMAKE_CURRENT_BINARY_DIR}/tmp/wasm-vectors)
         add_test(
             NAME abix-composable-no-runtime
             COMMAND

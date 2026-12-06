@@ -9,16 +9,21 @@
     {
       "name": "empty_contract",
       "body_hex": "00000000000000000000000000000000",
-      "id_lo": "0x0cfa9fe2f83f9f20",
-      "id_hi": "0x7ac68e909199c140",
+      "id_lo": "0x43e082fdee4e3fe3",
+      "id_hi": "0xec4cb122b68ced31",
       "notes": "Four zero u32 fields: type_count, function_count, interface_count and event_count."
     },
     {
       "name": "one_function",
       "body_hex": "00000000000000010000000361646411111111111111112222222222222222000000020000000000000001000000000000000000000000000000010000000000000000000000000000000100000000000000000000000000000000",
-      "id_lo": "0xd9423ba9c01c8a64",
-      "id_hi": "0x33e9e73b3a754663",
+      "id_lo": "0x028d80c004739011",
+      "id_hi": "0xe257ee970e10e190",
       "notes": "A type-free function named add with a synthetic signature and two i32 parameters."
     }
-  ]
+  ],
+  "features": [
+    "copy-in-out"
+  ],
+  "features_mask": 1,
+  "guest_pointer_bits": 32
 }

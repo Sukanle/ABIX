@@ -5,3 +5,4 @@ CMakePresets.json
 .cache/
 variants/
 tmp/
+test/wasm/**/*.bin

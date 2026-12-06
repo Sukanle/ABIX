@@ -2,13 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://abix.dev/schema/abix.wasmcontract/1",
   "title": "ABIX WASM contract sidecar",
-  "description": "abix.wasmcontract/1. The JSON is a tooling representation; wasm_contract_id is computed over the canonical binary body defined in docs/abix/wasm-contract.md.",
+  "description": "abix.wasmcontract/1. The JSON is a tooling representation; wasm_contract_id is computed over the canonical binary body defined in docs/abix/wasm-contract.md. The feature mask and guest_pointer_bits are part of the contract identity.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema",
     "wasm_profile_version",
     "wasm_contract_version",
+    "features",
     "host_abi_id",
     "host_image_id",
     "wasm_contract_id",
@@ -26,8 +27,21 @@
       "const": 1
     },
     "wasm_contract_version": {
-      "type": "integer",
-      "minimum": 1
+      "const": 1
+    },
+    "features": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "copy-in-out",
+          "shared-memory",
+          "async-events",
+          "nested-records",
+          "wasm64"
+        ]
+      }
     },
     "host_abi_id": {
       "$ref": "#/$defs/hash128"
@@ -39,7 +53,10 @@
       "$ref": "#/$defs/hash128"
     },
     "guest_pointer_bits": {
-      "const": 32
+      "enum": [
+        32,
+        64
+      ]
     },
     "types": {
       "type": "array",
@@ -64,6 +81,18 @@
       "items": {
         "$ref": "#/$defs/event"
       }
+    },
+    "shared_spans": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/shared_span"
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/task"
+      }
     }
   },
   "$defs": {
@@ -75,7 +104,11 @@
     "type": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type_id", "canonical_size", "fields"],
+      "required": [
+        "type_id",
+        "canonical_size",
+        "fields"
+      ],
       "properties": {
         "type_id": {
           "$ref": "#/$defs/hash128"
@@ -95,7 +128,11 @@
     "field": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "type_id", "canonical_offset"],
+      "required": [
+        "name",
+        "type_id",
+        "canonical_offset"
+      ],
       "properties": {
         "name": {
           "type": "string"
@@ -112,7 +149,12 @@
     "function": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "signature", "parameters", "return_type"],
+      "required": [
+        "name",
+        "signature",
+        "parameters",
+        "return_type"
+      ],
       "properties": {
         "name": {
           "type": "string"
@@ -134,7 +176,11 @@
     "interface": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "version", "methods"],
+      "required": [
+        "id",
+        "version",
+        "methods"
+      ],
       "properties": {
         "id": {
           "$ref": "#/$defs/hash128"
@@ -154,7 +200,11 @@
     "method": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["slot", "name", "signature"],
+      "required": [
+        "slot",
+        "name",
+        "signature"
+      ],
       "properties": {
         "slot": {
           "type": "integer",
@@ -171,7 +221,12 @@
     "event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "name", "payload_type", "entry"],
+      "required": [
+        "event_id",
+        "name",
+        "payload_type",
+        "entry"
+      ],
       "properties": {
         "event_id": {
           "type": "integer",
@@ -185,6 +240,58 @@
         },
         "entry": {
           "type": "string"
+        }
+      }
+    },
+    "shared_span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "offset",
+        "len",
+        "generation"
+      ],
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "len": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flags": {
+          "enum": [
+            "copy",
+            "shared"
+          ]
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "future",
+            "timer",
+            "cancel"
+          ]
+        },
+        "payload_type": {
+          "$ref": "#/$defs/hash128"
         }
       }
     }
