@@ -1,0 +1,24 @@
+[package]
+namespace = "abix"
+name = "metadata"
+version = "0.6.0"
+description = "ABIX metadata descriptors"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/metadata.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+abix.model = { path = "../model" }
+abix.config = { path = "../config" }
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.3"
+
+[targets.metadata]
+kind = "lib"

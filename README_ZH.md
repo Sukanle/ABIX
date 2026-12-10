@@ -445,7 +445,7 @@ ABIX runtime 以**显式控制流层**构建：
 
 只有在调试或集成必须启用这些特性的工具链时，才将 `ABIX_RUNTIME_NO_EXCEPTIONS=OFF` 或 `ABIX_RUNTIME_NO_RTTI=OFF`；这会主动削弱 ABIX runtime 契约。
 
-### CMake 包
+### 旧 CMake 包（main 分支）
 
 安装 runtime-only ABIX 包，并用 `find_package(ABIX CONFIG REQUIRED)` 消费：
 

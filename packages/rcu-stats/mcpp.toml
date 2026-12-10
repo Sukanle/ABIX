@@ -1,0 +1,23 @@
+[package]
+namespace = "abix.test"
+name = "rcu_stats"
+version = "0.6.0"
+description = "ABIX RCU variant test: rcu-stats"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "lib.cppm"
+
+[build]
+sources = ["lib.cppm"]
+
+[dependencies]
+abix.rcu = { path = "../rcu", features = ["stats"] }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.rcu_stats]
+kind = "lib"

@@ -1,0 +1,14 @@
+[package]
+namespace = "abix"
+name = "macros"
+version = "0.6.0"
+description = "ABIX macro surface (C and C++)"
+license = "Apache-2.0"
+
+[build]
+sources = ["src/anchor.c"]
+include_dirs = ["include"]
+c_standard = "c23"
+
+[targets.macros]
+kind = "lib"

@@ -1,0 +1,20 @@
+[package]
+namespace = "abix.test"
+name = "support"
+version = "0.6.0"
+description = "Shared, dependency-free helpers for the ABIX mcpp test suite"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/support.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+
+[dependencies]
+mics.utils = { path = "../../MICS/packages/utils" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.support]
+kind = "lib"

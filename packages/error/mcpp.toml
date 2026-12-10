@@ -1,0 +1,24 @@
+[package]
+namespace = "abix"
+name = "error"
+version = "0.6.0"
+description = "ABIX error and status model"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/error.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+abix.macros = { path = "../macros" }
+abix.cabi = { path = "../cabi" }
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.3"
+
+[targets.error]
+kind = "lib"

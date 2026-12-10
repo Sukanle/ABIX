@@ -1,0 +1,33 @@
+[package]
+namespace = "abix"
+name = "dll"
+version = "0.6.0"
+description = "ABIX dynamic library loader and function binding"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/dll.cppm"
+
+[build]
+include_dirs = ["../test-support/include"]
+ldflags = ["-rdynamic"]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+abix.macros = { path = "../macros" }
+abix.cabi = { path = "../cabi" }
+abix.utils = { path = "../utils" }
+abix.error = { path = "../error" }
+abix.runtime = { path = "../runtime" }
+abix.contract = { path = "../contract" }
+abix.loader = { path = "../loader" }
+abix.rcu = { path = "../rcu" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.dll]
+kind = "lib"

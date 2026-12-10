@@ -1,0 +1,19 @@
+[workers]
+background = 16
+
+# MICS is a separate mcpp workspace with its own generated database. Load it
+# for MICS files so they do not borrow a command from the CMake build.
+[[rules]]
+patterns = [
+  "MICS/**",
+  "**/include/c++/**/bits/std.cc",
+  "**/include/c++/**/bits/std.compat.cc",
+]
+compile_commands = ["MICS"]
+
+# The mcpp workspace publishes its combined database at the project root. It
+# must be named explicitly: any rule that declares a command source turns off
+# clice's automatic discovery, so without this the packages/** files (and the
+# modules they provide or import) get no command and no module unit.
+[[rules]]
+compile_commands = ["."]

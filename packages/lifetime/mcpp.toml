@@ -1,0 +1,25 @@
+[package]
+namespace = "abix"
+name = "lifetime"
+version = "0.6.0"
+description = "ABIX lifetime policies"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/lifetime.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+abix.utils = { path = "../utils" }
+abix.rcu = { path = "../rcu" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.lifetime]
+kind = "lib"

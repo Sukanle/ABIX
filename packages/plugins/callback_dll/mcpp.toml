@@ -1,0 +1,19 @@
+[package]
+namespace = "abix.test.plugin"
+name = "callback_dll"
+version = "0.6.0"
+description = "ABIX test plugin: callback_dll"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+ldflags = ["-Wl,-Bsymbolic"]
+sources = ["callback_dll.cpp"]
+
+[targets.callback_dll]
+kind = "shared"
+cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
+
+[dependencies]
+abix.abix = { path = "../../abix" }
+mics.utils = { path = "../../../MICS/packages/utils" }

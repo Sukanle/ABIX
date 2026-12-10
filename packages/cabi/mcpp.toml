@@ -1,0 +1,17 @@
+[package]
+namespace = "abix"
+name = "cabi"
+version = "0.6.0"
+description = "ABIX C ABI headers (C23)"
+license = "Apache-2.0"
+
+[build]
+sources = ["src/anchor.c"]
+include_dirs = ["include", "../macros/include"]
+c_standard = "c23"
+
+[targets.cabi]
+kind = "lib"
+
+[test]
+discover = ["tests/**/*.c", "tests/**/*.cpp"]

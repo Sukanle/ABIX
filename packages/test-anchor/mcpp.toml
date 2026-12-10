@@ -1,0 +1,38 @@
+[package]
+namespace = "abix.test"
+name = "anchor"
+version = "0.6.0"
+description = "Build anchor for the shared plugin fixtures"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "anchor.cppm"
+
+[build]
+sources = ["anchor.cppm"]
+
+[dev-dependencies]
+abix.test.plugin.callback_dll = { path = "../plugins/callback_dll" }
+abix.test.plugin.closed_dll = { path = "../plugins/closed_dll" }
+abix.test.plugin.closed_dll_v2 = { path = "../plugins/closed_dll_v2" }
+abix.test.plugin.edge_dll = { path = "../plugins/edge_dll" }
+abix.test.plugin.edge_stdcall_dll = { path = "../plugins/edge_stdcall_dll" }
+abix.test.plugin.hotcache_dll = { path = "../plugins/hotcache_dll" }
+abix.test.plugin.interface_dll = { path = "../plugins/interface_dll" }
+abix.test.plugin.legacy_query_dll = { path = "../plugins/legacy_query_dll" }
+abix.test.plugin.math_dll = { path = "../plugins/math_dll" }
+abix.test.plugin.owner_dll = { path = "../plugins/owner_dll" }
+abix.test.plugin.raw_bad_table_dll = { path = "../plugins/raw_bad_table_dll" }
+abix.test.plugin.raw_dll = { path = "../plugins/raw_dll" }
+abix.test.plugin.reload_dll_a = { path = "../plugins/reload_dll_a" }
+abix.test.plugin.reload_dll_b = { path = "../plugins/reload_dll_b" }
+abix.test.plugin.resource_dll = { path = "../plugins/resource_dll" }
+abix.test.plugin.runtime_dso_a = { path = "../plugins/runtime_dso_a" }
+abix.test.plugin.runtime_dso_b = { path = "../plugins/runtime_dso_b" }
+abix.test.plugin.sigcheck_dll = { path = "../plugins/sigcheck_dll" }
+abix.test.plugin.version_dll = { path = "../plugins/version_dll" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.anchor]
+kind = "lib"

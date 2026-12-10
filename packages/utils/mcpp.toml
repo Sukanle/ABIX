@@ -1,0 +1,27 @@
+[package]
+namespace = "abix"
+name = "utils"
+version = "0.6.0"
+description = "ABIX utility primitives"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/Utils.cppm"
+
+[build]
+include_dirs = ["../test-support/include"]
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+
+[dependencies]
+abix.macros = { path = "../macros" }
+abix.cabi = { path = "../cabi" }
+mics.utils = { path = "../../MICS/packages/utils" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.utils]
+kind = "lib"

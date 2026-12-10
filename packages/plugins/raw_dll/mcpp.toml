@@ -1,0 +1,19 @@
+[package]
+namespace = "abix.test.plugin"
+name = "raw_dll"
+version = "0.6.0"
+description = "ABIX test plugin: raw_dll"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+ldflags = ["-Wl,-Bsymbolic"]
+sources = ["raw_dll.cpp"]
+
+[targets.raw_dll]
+kind = "shared"
+cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
+
+[dependencies]
+abix.abix = { path = "../../abix" }
+mics.utils = { path = "../../../MICS/packages/utils" }

@@ -1,0 +1,28 @@
+[package]
+namespace = "abix"
+name = "binary"
+version = "0.6.0"
+description = "ABIX binary image parser"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/binary.cppm"
+
+[build]
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+
+[dependencies]
+abix.macros = { path = "../macros" }
+abix.cabi = { path = "../cabi" }
+mics.utils = { path = "../../MICS/packages/utils" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.binary]
+kind = "shared"
+exports = ["abix_*", "*skl*"]
+windows_auto_export = true

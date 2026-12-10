@@ -379,26 +379,32 @@ For details see [docs/ecosystem/ecosystem.md](docs/ecosystem/ecosystem.md). For 
 ## Project Structure
 
 ```text
-ABIX
-├── include/SKL/ABIX/      ABI model and runtime headers
-│   ├── Model/             Model.h ABI.h Bootstrap.h Map.h Compat.h
-│   ├── Metadata/          Metadata.h Registry.h Descriptor.h
-│   ├── Runtime/           Runtime.h Registry.h Type.h TypeSig.h Search.h Function.h
-│   ├── Interface/         Contract.h Proxy.h Registry.h Ref.h Module.h ...
-│   ├── DLL/               DLL.h Object.h Function.h FnSig.h Export.h *Ptr.h
-│   ├── RCU/               RCU.h Config.h Domain.h Deadline.h
-│   ├── Bridge/            Bridge.h Adapter.h Refl.h MICS.h
-│   ├── Binary/            BinaryImage.h ELF.h MachO.h PE.h
-│   ├── STD/               String.h Span.h Optional.h Result.h Callback.h
-│   └── Util/              Util.h Config.h Log.h Atomic.h Hash.h Array.h Mem.h
-├── test/                  Catch2 suites grouped by module (core/model/dll/interface/rcu/error/logging/std)
-├── bench/                 Google Benchmark suites grouped by module (core/abix/ebr) + chrono probes
-├── dlls/                  cross-DLL test plugins and fixtures
-├── tools/                 MCP demo, token-cost and test runners
-├── scripts/               developer scripts (git hooks, Markdown reflow)
-├── src/                   self-hosting ABI inputs
-├── docs/                  specification, guides, API, architecture, AI, benchmarks
-└── MICS/                  reflection submodule (MICS / HLMD)
+ABIX (mcpp branch)
+├── packages/              C++23 module packages
+│   ├── cabi/              C23 C ABI headers
+│   ├── macros/            macro-only header
+│   ├── config/            compile-time constants
+│   ├── utils/             atomics, hash, log, mem, sync
+│   ├── error/             Status / ErrorCode
+│   ├── std/               freestanding data types
+│   ├── model/             ABI model and canonical encodings
+│   ├── metadata/          metadata descriptors and registries
+│   ├── loader/            OS module loader
+│   ├── rcu/               RCU domain and reclamation
+│   ├── lifetime/          lifetime policies
+│   ├── runtime/           runtime tables, lookup and registry
+│   ├── contract/          contract views
+│   ├── dll/               dynamic library lifecycle
+│   ├── interface/         interface / lease / owner contracts
+│   ├── bridge/            MICS reflection bridge
+│   ├── binary/            binary image parser
+│   ├── abix/              umbrella module
+│   ├── plugins/           19 shared plugin fixtures
+│   ├── test-support/      shared test helpers
+│   └── test-anchor/       builds plugin fixtures for tests
+├── docs/                  specification, guides, API, architecture
+├── memory/                migration notes
+└── MICS/                  reflection submodule
 ```
 
 ---
@@ -407,23 +413,27 @@ ABIX
 
 ### Requirements
 
-- C++17 or later
-- CMake 3.20+ and Ninja
-- Python 3 for the ABIX package/runtime tests
-- a supported native toolchain
+- C++23 modules
+- [mcpp](https://github.com/mcpp-community/mcpp)
+- a supported native toolchain (GCC or Clang on Linux/macOS, MSVC or clang-cl on Windows)
+- Python 3 for plugin fixtures and generated sources
 
-The separate [AMC project](https://github.com/Sukanle/AMC) additionally requires LLVM/Clang (`clang-cpp`), fmt, toml++, Python, optionally Rust/Zig for the cross-language providers, and Lua 5.4 for the Aue conformance prototype.
-
-> **Platform support:** Linux, macOS and **Windows**. Windows builds use the MSYS2 UCRT64 toolchain (GCC or Clang); see [`CONTRIBUTING.md`](CONTRIBUTING.md#windows-msys2-ucrt64). On macOS, Homebrew LLVM is keg-only; pass `-DCMAKE_PREFIX_PATH="$(brew --prefix llvm)"` when building AMC.
+The separate [AMC project](https://github.com/Sukanle/AMC) additionally requires LLVM/Clang, fmt, toml++, Python, and optionally Rust/Zig for cross-language providers.
 
 ### Build
 
 ```bash
 git clone <repository>
 cd ABIX
-cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
-cmake --build build/Release --parallel
-ctest --test-dir build/Release --output-on-failure
+mcpp build
+mcpp test
+```
+
+Single package:
+
+```bash
+mcpp build -p abix.runtime
+mcpp test -p abix.dll
 ```
 
 ### AMC
@@ -445,9 +455,9 @@ This is ABIX's **no-extra-overhead / explicit-control-flow contract**: runtime f
 
 Set `ABIX_RUNTIME_NO_EXCEPTIONS=OFF` or `ABIX_RUNTIME_NO_RTTI=OFF` only when debugging or integrating a toolchain that requires those features; doing so intentionally weakens the ABIX runtime contract.
 
-### CMake package
+### Legacy CMake package (main branch)
 
-Install a runtime-only ABIX package and consume it with `find_package(ABIX CONFIG REQUIRED)`:
+The CMake package belongs to the `main` branch. On the `mcpp` branch use `mcpp build` / `mcpp test` instead.
 
 ```bash
 cmake -B build/runtime -DABIX_BUILD_RUNTIME_ONLY=ON -DCMAKE_BUILD_TYPE=Release

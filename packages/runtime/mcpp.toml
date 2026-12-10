@@ -1,0 +1,32 @@
+[package]
+namespace = "abix"
+name = "runtime"
+version = "0.6.0"
+description = "ABIX runtime types"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/runtime.cppm"
+
+[build]
+include_dirs = ["../test-support/include"]
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+
+[dependencies]
+abix.utils = { path = "../utils" }
+abix.config = { path = "../config" }
+abix.cabi = { path = "../cabi" }
+mics.utils = { path = "../../MICS/packages/utils" }
+abix.metadata = { path = "../metadata" }
+abix.rcu = { path = "../rcu" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.runtime]
+kind = "shared"
+exports = ["abix_*", "*skl*"]
+windows_auto_export = true

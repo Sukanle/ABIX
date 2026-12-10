@@ -1,0 +1,39 @@
+[package]
+namespace = "abix"
+name = "interface"
+version = "0.6.0"
+description = "ABIX non-intrusive interface layer"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/interface.cppm"
+
+[build]
+include_dirs = ["../test-support/include"]
+ldflags = ["-rdynamic"]
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+
+[dependencies]
+abix.config = { path = "../config" }
+abix.cabi = { path = "../cabi" }
+abix.utils = { path = "../utils" }
+abix.error = { path = "../error" }
+abix.model = { path = "../model" }
+abix.contract = { path = "../contract" }
+abix.dll = { path = "../dll" }
+mics.utils = { path = "../../MICS/packages/utils" }
+
+[dev-dependencies]
+abix.std = { path = "../std" }
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.interface]
+kind = "shared"
+exports = ["abix_*", "*skl*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "tests/**/*.c"]

@@ -1,0 +1,19 @@
+[package]
+namespace = "abix.test.plugin"
+name = "math_dll"
+version = "0.6.0"
+description = "ABIX test plugin: math_dll"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+ldflags = ["-Wl,-Bsymbolic"]
+sources = ["math_dll.cpp"]
+
+[targets.math_dll]
+kind = "shared"
+cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
+
+[dependencies]
+abix.abix = { path = "../../abix" }
+mics.utils = { path = "../../../MICS/packages/utils" }

@@ -1,0 +1,19 @@
+[package]
+namespace = "abix.test.plugin"
+name = "runtime_dso_b"
+version = "0.6.0"
+description = "ABIX test plugin: runtime_dso_b"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+ldflags = ["-Wl,-Bsymbolic"]
+sources = ["runtime_dso_b.cpp"]
+
+[targets.runtime_dso_b]
+kind = "shared"
+cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
+
+[dependencies]
+abix.abix = { path = "../../abix" }
+mics.utils = { path = "../../../MICS/packages/utils" }
