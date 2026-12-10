@@ -79,7 +79,7 @@ v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再�
 | `ABIX::wasm`           | `CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h` | runtime、MICS、OS loader、ABIX 表                                 |
 | `ABIX::dll`            | `dll::Object`、`dll::Function`、RCU 生命周期                   | —                                                                 |
 | `ABIX::runtime`        | allocator、domain 与进程级状态                                 | OS loader、ABIX 表                                                |
-| `ABIX::capi_interface` | Interface catalog、module lease、discovery（C ABI）            | C++ 转发层；`InterfaceRef` / `Proxy` 调用路径                     |
+| `abix.interface-capi` | Interface catalog、module lease、discovery（C ABI）            | C++ 转发层；`InterfaceRef` / `Proxy` 调用路径                     |
 | `ABIX::ABIX`           | dll 层与 runtime 的伞形目标                                    | —                                                                 |
 
 `loader::Module` 持有一个 OS 模块引用，复制路径用于诊断；默认使用 malloc/free，调用方可以注入 `AllocatorOps`。它等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后符号失效。

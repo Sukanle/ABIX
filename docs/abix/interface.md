@@ -465,7 +465,7 @@ Rules:
 
 ## C ABI lifecycle: catalog, lease, discovery
 
-`SKL/ABIX/CABI/InterfaceLifecycle.h` is the compiled C half of the Interface layer; link `ABIX::capi_interface` (`libabix-interface-abi`). It owns the registry and lease state in one library, so C, Rust and Zig consumers and several DSOs share the same catalog.
+`SKL/ABIX/CABI/InterfaceLifecycle.h` is the compiled C half of the Interface layer; link `abix.interface-capi` (`libinterface-capi`). It owns the registry and lease state in one library, so C, Rust and Zig consumers and several DSOs share the same catalog.
 
 - `abix_interface_catalog_create` / `_destroy`, `abix_interface_catalog_module_count` / `_interface_count`, `_module_capacity` / `_interface_capacity`;
 - `abix_module_control_create` / `_destroy`, `abix_module_control_instance`, `abix_module_control_set_name`;
