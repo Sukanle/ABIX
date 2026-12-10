@@ -12,12 +12,13 @@ path = "modules/interface.cppm"
 [build]
 include_dirs = ["../test-support/include"]
 ldflags = ["-rdynamic"]
-sources = ["modules/*.cppm", "src/*.cpp"]
+sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
 abix.config = { path = "../config" }
 abix.cabi = { path = "../cabi" }
+abix.state = { path = "../state" }
 abix.utils = { path = "../utils" }
 abix.error = { path = "../error" }
 abix.model = { path = "../model" }
@@ -32,7 +33,7 @@ mcpplibs.mtest = "0.11.3"
 
 [targets.interface]
 kind = "shared"
-exports = ["abix_*", "*skl*"]
+exports = ["*skl*"]
 windows_auto_export = true
 
 [test]

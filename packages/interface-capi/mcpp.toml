@@ -1,0 +1,40 @@
+[package]
+namespace = "abix"
+name = "interface-capi"
+version = "0.6.0"
+description = "ABIX Interface lifecycle C ABI"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+sources = ["src/*.cpp"]
+c_standard = "c23"
+defines = ["ABIX_INTERFACE_BUILDING=1"]
+
+[dependencies]
+abix.cabi = { path = "../cabi" }
+abix.interface = { path = "../interface" }
+abix.error = { path = "../error" }
+abix.loader = { path = "../loader" }
+abix.runtime = { path = "../runtime" }
+abix.utils = { path = "../utils" }
+abix.state = { path = "../state" }
+
+[dev-dependencies]
+abix.dll = { path = "../dll" }
+abix.test.support = { path = "../test-support" }
+abix.test.plugin.interface_dll = { path = "../plugins/interface_dll" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.interface-capi]
+kind = "shared"
+exports = [
+  "abix_interface_*",
+  "abix_lease_*",
+  "abix_module_*",
+  "abix_wait_idle",
+]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "tests/**/*.c"]

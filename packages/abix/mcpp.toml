@@ -15,6 +15,7 @@ ldflags = ["-rdynamic"]
 c_standard = "c23"
 
 [dependencies]
+abix.state = { path = "../state" }
 abix.utils = { path = "../utils" }
 abix.config = { path = "../config" }
 abix.error = { path = "../error" }

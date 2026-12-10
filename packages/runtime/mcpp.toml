@@ -18,6 +18,7 @@ c_standard = "c23"
 abix.utils = { path = "../utils" }
 abix.config = { path = "../config" }
 abix.cabi = { path = "../cabi" }
+abix.state = { path = "../state" }
 mics.utils = { path = "../../MICS/packages/utils" }
 abix.metadata = { path = "../metadata" }
 abix.rcu = { path = "../rcu" }

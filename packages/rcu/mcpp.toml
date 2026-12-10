@@ -22,6 +22,7 @@ layout_1024 = { defines = ["SKL_ABIX_RCU_MAX_READERS=1024"] }
 
 [dependencies]
 abix.cabi = { path = "../cabi" }
+abix.state = { path = "../state" }
 abix.utils = { path = "../utils" }
 abix.config = { path = "../config" }
 mics.utils = { path = "../../MICS/packages/utils" }

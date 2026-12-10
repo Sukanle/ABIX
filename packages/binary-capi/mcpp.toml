@@ -1,0 +1,26 @@
+[package]
+namespace = "abix"
+name = "binary-capi"
+version = "0.6.0"
+description = "ABIX binary parser C ABI"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+sources = ["src/*.cpp"]
+c_standard = "c23"
+defines = ["ABIX_BINARY_BUILDING=1"]
+
+[dependencies]
+abix.macros = { path = "../macros" }
+abix.cabi = { path = "../cabi" }
+abix.binary = { path = "../binary" }
+mics.utils = { path = "../../MICS/packages/utils" }
+
+[targets.binary-capi]
+kind = "shared"
+exports = ["abix_binary_*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.c", "tests/**/*.cpp"]

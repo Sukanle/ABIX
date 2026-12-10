@@ -28,7 +28,7 @@
  * calls the native function pointer directly, so routing each call through this
  * ABI would add an indirect hop and lose the template type safety.
  *
- * Link `ABIX::capi_interface` (or `libabix-interface-abi`). The C++ API
+ * Link `abix.interface-capi` (or `libinterface-capi`). The C++ API
  * (`ModuleCatalog`, `ModuleLease`, `discover_module`) remains available and is
  * the implementation this ABI wraps.
  */

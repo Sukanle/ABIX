@@ -16,6 +16,7 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
+abix.state = { path = "../state" }
 abix.macros = { path = "../macros" }
 abix.cabi = { path = "../cabi" }
 abix.utils = { path = "../utils" }

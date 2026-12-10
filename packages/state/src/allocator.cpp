@@ -18,7 +18,7 @@ module;
 
 #include "SKL/ABIX/CABI/Allocator.h"
 
-import skl.abix.utils;
+import std.compat;
 import skl.mics.utils;
 
 namespace {
@@ -28,6 +28,11 @@ namespace {
 // Set-once process-wide table. `kUnset` means no allocation has happened and an
 // adapter may still install a table. The first allocation from any DSO seals
 // the default path so a later set() cannot create a free() mismatch.
+//
+// This is the only definition of the allocator in the process. Every other DSO
+// leaves `abix_allocator_*` undefined and links `libabix-state`, so all modules
+// observe the same table. Keeping the state in a static library duplicated it
+// into each image and let each DSO seal a different copy.
 
 enum : uint32_t {
     kAllocatorUnset = 0,
@@ -36,10 +41,9 @@ enum : uint32_t {
     kAllocatorSealedDefault = 3,
 };
 
-// Plain storage, not std::atomic: the allocator state is read across DSOs and
-// must keep a caller-defined layout. Constant initialisation also makes the
-// state safe to read from operator new before any static constructor runs.
-uint32_t g_allocator_state = kAllocatorUnset;
+// Constant-initialised so the default path is usable from operator new before
+// any dynamic constructor has run.
+std::atomic<uint32_t> g_allocator_state{kAllocatorUnset};
 abix_allocator g_allocator{};
 
 void *default_allocate(size_t size, size_t align) noexcept {
@@ -51,7 +55,12 @@ void *default_allocate(size_t size, size_t align) noexcept {
 
 void default_deallocate(void *ptr) noexcept { skl::mics::utils::default_alloc_policy().deallocate(ptr, nullptr); }
 
-inline uint32_t allocator_state() noexcept { return skl::abix::utils::load_acquire(&g_allocator_state); }
+inline uint32_t allocator_state() noexcept { return g_allocator_state.load(std::memory_order_acquire); }
+
+inline bool seal_default(uint32_t &state) noexcept {
+    return g_allocator_state.compare_exchange_strong(
+        state, static_cast<uint32_t>(kAllocatorSealedDefault), std::memory_order_acq_rel, std::memory_order_acquire);
+}
 
 void *allocate_persistent(size_t size, size_t align) noexcept {
     uint32_t state = allocator_state();
@@ -59,13 +68,11 @@ void *allocate_persistent(size_t size, size_t align) noexcept {
         if (state == kAllocatorReady) return g_allocator.allocate(g_allocator.context, size, align);
         if (state == kAllocatorSealedDefault) return default_allocate(size, align);
         if (state == kAllocatorSetting) {
-            skl::abix::utils::yield();
+            std::this_thread::yield();
             state = allocator_state();
             continue;
         }
-        if (skl::abix::utils::compare_exchange_acq_rel(
-                &g_allocator_state, state, static_cast<uint32_t>(kAllocatorSealedDefault)))
-            return default_allocate(size, align);
+        if (seal_default(state)) return default_allocate(size, align);
     }
 }
 
@@ -81,13 +88,11 @@ void *allocate_temporary(size_t size, size_t align) noexcept {
         }
         if (state == kAllocatorSealedDefault) return default_allocate(size, align);
         if (state == kAllocatorSetting) {
-            skl::abix::utils::yield();
+            std::this_thread::yield();
             state = allocator_state();
             continue;
         }
-        if (skl::abix::utils::compare_exchange_acq_rel(
-                &g_allocator_state, state, static_cast<uint32_t>(kAllocatorSealedDefault)))
-            return default_allocate(size, align);
+        if (seal_default(state)) return default_allocate(size, align);
     }
 }
 
@@ -95,7 +100,7 @@ void deallocate_persistent(void *ptr) noexcept {
     if (ptr == nullptr) return;
     uint32_t state = allocator_state();
     while (state == kAllocatorSetting) {
-        skl::abix::utils::yield();
+        std::this_thread::yield();
         state = allocator_state();
     }
     if (state == kAllocatorReady)
@@ -108,7 +113,7 @@ void deallocate_temporary(void *ptr) noexcept {
     if (ptr == nullptr) return;
     uint32_t state = allocator_state();
     while (state == kAllocatorSetting) {
-        skl::abix::utils::yield();
+        std::this_thread::yield();
         state = allocator_state();
     }
     if (state == kAllocatorReady) {
@@ -138,13 +143,13 @@ ABIX_ALLOCATOR_API abix_allocator_result abix_allocator_set(const abix_allocator
         return ABIX_ALLOCATOR_INVALID;
 
     uint32_t expected = kAllocatorUnset;
-    if (!skl::abix::utils::compare_exchange_acq_rel(
-            &g_allocator_state, expected, static_cast<uint32_t>(kAllocatorSetting))) {
+    if (!g_allocator_state.compare_exchange_strong(
+            expected, static_cast<uint32_t>(kAllocatorSetting), std::memory_order_acq_rel, std::memory_order_acquire)) {
         if (expected == kAllocatorReady || expected == kAllocatorSetting) return ABIX_ALLOCATOR_ALREADY_SET;
         return ABIX_ALLOCATOR_TOO_LATE;
     }
     g_allocator = *allocator;
-    skl::abix::utils::store_release(&g_allocator_state, kAllocatorReady);
+    g_allocator_state.store(static_cast<uint32_t>(kAllocatorReady), std::memory_order_release);
     return ABIX_ALLOCATOR_OK;
 }
 

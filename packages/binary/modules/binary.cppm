@@ -226,6 +226,10 @@ private:
 // "__DATA" segment; PE uses ".abix" / ".abix.n" (PE section names are 8 bytes).
 Text native_section_name(Format format, skl::mics::utils::string_view canonical);
 
+// Parses `data` into the public model. Declared in the module interface so the
+// C ABI wrapper can live in a separate shared library.
+bool parse_binary(const uint8_t *data, size_t size, ParseResult &result, Text &error) noexcept;
+
 // --- shared little-endian byte helpers (also used by the adapters) ---------
 
 namespace detail {
@@ -391,60 +395,11 @@ inline Format detect_format(const uint8_t *data, size_t size) noexcept {
 inline bool parse_binary_image(const uint8_t *data, size_t size, BinaryImage &image, Text &error) {
     error.clear();
 
-    const ::abix_binary_parse_result parsed = ::abix_binary_parse(data, size);
-    if (parsed.image == nullptr) {
-        if (parsed.error.data != nullptr && parsed.error.size != 0)
-            error.assign(parsed.error.data, parsed.error.size);
-        else
-            error.assign("failed to parse binary");
-        return false;
-    }
-
-    const ::abix_binary_image_info *info = ::abix_binary_info(parsed.image);
     ParseResult result;
-    bool ok = info != nullptr;
-    if (ok) {
-        result.target.format = static_cast<Format>(info->target.format);
-        result.target.os = static_cast<OperatingSystem>(info->target.os);
-        result.target.architecture = static_cast<Architecture>(info->target.architecture);
-        result.target.endian = static_cast<Endianness>(info->target.endianness);
-        result.target.pointer_size = info->target.pointer_size;
-        result.target.image_base = info->target.image_base;
-
-        skl::mics::utils::vector_builder<Section> sections;
-        if (info->section_count != 0 && !sections.reserve(info->section_count)) ok = false;
-        for (uint32_t i = 0; ok && i < info->section_count; ++i) {
-            const ::abix_binary_section &source = info->sections[i];
-            Section section;
-            ok = section.name.assign(source.name.data, source.name.size)
-              && section.segment.assign(source.segment.data, source.segment.size);
-            section.file_offset = source.file_offset;
-            section.file_size = source.file_size;
-            section.address = source.address;
-            section.size = source.size;
-            section.alignment = source.alignment;
-            section.type = source.type;
-            section.flags = source.flags;
-            if (ok) ok = sections.push_back(std::move(section));
-        }
-        if (ok) result.sections = std::move(sections).build();
-
-        skl::mics::utils::vector_builder<Export> exports;
-        if (ok && info->export_count != 0 && !exports.reserve(info->export_count)) ok = false;
-        for (uint32_t i = 0; ok && i < info->export_count; ++i) {
-            const ::abix_binary_export &source = info->exports[i];
-            Export record;
-            ok = record.name.assign(source.name.data, source.name.size);
-            record.address = source.address;
-            record.ordinal = source.ordinal;
-            if (ok) ok = exports.push_back(std::move(record));
-        }
-        if (ok) result.exports = std::move(exports).build();
-    }
-
-    ::abix_binary_free(parsed.image);
-    if (!ok) {
-        error.assign("out of memory while materialising the binary model");
+    Text parse_error;
+    if (!parse_binary(data, size, result, parse_error)) {
+        error = std::move(parse_error);
+        if (error.empty()) error.assign("failed to parse binary");
         return false;
     }
 

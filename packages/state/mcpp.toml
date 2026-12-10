@@ -1,0 +1,27 @@
+[package]
+namespace = "abix"
+name = "state"
+version = "0.6.0"
+description = "ABIX process-wide allocator state"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+sources = ["src/*.cpp"]
+c_standard = "c23"
+defines = ["ABIX_ALLOCATOR_BUILDING=1"]
+
+[dependencies]
+abix.cabi = { path = "../cabi" }
+mics.utils = { path = "../../MICS/packages/utils" }
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.3"
+
+[targets.state]
+kind = "shared"
+exports = ["abix_allocator_*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp"]

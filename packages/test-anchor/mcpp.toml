@@ -12,6 +12,9 @@ path = "anchor.cppm"
 [build]
 sources = ["anchor.cppm"]
 
+[dependencies]
+abix.state = { path = "../state" }
+
 [dev-dependencies]
 abix.test.plugin.callback_dll = { path = "../plugins/callback_dll" }
 abix.test.plugin.closed_dll = { path = "../plugins/closed_dll" }

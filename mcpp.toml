@@ -2,6 +2,7 @@
 members = [
   "packages/abix",
   "packages/binary",
+  "packages/binary-capi",
   "packages/bridge",
   "packages/cabi",
   "packages/config",
@@ -9,6 +10,7 @@ members = [
   "packages/dll",
   "packages/error",
   "packages/interface",
+  "packages/interface-capi",
   "packages/lifetime",
   "packages/loader",
   "packages/macros",
@@ -18,6 +20,7 @@ members = [
   "packages/rcu-layout-mismatch",
   "packages/rcu-stats",
   "packages/runtime",
+  "packages/state",
   "packages/std",
   "packages/plugins/runtime_dso_b",
   "packages/plugins/runtime_dso_a",
