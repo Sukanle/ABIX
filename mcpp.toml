@@ -16,6 +16,7 @@ members = [
   "packages/macros",
   "packages/metadata",
   "packages/model",
+  "packages/proxy",
   "packages/rcu",
   "packages/rcu-capi",
   "packages/rcu-layout-mismatch",

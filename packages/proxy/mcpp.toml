@@ -1,0 +1,32 @@
+[package]
+namespace = "abix"
+name = "proxy"
+version = "0.6.0"
+description = "ABIX stateless C++ projections and value-based lookups"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/proxy.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+abix.cabi = { path = "../cabi" }
+abix.contract = { path = "../contract" }
+abix.runtime = { path = "../runtime" }
+abix.rcu = { path = "../rcu" }
+
+[dev-dependencies]
+abix.rcu-capi = { path = "../rcu-capi" }
+abix.state = { path = "../state" }
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.proxy]
+kind = "lib"
+
+[test]
+discover = ["tests/**/*.cpp"]
