@@ -25,7 +25,6 @@ abix.state = { path = "../state" }
 abix.utils = { path = "../utils" }
 abix.error = { path = "../error" }
 abix.model = { path = "../model" }
-abix.contract = { path = "../contract" }
 abix.dll = { path = "../dll" }
 mics.utils = { path = "../../MICS/packages/utils" }
 

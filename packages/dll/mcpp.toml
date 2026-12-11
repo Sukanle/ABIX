@@ -16,6 +16,7 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
+abix.proxy = { path = "../proxy" }
 abix.rcu-capi = { path = "../rcu-capi" }
 abix.runtime-capi = { path = "../runtime-capi" }
 abix.state = { path = "../state" }
@@ -24,7 +25,6 @@ abix.cabi = { path = "../cabi" }
 abix.utils = { path = "../utils" }
 abix.error = { path = "../error" }
 abix.runtime = { path = "../runtime" }
-abix.contract = { path = "../contract" }
 abix.loader = { path = "../loader" }
 abix.rcu = { path = "../rcu" }
 

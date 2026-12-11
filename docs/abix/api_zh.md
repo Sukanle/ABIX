@@ -71,16 +71,16 @@ flowchart TB
 
 v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再被迫链接 ABIX 的私有 runtime。
 
-| 目标                   | 提供                                                           | 不依赖                                                            |
-| ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `ABIX::loader`         | `loader::Module`、`loader::Options`、`loader::AllocatorOps`    | RCU、ABIX 表、MICS、`libabix-runtime`                             |
-| `ABIX::contract`       | `contract::View`、`AbixTableView`、`NullContract`              | OS loader、RCU、`libabix-runtime`                                 |
-| `ABIX::lifetime`       | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`          | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
-| `ABIX::wasm`           | `CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h` | runtime、MICS、OS loader、ABIX 表                                 |
-| `ABIX::dll`            | `dll::Object`、`dll::Function`、RCU 生命周期                   | —                                                                 |
-| `ABIX::runtime`        | allocator、domain 与进程级状态                                 | OS loader、ABIX 表                                                |
+| 目标                  | 提供                                                           | 不依赖                                                            |
+| --------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `ABIX::loader`        | `loader::Module`、`loader::Options`、`loader::AllocatorOps`    | RCU、ABIX 表、MICS、`libabix-runtime`                             |
+| `abix.proxy`          | `contract::View`、`NullContract`、`find_expected`              | OS loader、RCU、`libabix-runtime`                                 |
+| `ABIX::lifetime`      | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`          | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
+| `ABIX::wasm`          | `CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h` | runtime、MICS、OS loader、ABIX 表                                 |
+| `ABIX::dll`           | `dll::Object`、`dll::Function`、RCU 生命周期                   | —                                                                 |
+| `ABIX::runtime`       | allocator、domain 与进程级状态                                 | OS loader、ABIX 表                                                |
 | `abix.interface-capi` | Interface catalog、module lease、discovery（C ABI）            | C++ 转发层；`InterfaceRef` / `Proxy` 调用路径                     |
-| `ABIX::ABIX`           | dll 层与 runtime 的伞形目标                                    | —                                                                 |
+| `ABIX::ABIX`          | dll 层与 runtime 的伞形目标                                    | —                                                                 |
 
 `loader::Module` 持有一个 OS 模块引用，复制路径用于诊断；默认使用 malloc/free，调用方可以注入 `AllocatorOps`。它等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后符号失效。
 

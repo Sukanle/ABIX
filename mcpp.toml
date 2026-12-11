@@ -6,7 +6,6 @@ members = [
   "packages/bridge",
   "packages/cabi",
   "packages/config",
-  "packages/contract",
   "packages/dll",
   "packages/error",
   "packages/interface",
@@ -48,3 +47,6 @@ members = [
   "packages/test-support",
   "packages/utils",
 ]
+
+[build]
+compile_commands = "compile_commands.json"

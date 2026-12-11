@@ -15,7 +15,7 @@
  */
 
 import skl.abix.conf;
-import skl.abix.contract;
+import skl.abix.proxy;
 import skl.abix.runtime;
 
 using skl::abix::contract::LookupResult;

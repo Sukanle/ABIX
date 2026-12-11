@@ -9,7 +9,7 @@ The stateless C++ projection layer. Everything here is compiled by the consumer'
 - `DomainProxy` / `DomainGuard` for the explicit RCU environment
 - `find_expected`, a value-based `View` lookup
 
-`abix.contract` and `abix.interface` re-export this module for compatibility.
+`abix.interface` re-exports this module for compatibility. The old `abix.contract` package has been removed; its tests now live in `packages/proxy/tests`.
 
 ```cpp
 import skl.abix.proxy;

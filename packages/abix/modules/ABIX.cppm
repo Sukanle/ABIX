@@ -22,7 +22,7 @@ export import skl.abix.error;
 export import skl.abix.std;
 export import skl.abix.model;
 export import skl.abix.metadata;
-export import skl.abix.contract;
+export import skl.abix.proxy;
 export import skl.abix.runtime;
 export import skl.abix.rcu;
 export import skl.abix.lifetime;

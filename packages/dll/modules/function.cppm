@@ -16,7 +16,7 @@
 
 export module skl.abix.dll:function;
 import std.compat;
-import skl.abix.contract;
+import skl.abix.proxy;
 import skl.abix.runtime;
 import :fn.sig;
 import :object;

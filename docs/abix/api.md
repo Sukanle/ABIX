@@ -71,16 +71,16 @@ flowchart TB
 
 v0.6.0 splits the loader stack so a host no longer has to link ABIX's private runtime just to call `dlopen + dlsym`:
 
-| Target                 | Provides                                                       | Does not depend on                                                                |
-| ---------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `ABIX::loader`         | `loader::Module`, `loader::Options`, `loader::AllocatorOps`    | RCU, ABIX table, MICS, `libabix-runtime`                                          |
-| `ABIX::contract`       | `contract::View`, `AbixTableView`, `NullContract`              | OS loader, RCU, `libabix-runtime`                                                 |
-| `ABIX::lifetime`       | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`          | RCU/table/OS loader; use `ABIX::lifetime_rcu` for RCU, the others need no runtime |
-| `ABIX::wasm`           | `CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h` | runtime, MICS, OS loader, ABIX table                                              |
-| `ABIX::dll`            | `dll::Object`, `dll::Function`, RCU lifetime                   | —                                                                                 |
-| `ABIX::runtime`        | allocator, domain and process-wide state                       | OS loader, ABIX table                                                             |
+| Target                | Provides                                                       | Does not depend on                                                                |
+| --------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `ABIX::loader`        | `loader::Module`, `loader::Options`, `loader::AllocatorOps`    | RCU, ABIX table, MICS, `libabix-runtime`                                          |
+| `abix.proxy`          | `contract::View`, `NullContract`, `find_expected`              | OS loader, RCU, `libabix-runtime`                                                 |
+| `ABIX::lifetime`      | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`          | RCU/table/OS loader; use `ABIX::lifetime_rcu` for RCU, the others need no runtime |
+| `ABIX::wasm`          | `CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h` | runtime, MICS, OS loader, ABIX table                                              |
+| `ABIX::dll`           | `dll::Object`, `dll::Function`, RCU lifetime                   | —                                                                                 |
+| `ABIX::runtime`       | allocator, domain and process-wide state                       | OS loader, ABIX table                                                             |
 | `abix.interface-capi` | Interface catalog, module lease and discovery (C ABI)          | C++ forwarding layer; the `InterfaceRef` / `Proxy` call path                      |
-| `ABIX::ABIX`           | umbrella over the dll layer and runtime                        | —                                                                                 |
+| `ABIX::ABIX`          | umbrella over the dll layer and runtime                        | —                                                                                 |
 
 `loader::Module` owns one OS module reference, copies its path for diagnostics and uses malloc/free unless the caller injects `AllocatorOps`. It is the boost::dll-equivalent layer: it does not promise reload safety, and a symbol is invalid after `close()`.
 

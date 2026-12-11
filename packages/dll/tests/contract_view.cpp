@@ -20,7 +20,7 @@ import skl.abix.dll;
 import skl.abix.conf;
 import skl.abix.utils;
 import skl.abix.runtime;
-import skl.abix.contract;
+import skl.abix.proxy;
 
 import abix.test.support;
 
