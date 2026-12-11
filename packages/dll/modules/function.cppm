@@ -154,13 +154,13 @@ private:
 
     static CallError validate_guard(const rcu::LockGuard &guard) noexcept {
         if (!guard.valid()) return CallError::INVALID;
-        if (&guard.domain() != &rcu::Domain::instance()) return CallError::INVALID;
+        if (&guard.domain() != &rcu::DomainProxy::process()) return CallError::INVALID;
         return CallError::NONE;
     }
 
     CallError invoke(R *out, Args... args) const noexcept {
         if (!_control) return CallError::NOT_LOADED;
-        rcu::LockGuard guard(rcu::Domain::instance());
+        rcu::LockGuard guard(rcu::DomainProxy::process());
         if (!guard.valid()) return CallError::RUNTIME_UNAVAILABLE;
         return invoke_guarded(out, args...);
     }
@@ -196,7 +196,7 @@ StatusOr<RawFunction<Sig>> Object::resolve_raw(const char *name) noexcept {
     // The lookup runs inside the read-side section: outside it, a concurrent
     // reload could retire (and eventually unmap) the image between the symbol
     // lookup and the returned handle.
-    rcu::LockGuard guard(rcu::Domain::instance());
+    rcu::LockGuard guard(rcu::DomainProxy::process());
     if (!guard.valid()) return StatusOr<Handle>::failure(to_error_code(CallError::RUNTIME_UNAVAILABLE));
     Image *image = utils::load_acquire(&_c->image);
     if (image == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::NOT_LOADED));
@@ -267,7 +267,7 @@ public:
         _valid = false;
         if (!_control) return CallError::LOAD_FAILED;
 
-        rcu::LockGuard guard(rcu::Domain::instance());
+        rcu::LockGuard guard(rcu::DomainProxy::process());
         Image *image = utils::load_acquire(&_control->image);
         if (!image) return CallError::NOT_LOADED;
         const runtime::Table *t = image->export_table;
@@ -318,7 +318,7 @@ public:
     // Interface lease, if the target has to stay valid across reloads.
     RawPointer<FnPtr> raw() const noexcept {
         if (!valid()) return {};
-        rcu::LockGuard guard(rcu::Domain::instance());
+        rcu::LockGuard guard(rcu::DomainProxy::process());
         auto *image = utils::load_acquire(&_control->image);
         if (!image || !image->export_table) return {};
         if (_index >= image->export_table->count) return {};
@@ -349,7 +349,7 @@ public:
 
     // Guarded call: the caller already holds `guard`, so this skips the internal
     // enter/exit but keeps the image/entry/signature validation. The guard must
-    // protect `Domain::instance()` on this thread and stay alive for the call.
+    // protect `skl::abix::rcu::DomainProxy::process()` on this thread and stay alive for the call.
     // Hold it for a bounded batch; do not block inside it. Release checks the
     // domain only, so thread affinity is a precondition there rather than a
     // runtime check (Debug additionally rejects a guard owned by another
@@ -416,7 +416,7 @@ private:
     // Using a destroyed guard is still undefined behavior, not a supported path.
     static CallError validate_guard(const rcu::LockGuard &guard) noexcept {
         if (!guard.valid()) return CallError::INVALID;
-        if (&guard.domain() != &rcu::Domain::instance()) return CallError::INVALID;
+        if (&guard.domain() != &rcu::DomainProxy::process()) return CallError::INVALID;
         return CallError::NONE;
     }
 
@@ -488,7 +488,7 @@ private:
     // Ordinary call: establish the section, then share the guarded body.
     CallError invoke(R *out, Args... args) const noexcept {
         if (!_control) return CallError::NOT_LOADED;
-        rcu::LockGuard guard(rcu::Domain::instance());
+        rcu::LockGuard guard(rcu::DomainProxy::process());
         if (!guard.valid()) return CallError::RUNTIME_UNAVAILABLE;
         return invoke_guarded(out, args...);
     }
@@ -625,13 +625,13 @@ private:
 
     static CallError validate_guard(const rcu::LockGuard &guard) noexcept {
         if (!guard.valid()) return CallError::INVALID;
-        if (&guard.domain() != &rcu::Domain::instance()) return CallError::INVALID;
+        if (&guard.domain() != &rcu::DomainProxy::process()) return CallError::INVALID;
         return CallError::NONE;
     }
 
     CallError invoke(R *out, Args... args) const noexcept {
         if (!_control) return CallError::NOT_LOADED;
-        rcu::LockGuard guard(rcu::Domain::instance());
+        rcu::LockGuard guard(rcu::DomainProxy::process());
         if (!guard.valid()) return CallError::RUNTIME_UNAVAILABLE;
         return invoke_guarded(out, args...);
     }
@@ -661,7 +661,7 @@ private:
 template<cc::tag C, typename R, typename... Args>
 BoundFunctionCC<C, R(Args...)> FunctionCC<C, R(Args...)>::bind() const noexcept {
     if (!_control) return {};
-    rcu::LockGuard guard(rcu::Domain::instance());
+    rcu::LockGuard guard(rcu::DomainProxy::process());
     if (!guard.valid()) return {};
     if (utils::load_acquire(&_control->state) != static_cast<uint32_t>(rcu::State::ACTIVE)) return {};
     const Image *image = utils::load_acquire(&_control->image);

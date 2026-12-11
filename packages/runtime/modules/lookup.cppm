@@ -1,4 +1,4 @@
-export module skl.abix.runtime:lookup;
+export module skl.abix.runtime.types:lookup;
 import std.compat;
 
 export {

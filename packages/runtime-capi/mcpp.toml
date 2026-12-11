@@ -1,0 +1,29 @@
+[package]
+namespace = "abix"
+name = "runtime-capi"
+version = "0.6.0"
+description = "ABIX runtime search and slot-pool C ABI"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/types.cppm"
+
+[build]
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+defines = ["ABIX_RUNTIME_BUILDING=1"]
+
+[dependencies]
+abix.macros = { path = "../macros" }
+abix.cabi = { path = "../cabi" }
+abix.config = { path = "../config" }
+abix.utils = { path = "../utils" }
+abix.state = { path = "../state" }
+abix.rcu-capi = { path = "../rcu-capi" }
+mics.utils = { path = "../../MICS/packages/utils" }
+
+[targets.runtime-capi]
+kind = "shared"
+exports = ["abix_hash_index_*", "abix_lookup_*", "abix_search_abi_version", "abix_runtime_slot_pool"]
+windows_auto_export = true

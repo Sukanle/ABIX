@@ -612,7 +612,7 @@ UTest case_23431{"9f.a bound handle works with a caller-held RCU guard", tag{"[r
                      auto bound = add.bind();
                      expect(fatal(static_cast<bool>(bound.valid())));
 
-                     auto &domain = Domain::instance();
+                     auto &domain = skl::abix::rcu::DomainProxy::process();
                      LockGuard guard(domain);
                      expect(fatal(static_cast<bool>(*bound.call(guard, 2, 3) == 5)));
                      expect(fatal(static_cast<bool>(*bound.call(guard, 4, 5) == 9)));

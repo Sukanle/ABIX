@@ -137,7 +137,7 @@ static void stop_reader_storm(std::atomic<bool> &running, std::vector<std::threa
 }
 
 static void BM_EBR_ReaderScalability(abix::test::bench::State &state) {
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     uint64_t ops = 0;
     for (auto _ : state) {
         dom.enter();
@@ -160,7 +160,7 @@ BENCHMARK(BM_EBR_ReaderScalability)
 // thread pays on its first enter and on exit, and the contention a burst of new
 // threads creates; BM_EBR_ReaderScalability covers the cached path after that.
 static void BM_EBR_ReaderSlotClaimRelease(abix::test::bench::State &state) {
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     for (auto _ : state) {
         auto *slot = dom.acquire_reader();
         abix::test::bench::DoNotOptimize(slot);
@@ -174,7 +174,7 @@ BENCHMARK(BM_EBR_ReaderSlotClaimRelease)->Threads(1)->Threads(2)->Threads(4)->Th
 // path must stay flat as the process churns through threads; it also shows how
 // much a burst of new readers contends on the claim lock.
 static void BM_EBR_ThreadChurn(abix::test::bench::State &state) {
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     const int threads = (int)state.range(0);
     for (auto _ : state) {
         std::vector<std::thread> workers;
@@ -193,7 +193,7 @@ BENCHMARK(BM_EBR_ThreadChurn)->Arg(1)->Arg(4)->Arg(16);
 
 static void BM_EBR_WriterScalability(abix::test::bench::State &state) {
     const int readers = (int)state.range(0);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     std::atomic<bool> running{true};
     auto workers = start_reader_storm(dom, running, readers);
 
@@ -231,7 +231,7 @@ BENCHMARK(BM_EBR_WriterScalability)
 // the writer for CPUs), not that the domain deadlocked.
 static void BM_EBR_WriterScalabilityBounded(abix::test::bench::State &state) {
     const int readers = (int)state.range(0);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     std::atomic<bool> running{true};
     auto workers = start_reader_storm(dom, running, readers);
 
@@ -256,7 +256,7 @@ BENCHMARK(BM_EBR_WriterScalabilityBounded)->Arg(0)->Arg(1)->Arg(4)->Arg(8)->Arg(
 static void BM_EBR_ReadWriteRatio(abix::test::bench::State &state) {
     const int readers = (int)state.range(0);
     const int writers = (int)state.range(1);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     std::atomic<bool> running{true};
     std::atomic<bool> start{false};
     std::atomic<uint64_t> ready{0};
@@ -342,7 +342,7 @@ BENCHMARK(BM_EBR_ReadWriteRatio)
 
 static void BM_EBR_GracePeriod(abix::test::bench::State &state) {
     const uint64_t reader_ns = (uint64_t)state.range(0);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     std::atomic<bool> running{true};
     std::atomic<bool> reader_inside{false};
     std::atomic<uint64_t> sync_latency_ns{0};
@@ -393,7 +393,7 @@ static void BM_ABIX_GuardWriterLatency(abix::test::bench::State &state) {
     const int readers = (int)state.range(0);
     const int64_t batch = state.range(1);
     const uint64_t hold_ns = (uint64_t)state.range(2);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
 
     std::atomic<bool> running{true};
     std::atomic<bool> start{false};
@@ -453,7 +453,7 @@ BENCHMARK(BM_ABIX_GuardWriterLatency)
 
 static void BM_EBR_ReclaimBatch(abix::test::bench::State &state) {
     const int batch = (int)state.range(0);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     for (auto _ : state) {
         for (int i = 0; i < batch; ++i)
             dom.retire(nullptr, [](void *) noexcept {});
@@ -469,7 +469,7 @@ BENCHMARK(BM_EBR_ReclaimBatch)->Arg(1)->Arg(10)->Arg(100)->Arg(1'000)->Arg(10'00
 static void BM_EBR_MixedWorkload(abix::test::bench::State &state) {
     const int readers = (int)state.range(0);
     const int writer_interval = (int)state.range(1);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     std::atomic<bool> running{true};
     std::atomic<bool> start{false};
     std::atomic<uint64_t> ready{0};
@@ -541,7 +541,7 @@ BENCHMARK(BM_EBR_MixedWorkload)
 static void BM_EBR_ReadWriteOps(abix::test::bench::State &state) {
     const int readers = (int)state.range(0);
     const int writers = (int)state.range(1);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     std::atomic<bool> running{true};
     std::atomic<uint64_t> reader_ops{0};
     std::atomic<uint64_t> writer_ops{0};

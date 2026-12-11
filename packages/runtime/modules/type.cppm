@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-export module skl.abix.runtime:type;
+export module skl.abix.runtime.types:type;
 import std.compat;
 import skl.abix.utils;
 import skl.abix.conf;

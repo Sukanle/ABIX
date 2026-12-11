@@ -75,7 +75,7 @@ UTest case_661{
     "47.advance_diagnostics", tag{"[rcu][stats]"}, [] {
         using skl::abix::rcu::Deadline;
         using skl::abix::rcu::Domain;
-        auto &dom = Domain::instance();
+        auto &dom = skl::abix::rcu::DomainProxy::process();
 
         expect(fatal(static_cast<bool>(Domain::stats_enabled())));
 

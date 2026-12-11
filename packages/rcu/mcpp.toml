@@ -2,36 +2,28 @@
 namespace = "abix"
 name = "rcu"
 version = "0.6.0"
-description = "ABIX RCU domain"
+description = "ABIX RCU C++ projection"
 license = "Apache-2.0"
 standard = "c++23"
 
 [lib]
-path = "modules/RCU.cppm"
+path = "modules/rcu.cppm"
 
 [build]
 include_dirs = ["../test-support/include"]
-defines = ["SKL_ABIX_RCU_TEST_HOOKS=1"]
-sources = ["modules/*.cppm", "src/*.cpp"]
+sources = ["modules/*.cppm"]
 c_standard = "c23"
-
-[features]
-default = []
-stats = { defines = ["SKL_ABIX_RCU_ENABLE_STATS=1"] }
-layout_1024 = { defines = ["SKL_ABIX_RCU_MAX_READERS=1024"] }
 
 [dependencies]
 abix.cabi = { path = "../cabi" }
-abix.state = { path = "../state" }
-abix.utils = { path = "../utils" }
 abix.config = { path = "../config" }
-mics.utils = { path = "../../MICS/packages/utils" }
+abix.rcu-capi = { path = "../rcu-capi" }
 
 [dev-dependencies]
+abix.state = { path = "../state" }
+abix.utils = { path = "../utils" }
 abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 
 [targets.rcu]
-kind = "shared"
-exports = ["abix_*", "*skl*"]
-windows_auto_export = true
+kind = "lib"

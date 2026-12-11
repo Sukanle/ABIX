@@ -6,7 +6,6 @@ import skl.abix;
 import skl.mics.utils;
 import skl.abix.runtime;
 import skl.abix.interface;
-import skl.abix.rcu;
 
 /*
  * Copyright 2026 Sukanle(https://github.com/Sukanle)
@@ -18,7 +17,9 @@ import skl.abix.rcu;
 // counter.
 
 
-extern "C" SKL_ABIX_DLL_EXPORT void *abix_test_runtime_domain_a(void) { return &skl::abix::rcu::Domain::instance(); }
+extern "C" SKL_ABIX_DLL_EXPORT void *abix_test_runtime_domain_a(void) {
+    return ::abix_runtime_domain_handle(::abix_runtime_process());
+}
 
 extern "C" SKL_ABIX_DLL_EXPORT void *abix_test_runtime_pool_a(void) {
     return ::abix_runtime_slot_pool(::abix_runtime_process());

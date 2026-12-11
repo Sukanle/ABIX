@@ -18,7 +18,7 @@ module;
 #include <stddef.h>
 #include "SKL/ABIX/CABI/Runtime.h"
 
-export module skl.abix.rcu:domain;
+export module skl.abix.rcu.core:domain;
 import skl.abix.conf;
 import std.compat;
 import :deadline;
@@ -34,7 +34,7 @@ import skl.abix.utils;
 #  define SKL_ABIX_RCU_ENABLE_STATS 0
 #endif
 
-export namespace skl::abix::rcu {
+export namespace skl::abix::rcu::core {
 
 using ReclaimFn = void (*)(void *object) noexcept;
 
@@ -894,4 +894,4 @@ inline void Domain::try_collect() noexcept {
     if (cache.valid()) cache.api->try_collect(cache.handle);
 }
 
-}   // namespace skl::abix::rcu
+}   // namespace skl::abix::rcu::core

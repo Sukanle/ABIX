@@ -65,7 +65,7 @@ UTest case_1178{"guarded call keeps the section open across a batch", tag{"[dll]
                     Object lib;
                     expect(fatal(static_cast<bool>(lib.load(dll_path("math_dll").c_str()))));
                     auto add = load_add(lib);
-                    auto &dom = Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
                     dom.exit();   // leave any section a previous case may have left this thread in
 
                     int out = 0;
@@ -91,7 +91,7 @@ UTest case_2025{"ordinary call still enters and exits by itself", tag{"[dll][gua
                     Object lib;
                     expect(fatal(static_cast<bool>(lib.load(dll_path("math_dll").c_str()))));
                     auto add = load_add(lib);
-                    auto &dom = Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
                     dom.exit();
 
                     expect(static_cast<bool>(*add.call(2, 3) == 5));
@@ -103,13 +103,13 @@ UTest case_2327{"guarded call rejects a guard from another domain", tag{"[dll][g
                     expect(fatal(static_cast<bool>(lib.load(dll_path("math_dll").c_str()))));
                     auto add = load_add(lib);
 
-                    // Domain::instance() is the only supported domain, but the check must not
+                    // skl::abix::rcu::DomainProxy::process() is the only supported domain, but the check must not
                     // trust a guard just because it is a live LockGuard.
                     auto other = std::make_unique<Domain>();
                     int out = 99;
                     {
                         LockGuard guard(*other);
-                        expect(static_cast<bool>(&guard.domain() != &Domain::instance()));
+                        expect(static_cast<bool>(&guard.domain() != &skl::abix::rcu::DomainProxy::process()));
                         const auto result = add.call(guard, 2, 3);
                         expect(static_cast<bool>(!(result.ok())));
                         expect(static_cast<bool>(out == 99));
@@ -128,12 +128,12 @@ UTest case_3013{"guarded call still revalidates after a reload", tag{"[dll][guar
                     expect(fatal(static_cast<bool>(lib.reload(dll_path("math_dll").c_str()))));
                     expect(static_cast<bool>(!(view.valid())));
 
-                    LockGuard guard(Domain::instance());
+                    LockGuard guard(skl::abix::rcu::DomainProxy::process());
                     expect(static_cast<bool>(*add.call(guard, 2, 3) == 5));
                 }};
 
 UTest case_3425{"a guard keeps a retired object alive until it exits", tag{"[dll][guard][reclaim]"}, [] {
-                    auto &dom = Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
                     std::atomic<bool> reclaimed{false};
 
                     struct Retired {
@@ -165,7 +165,7 @@ UTest case_4390{"guarded call rejects a guard owned by another thread", tag{"[dl
                     expect(fatal(static_cast<bool>(lib.load(dll_path("math_dll").c_str()))));
                     auto add = load_add(lib);
 
-                    LockGuard guard(Domain::instance());
+                    LockGuard guard(skl::abix::rcu::DomainProxy::process());
                     std::atomic<int> failure{0};
                     std::thread other([&] {
                         const auto result = add.call(guard, 2, 3);

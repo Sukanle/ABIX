@@ -159,6 +159,12 @@ typedef struct abix_rcu_stats {
 
 ABIX_RUNTIME_API abix_domain *abix_runtime_domain_handle(abix_runtime *runtime);
 ABIX_RUNTIME_API const abix_domain_api *abix_runtime_domain_api(void);
+ABIX_RUNTIME_API uint64_t abix_runtime_domain_thread_epoch(abix_domain *domain);
+ABIX_RUNTIME_API uint64_t abix_runtime_domain_global_epoch(abix_domain *domain);
+ABIX_RUNTIME_API uint8_t abix_runtime_domain_reclaimed_through(abix_domain *domain, uint64_t token, uint8_t cls);
+ABIX_RUNTIME_API void *abix_runtime_domain_acquire_reader(abix_domain *domain);
+ABIX_RUNTIME_API void abix_runtime_domain_release_reader(abix_domain *domain, void *slot);
+ABIX_RUNTIME_API void abix_runtime_set_enter_hook(abix_domain *domain, void (*fn)(uint64_t, void *), void *ctx);
 
 // The calling thread's process-wide RCU reader registration. The returned
 // object is owned by the support library and stays valid until the thread exits.

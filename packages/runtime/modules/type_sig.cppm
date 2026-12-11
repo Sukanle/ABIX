@@ -15,9 +15,10 @@
  */
 
 export module skl.abix.runtime:type.sig;
+import std.compat;
 import skl.abix.utils;
 import skl.mics.utils;
-import :type;
+import skl.abix.runtime.types;
 
 export namespace skl::abix::runtime {
 

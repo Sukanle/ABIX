@@ -6,7 +6,7 @@ module;
 #include "SKL/ABIX/CABI/Runtime.h"
 #include "SKL/ABIX/CABI/Allocator.h"
 
-module skl.abix.rcu;
+module skl.abix.rcu.core;
 import std.compat;
 import skl.abix.utils;
 import skl.abix.conf;
@@ -41,7 +41,7 @@ import skl.mics.utils;
 
 
 
-namespace skl::abix::rcu {
+namespace skl::abix::rcu::core {
 
 // The compiled writer-side algorithms. The public `Domain` methods in the header
 // are inline wrappers over `abix_domain_api`; this accessor is the one place that
@@ -256,7 +256,7 @@ void Domain::reset_stats_impl() noexcept {
     }
 }
 
-}   // namespace skl::abix::rcu
+}   // namespace skl::abix::rcu::core
 
 namespace {
 
@@ -269,11 +269,11 @@ struct RuntimeHandle {
 
 RuntimeHandle g_runtime{ABIX_RUNTIME_ABI_VERSION};
 
-skl::abix::rcu::Domain &domain_storage() noexcept {
+skl::abix::rcu::core::Domain &domain_storage() noexcept {
     // The domain is intentionally immortal. Thread-exit TLS destructors may run
     // after ordinary static destruction; releasing a reader slot must never
     // touch a destroyed Domain.
-    static skl::abix::rcu::Domain *domain = skl::abix::mem::create<skl::abix::rcu::Domain>();
+    static skl::abix::rcu::core::Domain *domain = skl::abix::mem::create<skl::abix::rcu::core::Domain>();
     return *domain;
 }
 
@@ -291,7 +291,7 @@ uint64_t next_module_id() noexcept {
 // table is bounded and reusable. The destructor lives here, in the
 // always-loaded support library, not in whichever DSO first called enter().
 struct ThreadSlot {
-    skl::abix::rcu::ThreadState *state = nullptr;
+    skl::abix::rcu::core::ThreadState *state = nullptr;
 
     ThreadSlot() noexcept = default;
     ThreadSlot(const ThreadSlot &) = delete;
@@ -308,65 +308,65 @@ struct ThreadSlot {
 // pointer without owning it. Enter/exit stay on the hot path; the writer-side
 // entries are the compiled slow path in `abix-runtime-rcu`.
 uint8_t domain_api_enter(abix_domain *domain) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
     return rcu_domain != nullptr && rcu_domain->enter() ? 1U : 0U;
 }
 
 void domain_api_exit(abix_domain *domain) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
     if (rcu_domain != nullptr) rcu_domain->exit();
 }
 
 void domain_api_synchronize(abix_domain *domain) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
-    if (rcu_domain != nullptr) skl::abix::rcu::DomainAccess::synchronize(*rcu_domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    if (rcu_domain != nullptr) skl::abix::rcu::core::DomainAccess::synchronize(*rcu_domain);
 }
 
 void domain_api_retire(abix_domain *domain, void *object, void (*reclaim)(void *)) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
     if (rcu_domain != nullptr)
-        skl::abix::rcu::DomainAccess::retire(*rcu_domain, object, reinterpret_cast<skl::abix::rcu::ReclaimFn>(reclaim));
+        skl::abix::rcu::core::DomainAccess::retire(*rcu_domain, object, reinterpret_cast<skl::abix::rcu::core::ReclaimFn>(reclaim));
 }
 
 void domain_api_retire_eager(abix_domain *domain, void *object, void (*reclaim)(void *)) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
     if (rcu_domain != nullptr)
-        skl::abix::rcu::DomainAccess::retire_eager(
-            *rcu_domain, object, reinterpret_cast<skl::abix::rcu::ReclaimFn>(reclaim));
+        skl::abix::rcu::core::DomainAccess::retire_eager(
+            *rcu_domain, object, reinterpret_cast<skl::abix::rcu::core::ReclaimFn>(reclaim));
 }
 
 uint64_t domain_api_retire_token(abix_domain *domain, void *object, void (*reclaim)(void *)) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
-    return rcu_domain != nullptr ? skl::abix::rcu::DomainAccess::retire_token(
-                                       *rcu_domain, object, reinterpret_cast<skl::abix::rcu::ReclaimFn>(reclaim))
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    return rcu_domain != nullptr ? skl::abix::rcu::core::DomainAccess::retire_token(
+                                       *rcu_domain, object, reinterpret_cast<skl::abix::rcu::core::ReclaimFn>(reclaim))
                                  : 0;
 }
 
 void domain_api_synchronize_eager(abix_domain *domain) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
-    if (rcu_domain != nullptr) skl::abix::rcu::DomainAccess::synchronize_eager(*rcu_domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    if (rcu_domain != nullptr) skl::abix::rcu::core::DomainAccess::synchronize_eager(*rcu_domain);
 }
 
 uint8_t domain_api_synchronize_until(abix_domain *domain, uint64_t deadline_at) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
     if (rcu_domain == nullptr) return 0;
-    return skl::abix::rcu::DomainAccess::synchronize_until(
-               *rcu_domain, skl::abix::rcu::Deadline::from_units(deadline_at))
+    return skl::abix::rcu::core::DomainAccess::synchronize_until(
+               *rcu_domain, skl::abix::rcu::core::Deadline::from_units(deadline_at))
              ? 1U
              : 0U;
 }
 
 void domain_api_try_collect(abix_domain *domain) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
-    if (rcu_domain != nullptr) skl::abix::rcu::DomainAccess::try_collect(*rcu_domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    if (rcu_domain != nullptr) skl::abix::rcu::core::DomainAccess::try_collect(*rcu_domain);
 }
 
 void domain_api_stats(abix_domain *domain, abix_rcu_stats *out) {
     if (out == nullptr) return;
     *out = abix_rcu_stats{};
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
     if (rcu_domain == nullptr) return;
-    const skl::abix::rcu::Domain::Stats stats = skl::abix::rcu::DomainAccess::stats(*rcu_domain);
+    const skl::abix::rcu::core::Domain::Stats stats = skl::abix::rcu::core::DomainAccess::stats(*rcu_domain);
     out->advance_attempts = stats.advance_attempts;
     out->advance_contentions = stats.advance_contentions;
     out->advance_retries = stats.advance_retries;
@@ -379,8 +379,8 @@ void domain_api_stats(abix_domain *domain, abix_rcu_stats *out) {
 }
 
 void domain_api_reset_stats(abix_domain *domain) {
-    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::Domain *>(domain);
-    if (rcu_domain != nullptr) skl::abix::rcu::DomainAccess::reset_stats(*rcu_domain);
+    auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    if (rcu_domain != nullptr) skl::abix::rcu::core::DomainAccess::reset_stats(*rcu_domain);
 }
 
 const abix_domain_api g_domain_api{
@@ -417,6 +417,43 @@ ABIX_RUNTIME_API abix_domain *abix_runtime_domain_handle(abix_runtime *runtime) 
 }
 
 ABIX_RUNTIME_API const abix_domain_api *abix_runtime_domain_api(void) { return &g_domain_api; }
+ABIX_RUNTIME_API uint64_t abix_runtime_domain_thread_epoch(abix_domain *domain) {
+    auto *d = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    return d != nullptr ? d->thread_epoch() : 0;
+}
+
+ABIX_RUNTIME_API uint64_t abix_runtime_domain_global_epoch(abix_domain *domain) {
+    auto *d = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    return d != nullptr ? d->global_epoch() : 0;
+}
+
+ABIX_RUNTIME_API uint8_t abix_runtime_domain_reclaimed_through(abix_domain *domain, uint64_t token, uint8_t cls) {
+    auto *d = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    if (d == nullptr) return 0;
+    return d->reclaimed_through(token, static_cast<skl::abix::rcu::core::ReclaimClass>(cls)) ? 1U : 0U;
+}
+
+ABIX_RUNTIME_API void *abix_runtime_domain_acquire_reader(abix_domain *domain) {
+    auto *d = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    return d != nullptr ? d->acquire_reader() : nullptr;
+}
+
+ABIX_RUNTIME_API void abix_runtime_domain_release_reader(abix_domain *domain, void *slot) {
+    auto *d = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    if (d != nullptr) d->release_reader(static_cast<skl::abix::rcu::core::ThreadState *>(slot));
+}
+
+ABIX_RUNTIME_API void abix_runtime_set_enter_hook(abix_domain *domain, void (*fn)(uint64_t, void *), void *ctx) {
+#ifdef SKL_ABIX_RCU_TEST_HOOKS
+    auto *d = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
+    if (d != nullptr) d->set_enter_hook_for_test(fn, ctx);
+#else
+    (void)domain;
+    (void)fn;
+    (void)ctx;
+#endif
+}
+
 
 ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime) {
     if (runtime == nullptr) return 0;
@@ -435,9 +472,9 @@ ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void) {
         ABIX_RUNTIME_RCU_LAYOUT_VERSION,
         SKL_ABIX_RCU_MAX_READERS,
         skl::abix::CACHE_LINE_SIZE,
-        static_cast<uint32_t>(sizeof(skl::abix::rcu::ThreadState)),
-        static_cast<uint32_t>(sizeof(skl::abix::rcu::Epoch)),
-        static_cast<uint32_t>(alignof(skl::abix::rcu::Epoch)),
+        static_cast<uint32_t>(sizeof(skl::abix::rcu::core::ThreadState)),
+        static_cast<uint32_t>(sizeof(skl::abix::rcu::core::Epoch)),
+        static_cast<uint32_t>(alignof(skl::abix::rcu::core::Epoch)),
     };
     return &layout;
 }

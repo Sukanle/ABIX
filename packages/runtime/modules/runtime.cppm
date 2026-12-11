@@ -16,8 +16,7 @@
 
 export module skl.abix.runtime;
 
-export import :lookup;
-export import :type;
+export import skl.abix.runtime.types;
 export import :type.sig;
 export import :search;
 export import :type.registry;

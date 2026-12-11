@@ -1,7 +1,7 @@
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
 
-import skl.abix.runtime;
+import skl.abix.runtime.capi.types;
 
 namespace {
 skl::abix::runtime::SlotPool process_pool;

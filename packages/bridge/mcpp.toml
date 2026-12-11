@@ -10,10 +10,13 @@ standard = "c++23"
 path = "modules/bridge.cppm"
 
 [build]
+ldflags = ["-Wl,--copy-dt-needed-entries"]
 sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
+abix.rcu-capi = { path = "../rcu-capi" }
+abix.runtime-capi = { path = "../runtime-capi" }
 abix.state = { path = "../state" }
 abix.cabi = { path = "../cabi" }
 abix.model = { path = "../model" }

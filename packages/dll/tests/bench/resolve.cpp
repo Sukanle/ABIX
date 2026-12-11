@@ -98,7 +98,7 @@ static constexpr const char *kSizeLabels[] = {"16", "64", "256", "1K", "4K", "16
 
 void run_resolve_bench(abix::test::bench::State &state, bool use_rcu, uint32_t table_size) {
     ResolveFixture fix(table_size);
-    auto &domain = skl::abix::rcu::Domain::instance();
+    auto &domain = skl::abix::rcu::DomainProxy::process();
 
     // Warmup: register this thread with RCU
     domain.enter();

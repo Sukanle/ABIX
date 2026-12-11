@@ -65,7 +65,7 @@ void reclaim_probe(void *p) noexcept {
 
 UTest case_1019{"RT-02.enter republishes after a writer advances mid-handshake", tag{"[rcu][enter][race]"}, [] {
                     using skl::abix::rcu::Domain;
-                    auto &dom = Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
 
                     // Leave any section a previous case may have left this thread in.
                     dom.exit();
@@ -105,7 +105,7 @@ UTest case_1019{"RT-02.enter republishes after a writer advances mid-handshake",
 UTest case_2454{
     "RT-02.readers never observe a reclaimed object across advances", tag{"[rcu][enter][race][stress]"}, [] {
         using skl::abix::rcu::Domain;
-        auto &dom = Domain::instance();
+        auto &dom = skl::abix::rcu::DomainProxy::process();
 
         std::atomic<Probe *> slot{new Probe};
         std::atomic<bool> running{true};

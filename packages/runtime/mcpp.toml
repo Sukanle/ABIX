@@ -11,7 +11,7 @@ path = "modules/runtime.cppm"
 
 [build]
 include_dirs = ["../test-support/include"]
-sources = ["modules/*.cppm", "src/*.cpp"]
+sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
@@ -21,13 +21,15 @@ abix.cabi = { path = "../cabi" }
 abix.state = { path = "../state" }
 mics.utils = { path = "../../MICS/packages/utils" }
 abix.metadata = { path = "../metadata" }
-abix.rcu = { path = "../rcu" }
+abix.runtime-capi = { path = "../runtime-capi" }
 
 [dev-dependencies]
+abix.rcu = { path = "../rcu" }
+abix.rcu-capi = { path = "../rcu-capi" }
 abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 
 [targets.runtime]
 kind = "shared"
-exports = ["abix_*", "*skl*"]
+exports = ["*skl*"]
 windows_auto_export = true

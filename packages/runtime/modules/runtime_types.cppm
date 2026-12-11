@@ -14,9 +14,8 @@
  * limitations under the License.
  */
 
-export module skl.abix.rcu;
+export module skl.abix.runtime.types;
 
-export import :config;
-
-export import :deadline;
-export import :domain;
+export import :lookup;
+export import :type;
+export import :search;

@@ -10,12 +10,14 @@ standard = "c++23"
 path = "modules/interface.cppm"
 
 [build]
+ldflags = ["-Wl,--copy-dt-needed-entries", "-rdynamic"]
 include_dirs = ["../test-support/include"]
-ldflags = ["-rdynamic"]
 sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
+abix.rcu-capi = { path = "../rcu-capi" }
+abix.runtime-capi = { path = "../runtime-capi" }
 abix.config = { path = "../config" }
 abix.cabi = { path = "../cabi" }
 abix.state = { path = "../state" }

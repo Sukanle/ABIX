@@ -43,7 +43,7 @@ using skl::abix::poly::next_module_instance_id;
 //
 // Both probe modules are built with CXX_VISIBILITY_PRESET=hidden (abi_add_dll),
 // which is exactly the configuration that used to give each DSO its own
-// Domain::instance() and the module-id/pool owners. The split runtime libraries
+// skl::abix::rcu::DomainProxy::process() and the module-id/pool owners. The split runtime libraries
 // export one owner of each state, so the addresses and the values agree across
 // the host and both modules.
 
@@ -84,7 +84,7 @@ UTest case_1641{"RT-01.hidden DSOs share the split process runtime state", tag{"
                     if (!b.open("runtime_dso_b", "b")) return;
 
                     // RCU: the host and both modules must see one domain.
-                    void *host_domain = &Domain::instance();
+                    void *host_domain = &skl::abix::rcu::DomainProxy::process();
                     expect(static_cast<bool>(a.domain() == host_domain));
                     expect(static_cast<bool>(b.domain() == host_domain));
                     expect(static_cast<bool>(a.domain() == b.domain()));
@@ -111,7 +111,7 @@ UTest case_1641{"RT-01.hidden DSOs share the split process runtime state", tag{"
                 }};
 
 UTest case_2850{"RT-01.a cached domain pointer survives DSO unload/reload", tag{"[rcu][dso][runtime]"}, [] {
-                    void *host_domain = &Domain::instance();
+                    void *host_domain = &skl::abix::rcu::DomainProxy::process();
 
                     // The per-image `instance()` cache must not become a second owner: unloading
                     // and reloading a DSO discards that image's static, and the fresh image has

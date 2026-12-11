@@ -72,7 +72,7 @@ UTest case_230{"raw.mode loads a table-less module and resolves C symbols", tag{
                    expect(static_cast<bool>(add->try_call(out, 4, 5) == CallError::NONE));
                    expect(static_cast<bool>(out == 9));
 
-                   LockGuard guard(Domain::instance());
+                   LockGuard guard(skl::abix::rcu::DomainProxy::process());
                    expect(fatal(static_cast<bool>(guard.valid())));
                    expect(static_cast<bool>(*add->call(guard, 7, 8) == 15));
 

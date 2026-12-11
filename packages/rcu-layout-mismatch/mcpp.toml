@@ -14,7 +14,7 @@ sources = ["lib.cppm"]
 
 [dependencies]
 abix.config = { path = "../config" }
-abix.rcu = { path = "../rcu", features = ["layout_1024"] }
+abix.rcu = { path = "../rcu" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

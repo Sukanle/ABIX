@@ -188,7 +188,7 @@ BENCHMARK(BM_Resolve_Linear);
 // --- BM_Resolve_WithEBR ---
 static void BM_Resolve_WithEBR(abix::test::bench::State &state) {
     if (!ensure_lookup_plugin(state)) return;
-    skl::abix::rcu::Domain &dom = skl::abix::rcu::Domain::instance();
+    skl::abix::rcu::Domain &dom = skl::abix::rcu::DomainProxy::process();
     auto sg = skl::abix::dll::FnSig<int(int)>::value;
     int i = 0;
     for (auto _ : state) {

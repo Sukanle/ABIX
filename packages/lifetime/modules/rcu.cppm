@@ -94,7 +94,7 @@ public:
             if (!_active) return;
             _object = nullptr;
             _active = false;
-            rcu::Domain::instance().exit();
+            rcu::DomainProxy::process().exit();
         }
 
         T *_object = nullptr;
@@ -104,7 +104,7 @@ public:
 
     Handle acquire() noexcept {
         if (!rcu::Domain::shared_layout_ok()) return Handle::failure(Outcome::UNAVAILABLE);
-        rcu::Domain &domain = rcu::Domain::instance();
+        rcu::Domain &domain = rcu::DomainProxy::process();
         if (!domain.enter()) return Handle::failure(Outcome::UNAVAILABLE);
         T *object = utils::load_acquire(&_current);
         if (object == nullptr) {
@@ -117,7 +117,7 @@ public:
     Outcome publish(T *next) noexcept {
         T *previous = utils::exchange_acq_rel(&_current, next);
         if (previous == nullptr || previous == next) return Outcome::OK;
-        rcu::Domain &domain = rcu::Domain::instance();
+        rcu::Domain &domain = rcu::DomainProxy::process();
         domain.retire(previous, _reclaim);
         // `synchronize()` is batched and may return before the grace period. A
         // slot update promises that the old object is reclaimed on return, so

@@ -170,7 +170,7 @@ namespace detail {
 // image stays retired, mapped, and is released by a later successful grace period
 // (the "safe" policy; there is deliberately no automatic forced unload).
 inline void retire_image(Control *c, Image *img) noexcept {
-    auto &dom = rcu::Domain::instance();
+    auto &dom = rcu::DomainProxy::process();
     const bool bounded = c != nullptr && c->reclaim_timeout_ms != 0;
 
     dom.retire_eager(&img->index, reclaim_index);
@@ -387,16 +387,16 @@ public:
     uint32_t ref_count() const noexcept { return _c.use_count() > 0 ? _c.use_count() - 1 : 0; }
 
     const runtime::Table *enter_read() noexcept {
-        rcu::Domain::instance().enter();
+        rcu::DomainProxy::process().enter();
         auto *img = _c ? utils::load_acquire(&_c->image) : nullptr;
         if (!img) {
-            rcu::Domain::instance().exit();
+            rcu::DomainProxy::process().exit();
             return nullptr;
         }
         return img->export_table;
     }
 
-    void exit_read() noexcept { rcu::Domain::instance().exit(); }
+    void exit_read() noexcept { rcu::DomainProxy::process().exit(); }
 
     // Bounds how long a load/reload/unload waits for a retired image's grace period.
     // The value is a *duration*: every operation derives a fresh deadline from it, so

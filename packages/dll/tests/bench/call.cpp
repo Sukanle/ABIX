@@ -221,7 +221,7 @@ static void BM_ABIX_BoundCall_Guarded(abix::test::bench::State &state) {
         return;
     }
     const auto batch = state.range(0);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     int64_t sink = 0;
     for (auto _ : state) {
         skl::abix::rcu::LockGuard guard(dom);
@@ -249,7 +249,7 @@ static void BM_ABIX_Call_Batch(abix::test::bench::State &state) {
         state.SkipWithError("add adapter is not available");
         return;
     }
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     int a = 1, b = 2;
     int64_t sink = 0;
     for (auto _ : state) {
@@ -280,7 +280,7 @@ static void BM_ABIX_Call_BatchSameImage(abix::test::bench::State &state) {
             return;
         }
     }
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     int64_t sink = 0;
     for (auto _ : state) {
         skl::abix::rcu::LockGuard guard(dom);
@@ -306,7 +306,7 @@ static void BM_ABIX_Call_BatchCrossImage(abix::test::bench::State &state) {
         state.SkipWithError("cross-image adapters are not available");
         return;
     }
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     int64_t sink = 0;
     for (auto _ : state) {
         skl::abix::rcu::LockGuard guard(dom);
@@ -324,7 +324,7 @@ BENCHMARK(BM_ABIX_Call_BatchCrossImage)->Arg(1)->Arg(4)->Arg(8)->Arg(16)->Arg(32
 static void BM_ABIX_Call_Guarded(abix::test::bench::State &state) {
     if (!setup_call_bench(state)) return;
     const auto batch = state.range(0);
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     int64_t sink = 0;
     for (auto _ : state) {
         skl::abix::rcu::LockGuard guard(dom);
@@ -381,7 +381,7 @@ static void BM_ABIX_HandleRcuBracket(abix::test::bench::State &state) {
     // Resolve the raw pointer once: raw() itself takes a writer lock, which is
     // not part of what call() does on the fast path.
     auto fn = g_add.raw().fn;
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     int a = 1, b = 2;
     for (auto _ : state) {
         dom.enter();
@@ -421,7 +421,7 @@ static std::atomic<uint32_t> g_table_generation{0};
 
 static void BM_ABIX_Call_Stamped(abix::test::bench::State &state) {
     if (!setup_call_bench(state)) return;
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     const auto *table = g_math_lib->get_table();
     const auto index = g_add.index();
     auto fn = g_add.raw().fn;
@@ -440,11 +440,11 @@ static void BM_ABIX_Call_Stamped(abix::test::bench::State &state) {
 BENCHMARK(BM_ABIX_Call_Stamped);
 
 // Model: isolate the cost of reaching the Domain through
-// `Domain::instance()` on every call (as call() does) versus holding a
+// `skl::abix::rcu::DomainProxy::process()` on every call (as call() does) versus holding a
 // reference. Identical loop bodies otherwise, so the delta is exactly what
 // caching a Domain* in the handle could save.
 static void BM_Domain_EnterExit_Hoisted(abix::test::bench::State &state) {
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     for (auto _ : state) {
         dom.enter();
         dom.exit();
@@ -454,8 +454,8 @@ BENCHMARK(BM_Domain_EnterExit_Hoisted);
 
 static void BM_Domain_EnterExit_Instance(abix::test::bench::State &state) {
     for (auto _ : state) {
-        skl::abix::rcu::Domain::instance().enter();
-        skl::abix::rcu::Domain::instance().exit();
+        skl::abix::rcu::DomainProxy::process().enter();
+        skl::abix::rcu::DomainProxy::process().exit();
     }
 }
 BENCHMARK(BM_Domain_EnterExit_Instance);
@@ -484,7 +484,7 @@ BENCHMARK(BM_Domain_EnterExit_Api);
 // 5.49 ns; with ABIX_PORTABLE_DOMAIN the whole BM_ABIX_Call path moves from
 // 5.11 ns to 9.05 ns. That is why the table is opt-in, not the default.
 static void BM_LockGuard(abix::test::bench::State &state) {
-    auto &domain = skl::abix::rcu::Domain::instance();
+    auto &domain = skl::abix::rcu::DomainProxy::process();
     for (auto _ : state) {
         skl::abix::rcu::LockGuard guard(domain);
         abix::test::bench::DoNotOptimize(guard.valid());

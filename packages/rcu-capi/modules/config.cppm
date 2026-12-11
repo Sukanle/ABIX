@@ -24,10 +24,10 @@
 
 module;
 
-export module skl.abix.rcu:config;
+export module skl.abix.rcu.core:config;
 import std.compat;
 
-export namespace skl::abix::rcu {
+export namespace skl::abix::rcu::core {
 
 enum class State : uint32_t {
     ACTIVE = 0,
@@ -35,4 +35,4 @@ enum class State : uint32_t {
     ZOMBIE = 2,
 };
 
-}   // namespace skl::abix::rcu
+}   // namespace skl::abix::rcu::core

@@ -87,7 +87,7 @@ BENCHMARK(BM_Reload_AlternatingPaths);
 
 // --- BM_EBR_Synchronize (full epoch advance) ---
 static void BM_EBR_Synchronize(abix::test::bench::State &state) {
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     for (auto _ : state) {
         dom.synchronize();
     }
@@ -96,7 +96,7 @@ BENCHMARK(BM_EBR_Synchronize);
 
 // --- BM_EBR_TryCollect_Empty (try_collect when nothing to reclaim) ---
 static void BM_EBR_TryCollect_Empty(abix::test::bench::State &state) {
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     for (auto _ : state) {
         dom.try_collect();
     }
@@ -285,7 +285,7 @@ BENCHMARK(BM_Reload_LoadFreeExW);
 #endif
 
 static void BM_Reload_RetireSync(abix::test::bench::State &state) {
-    auto &dom = skl::abix::rcu::Domain::instance();
+    auto &dom = skl::abix::rcu::DomainProxy::process();
     for (auto _ : state) {
         auto *img = new (std::nothrow) skl::abix::dll::Image{};
         if (!img) {

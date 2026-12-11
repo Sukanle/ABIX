@@ -31,10 +31,10 @@ module;
 #  include <time.h>
 #endif
 
-export module skl.abix.rcu:deadline;
+export module skl.abix.rcu.core:deadline;
 import std.compat;
 
-export namespace skl::abix::rcu {
+export namespace skl::abix::rcu::core {
 
 namespace detail {
 
@@ -133,4 +133,4 @@ private:
     uint64_t _at;   // clock reading to expire at; 0 == never
 };
 
-}   // namespace skl::abix::rcu
+}   // namespace skl::abix::rcu::core

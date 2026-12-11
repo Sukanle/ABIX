@@ -31,11 +31,13 @@ CAPI_LIBS = {
     "libstate.so": ("abix_allocator_",),
     "libinterface-capi.so": ("abix_interface_", "abix_lease_", "abix_module_", "abix_wait_idle"),
     "libbinary-capi.so": ("abix_binary_",),
+    "libruntime-capi.so": ("abix_hash_index_", "abix_lookup_", "abix_runtime_slot_pool", "abix_search_abi_version"),
+    "librcu-capi.so": ("abix_runtime_",),
 }
 
 # Domain libraries that still need their C ABI wrapper split out. They are
 # reported so the remaining work stays visible, not silently accepted.
-PENDING_MIXED = {"librcu.so", "libruntime.so"}
+PENDING_MIXED: set[str] = set()
 
 # Libraries that must expose only C++ module symbols.
 CXX_LIBS = {
@@ -43,6 +45,7 @@ CXX_LIBS = {
     "libutils.so",
     "libloader.so",
     "libbinary.so",
+    "libruntime.so",
 }
 
 # Definitions that must exist in exactly one library.

@@ -98,7 +98,7 @@ void reclaim_eager_token(void *p) noexcept {
 // classes must not interfere in either direction, or one of the two behaviours
 // silently disappears.
 UTest case_1403{"44.reclaim_classes_batched_and_eager", tag{"[rcu][reclaim]"}, [] {
-                    auto &dom = skl::abix::rcu::Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
 
                     "44a.an eager node is reclaimed by the next eager synchronize"_test = [&] {
                         g_eager_reclaimed = 0;
@@ -140,7 +140,7 @@ UTest case_1403{"44.reclaim_classes_batched_and_eager", tag{"[rcu][reclaim]"}, [
 // proven within the deadline - and a false answer must not be mistaken for progress:
 // no watermark moves, no callback runs, and the domain stays usable afterwards.
 UTest case_3413{"RT-03.reclaim callbacks run outside the writer lock", tag{"[rcu][reclaim][reentry]"}, [] {
-                    auto &dom = skl::abix::rcu::Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
                     g_reentrant_calls = 0;
                     g_reentrant_domain = &dom;
 
@@ -154,7 +154,7 @@ UTest case_3413{"RT-03.reclaim callbacks run outside the writer lock", tag{"[rcu
 UTest case_3866{"45.synchronize_until_bounds_only_the_wait", tag{"[rcu][reclaim][deadline]"}, [] {
                     using skl::abix::rcu::Deadline;
                     using skl::abix::rcu::ReclaimClass;
-                    auto &dom = skl::abix::rcu::Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
 
                     "45a.deadline shapes"_test = [&] {
                         expect(fatal(static_cast<bool>(!Deadline::never().bounded())));
@@ -222,7 +222,7 @@ UTest case_3866{"45.synchronize_until_bounds_only_the_wait", tag{"[rcu][reclaim]
 // case simply does not apply; the wiring itself is covered by `rcu_stats_test`.
 #if !SKL_ABIX_RCU_ENABLE_STATS
 UTest case_7525{"47.advance_diagnostics_are_compiled_out_by_default", tag{"[rcu][reclaim][stats]"}, [] {
-                    auto &dom = skl::abix::rcu::Domain::instance();
+                    auto &dom = skl::abix::rcu::DomainProxy::process();
                     expect(fatal(static_cast<bool>(!skl::abix::rcu::Domain::stats_enabled())));
 
                     const auto s = dom.stats();
