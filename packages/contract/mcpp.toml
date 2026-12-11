@@ -14,7 +14,7 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.runtime = { path = "../runtime" }
+abix.proxy = { path = "../proxy" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

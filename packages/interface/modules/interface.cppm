@@ -16,16 +16,13 @@
 
 export module skl.abix.interface;
 
-export import :contract;
+export import skl.abix.proxy;
+
 export import :module;
 export import :lease;
-export import :ref;
-export import :catalog;
 export import :module.catalog;
 export import :owner;
 export import :owner.lease;
-export import :proxy;
 export import :module.id;
 export import :module.table;
 export import :discovery;
-export import :declaration;

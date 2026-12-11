@@ -1,19 +1,9 @@
-# Contract
+# abix.contract
 
-A C++23 module library: `import Contract;`.
-
-```toml
-[dependencies]
-Contract = "0.1.0"
-```
+Compatibility facade for the stateless contract layer. The implementation now lives in `abix.proxy`: `View`, `NullContract`, `LookupResult`, the interface contract/catalog/ref/proxy types and the value-based `find_expected`.
 
 ```cpp
-import std;
-import Contract;
-
-int main() {
-    std::println("{}", Contract::hello("mcpp"));
-}
+import skl.abix.contract;   // re-exports skl.abix.proxy
 ```
 
-`mcpp test` runs its tests.
+New code may import `skl.abix.proxy` directly. Keeping this package means existing consumers and the umbrella module keep the `skl.abix.contract` spelling.

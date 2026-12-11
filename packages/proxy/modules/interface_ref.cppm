@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-export module skl.abix.interface:ref;
+export module skl.abix.proxy:interface.ref;
 import std.compat;
-import :contract;
+import :interface.contract;
 import skl.abix.error;
-import :catalog;
+import :interface.catalog;
 
 export namespace skl::abix::poly {
 

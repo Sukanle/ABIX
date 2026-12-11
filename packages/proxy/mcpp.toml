@@ -15,8 +15,12 @@ c_standard = "c23"
 
 [dependencies]
 abix.cabi = { path = "../cabi" }
-abix.contract = { path = "../contract" }
 abix.runtime = { path = "../runtime" }
+abix.error = { path = "../error" }
+abix.model = { path = "../model" }
+abix.utils = { path = "../utils" }
+abix.config = { path = "../config" }
+mics.utils = { path = "../../MICS/packages/utils" }
 abix.rcu = { path = "../rcu" }
 
 [dev-dependencies]

@@ -22,7 +22,15 @@ export module skl.abix.proxy;
 
 import std.compat;
 
-import skl.abix.contract;
+export import :result;
+export import :view;
+export import :null;
+export import :interface.contract;
+export import :interface.catalog;
+export import :interface.ref;
+export import :interface.proxy;
+export import :interface.declaration;
+
 import skl.abix.rcu;
 import skl.abix.runtime;
 
@@ -33,6 +41,8 @@ export namespace skl::abix::proxy {
 using DomainProxy = rcu::DomainProxy;
 using DomainGuard = rcu::LockGuard;
 
+using View = contract::View;
+using NullContract = contract::NullContract;
 using LookupResult = contract::LookupResult;
 
 // Additive value-based lookup. The out-parameter form stays the ABI-stable hot

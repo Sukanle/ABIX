@@ -1,12 +1,15 @@
 # abix.proxy
 
-Stateless C++ projections for consumers:
+The stateless C++ projection layer. Everything here is compiled by the consumer's toolchain and owns no process-wide state; stateful operations go through the C ABI.
 
-- `DomainProxy` / `DomainGuard`: explicit RCU environment handles;
-- `find_expected`: value-based `View` lookup, additive to the existing out-parameter `View::find`;
-- re-exports of the stateless contract/runtime types used by those projections.
+## Contents
 
-The package is a static module compiled by the consumer. It owns no state and contains no singleton; every stateful operation goes through the C ABI.
+- `contract::View` / `NullContract` / `LookupResult` (moved from `abix.contract`)
+- `poly::InterfaceId` / `InterfaceCatalog` / `InterfaceRef` / `InterfaceProxy` (moved from `abix.interface`)
+- `DomainProxy` / `DomainGuard` for the explicit RCU environment
+- `find_expected`, a value-based `View` lookup
+
+`abix.contract` and `abix.interface` re-export this module for compatibility.
 
 ```cpp
 import skl.abix.proxy;
@@ -17,3 +20,5 @@ skl::abix::proxy::DomainGuard guard(handle);
 auto index = skl::abix::proxy::find_expected(view, "add", sig, version);
 if (index) use(*index);
 ```
+
+The out-parameter `View::find` remains the ABI-stable hot path; `find_expected` is additive. No header-only variant is provided.

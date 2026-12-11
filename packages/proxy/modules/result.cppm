@@ -1,4 +1,4 @@
-export module skl.abix.contract.result;
+export module skl.abix.proxy:result;
 import std.compat;
 import skl.abix.runtime;
 

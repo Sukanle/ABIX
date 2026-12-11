@@ -19,7 +19,7 @@ import std.compat;
 import skl.abix.error;
 import :lease;
 import :module;
-import :ref;
+import skl.abix.proxy;
 
 export namespace skl::abix::poly {
 

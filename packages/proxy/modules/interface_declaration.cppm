@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-export module skl.abix.interface:declaration;
-import :proxy;
+export module skl.abix.proxy:interface.declaration;
+import :interface.proxy;
 import std.compat;
 
 export namespace skl::abix::poly {

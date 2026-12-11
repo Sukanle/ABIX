@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-export module skl.abix.interface:catalog;
+export module skl.abix.proxy:interface.catalog;
 import std.compat;
-import :contract;
+import :interface.contract;
 import skl.abix.error;
 import skl.abix.utils;
 import skl.abix.conf;

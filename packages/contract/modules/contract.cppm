@@ -16,6 +16,4 @@
 
 export module skl.abix.contract;
 
-export import skl.abix.contract.result;
-export import :view;
-export import :null;
+export import skl.abix.proxy;

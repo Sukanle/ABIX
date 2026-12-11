@@ -17,7 +17,7 @@ module;
 #include <stddef.h>
 #include "SKL/ABIX/CABI/Interface.h"
 
-export module skl.abix.interface:contract;
+export module skl.abix.proxy:interface.contract;
 import std.compat;
 import skl.abix.conf;
 import skl.abix.error;

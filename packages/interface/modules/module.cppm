@@ -21,7 +21,7 @@ module;
 export module skl.abix.interface:module;
 import std.compat;
 import skl.abix.error;
-import :contract;
+import skl.abix.proxy;
 import skl.abix.conf;
 
 // ABIX Interface layer — dynamic discovery.

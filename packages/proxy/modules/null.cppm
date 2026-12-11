@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-export module skl.abix.contract:null;
+export module skl.abix.proxy:null;
 import std.compat;
-import skl.abix.contract.result;
+import :result;
 import :view;
 
 export namespace skl::abix::contract {
