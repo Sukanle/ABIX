@@ -705,6 +705,12 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 
 运行时过滤在 `vsnprintf` 之前执行；编译期级别关闭会完全移除调用。
 
+### Domain 注入与 MultiDomain
+
+`abix_runtime_create()` 返回一个独立 runtime，拥有自己的 RCU 域与 module-id 计数器；`abix_runtime_process()` 仍是进程默认 runtime。`DomainProxy` 是 runtime 上的 handle：`DomainProxy::process()` 是默认环境，`DomainProxy{runtime}` 绑定显式环境。
+
+`dll::LoadOptions::runtime` 把一个 `Object` 以及它解析出的所有 `Function` 绑定到指定 runtime。第一版 MultiDomain 隔离生命周期状态（epoch、reader slot、模块表、module id），但刻意共享 allocator、metadata 缓存与诊断。一个线程最多同时进入八个 runtime，第九个 fail-closed。`abix_runtime_destroy()` 要求该 runtime 没有存活 lease 或 reader。
+
 ## 5. `SKL/ABIX/DLL/Function.h` — 类型化函数句柄
 
 **命名空间：** `skl::abix`

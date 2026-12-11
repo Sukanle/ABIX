@@ -98,6 +98,16 @@ ABIX_RUNTIME_API uint8_t abix_runtime_rcu_stats_enabled(void);
 // proceed.
 ABIX_RUNTIME_API abix_runtime *abix_runtime_process(void);
 
+// Create an independent runtime instance. The returned handle owns its own RCU
+// domain and module-id counter; `abix_runtime_process()` remains the default
+// process runtime. Returns null when the allocation fails.
+ABIX_RUNTIME_API abix_runtime *abix_runtime_create(void);
+
+// Destroy a runtime returned by `abix_runtime_create`. The default process
+// runtime is never destroyed by this call. The caller must ensure no lease or
+// active reader remains in the instance (MultiDomain first version).
+ABIX_RUNTIME_API void abix_runtime_destroy(abix_runtime *runtime);
+
 // The process-wide RCU domain, the hash-index capacity pool, and the monotonic
 // module-instance counter. Each returns null when `runtime` is null.
 ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime);

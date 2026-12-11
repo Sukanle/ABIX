@@ -16,6 +16,7 @@
 
 module;
 #include "SKL/ABIX/Macros.h"
+#include "SKL/ABIX/CABI/Runtime.h"
 
 export module skl.abix.dll:object;
 import std.compat;
@@ -67,6 +68,11 @@ struct LoadOptions {
     uintptr_t resolver = 0;
     uintptr_t integrity = 0;
     uint64_t reserved1 = 0;
+
+    // Optional domain injection. Null selects the process default; a handle from
+    // abix_runtime_create() binds this Object and every Function resolved from
+    // it to that runtime. Memory and metadata caches remain process-wide.
+    abix_runtime *runtime = nullptr;
 };
 
 class Object;
@@ -155,6 +161,10 @@ struct Control {
     // successful load/reload. A handle that outlives the Object still carries
     // the full value, and reload() inherits it without re-packing a word.
     LoadOptions options;
+    // The explicit environment for this module. Defaults to the process runtime;
+    // Object::load may replace it from LoadOptions::runtime before the first
+    // image is published.
+    rcu::DomainProxy domain;
 };
 
 namespace detail {
@@ -170,7 +180,8 @@ namespace detail {
 // image stays retired, mapped, and is released by a later successful grace period
 // (the "safe" policy; there is deliberately no automatic forced unload).
 inline void retire_image(Control *c, Image *img) noexcept {
-    auto &dom = rcu::DomainProxy::process();
+    if (c == nullptr) return;
+    auto &dom = c->domain;
     const bool bounded = c != nullptr && c->reclaim_timeout_ms != 0;
 
     dom.retire_eager(&img->index, reclaim_index);
@@ -234,6 +245,7 @@ public:
                 static_cast<unsigned>(normalized.abi_version), static_cast<unsigned>(normalized.struct_size));
             return CallError::INVALID;
         }
+        if (normalized.runtime != nullptr) _c->domain = rcu::DomainProxy(normalized.runtime);
         // The new module is loaded and indexed with no lock held, and the writer lock
         // is taken only for the swap (publish_image). Holding it across LoadLibrary +
         // the index build was the long critical section that made every other
@@ -308,6 +320,7 @@ public:
                 static_cast<unsigned>(normalized.abi_version), static_cast<unsigned>(normalized.struct_size));
             return CallError::INVALID;
         }
+        if (normalized.runtime != nullptr) _c->domain = rcu::DomainProxy(normalized.runtime);
         utils::log(utils::LogLevel::INFO, "Object::reload: loading new module, then swap and retire old");
 
         Image *new_img = load_image(path, normalized);
@@ -387,16 +400,20 @@ public:
     uint32_t ref_count() const noexcept { return _c.use_count() > 0 ? _c.use_count() - 1 : 0; }
 
     const runtime::Table *enter_read() noexcept {
-        rcu::DomainProxy::process().enter();
+        auto &domain = _c ? _c->domain : rcu::DomainProxy::process();
+        domain.enter();
         auto *img = _c ? utils::load_acquire(&_c->image) : nullptr;
         if (!img) {
-            rcu::DomainProxy::process().exit();
+            domain.exit();
             return nullptr;
         }
         return img->export_table;
     }
 
-    void exit_read() noexcept { rcu::DomainProxy::process().exit(); }
+    void exit_read() noexcept {
+        auto &domain = _c ? _c->domain : rcu::DomainProxy::process();
+        domain.exit();
+    }
 
     // Bounds how long a load/reload/unload waits for a retired image's grace period.
     // The value is a *duration*: every operation derives a fresh deadline from it, so

@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+module;
+#include "SKL/ABIX/CABI/Runtime.h"
+
 import std.compat;
 
 import skl.abix.dll;
@@ -103,19 +106,23 @@ UTest case_2327{"guarded call rejects a guard from another domain", tag{"[dll][g
                     expect(fatal(static_cast<bool>(lib.load(dll_path("math_dll").c_str()))));
                     auto add = load_add(lib);
 
-                    // skl::abix::rcu::DomainProxy::process() is the only supported domain, but the check must not
-                    // trust a guard just because it is a live LockGuard.
-                    auto other = std::make_unique<Domain>();
+                    // A guard must name the same native domain as the Object's
+                    // Control, not merely be a live LockGuard.
+                    abix_runtime *other_runtime = ::abix_runtime_create();
+                    expect(fatal(static_cast<bool>(other_runtime != nullptr)));
+                    Domain other(other_runtime);
                     int out = 99;
                     {
-                        LockGuard guard(*other);
-                        expect(static_cast<bool>(&guard.domain() != &skl::abix::rcu::DomainProxy::process()));
+                        LockGuard guard(other);
+                        expect(static_cast<bool>(
+                            guard.domain().native_domain() != skl::abix::rcu::DomainProxy::process().native_domain()));
                         const auto result = add.call(guard, 2, 3);
                         expect(static_cast<bool>(!(result.ok())));
                         expect(static_cast<bool>(out == 99));
                         expect(static_cast<bool>(add.try_call(guard, out, 2, 3) != CallError::NONE));
                         expect(static_cast<bool>(out == 99));
                     }
+                    ::abix_runtime_destroy(other_runtime);
                 }};
 
 UTest case_3013{"guarded call still revalidates after a reload", tag{"[dll][guard][lifetime]"}, [] {

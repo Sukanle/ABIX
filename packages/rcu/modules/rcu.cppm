@@ -169,47 +169,23 @@ private:
 };
 
 
-namespace detail {
-
-// Cached once per image: the process-wide operation table and the opaque domain
-// handle it expects. The handle is the explicit environment; `skl::abix::rcu::DomainProxy::process()`
-// is only the pre-created default value.
-struct DomainApiCache {
-    const abix_domain_api *api = nullptr;
-    abix_domain *handle = nullptr;
-
-    [[nodiscard]] bool valid() const noexcept { return api != nullptr && handle != nullptr; }
-};
-
-inline const DomainApiCache &domain_api() noexcept {
-    static const DomainApiCache cached = [] {
-        const abix_domain_api *api = ::abix_runtime_domain_api();
-        abix_domain *handle = ::abix_runtime_domain_handle(::abix_runtime_process());
-        if (api == nullptr
-            || handle == nullptr
-            || api->abi_version != ABIX_DOMAIN_API_VERSION
-            || api->struct_size < sizeof(abix_domain_api)
-            || api->enter == nullptr
-            || api->exit == nullptr
-            || api->retire == nullptr
-            || api->retire_eager == nullptr
-            || api->retire_token == nullptr
-            || api->synchronize == nullptr
-            || api->synchronize_eager == nullptr
-            || api->synchronize_until == nullptr
-            || api->try_collect == nullptr
-            || api->stats == nullptr
-            || api->reset_stats == nullptr)
-            return DomainApiCache{};
-        return DomainApiCache{api, handle};
-    }();
-    return cached;
-}
-
-}   // namespace detail
 
 class Domain {
 public:
+    Domain() noexcept
+        : Domain(::abix_runtime_process()) {}
+
+    explicit Domain(abix_runtime *runtime) noexcept
+        : _runtime(runtime)
+        , _api(::abix_runtime_domain_api())
+        , _handle(runtime != nullptr ? ::abix_runtime_domain_handle(runtime) : nullptr) {}
+
+    Domain(const Domain &) noexcept = default;
+    Domain &operator=(const Domain &) noexcept = default;
+
+    [[nodiscard]] bool valid() const noexcept { return _api != nullptr && _handle != nullptr; }
+    [[nodiscard]] abix_runtime *runtime() const noexcept { return _runtime; }
+
     static bool stats_enabled() noexcept { return ::abix_runtime_rcu_stats_enabled() != 0; }
 
     static bool shared_layout_ok() noexcept {
@@ -232,39 +208,28 @@ public:
         return handle;
     }
 
-    abix_domain *native_domain() const noexcept { return detail::domain_api().handle; }
+    abix_domain *native_domain() const noexcept { return _handle; }
 
-    bool enter() noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        return cache.valid() && cache.api->enter(cache.handle) != 0;
-    }
+    bool enter() noexcept { return valid() && _api->enter(_handle) != 0; }
 
     void exit() noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->exit(cache.handle);
+        if (valid()) _api->exit(_handle);
     }
 
-    uint64_t thread_epoch() noexcept {
-        return ::abix_runtime_domain_thread_epoch(native_domain());
-    }
+    uint64_t thread_epoch() noexcept { return ::abix_runtime_domain_thread_epoch(native_domain()); }
 
-    uint64_t global_epoch() const noexcept {
-        return ::abix_runtime_domain_global_epoch(native_domain());
-    }
+    uint64_t global_epoch() const noexcept { return ::abix_runtime_domain_global_epoch(native_domain()); }
 
     void retire(void *object, ReclaimFn reclaim) noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->retire(cache.handle, object, reclaim);
+        if (valid()) _api->retire(_handle, object, reclaim);
     }
 
     void retire_eager(void *object, ReclaimFn reclaim) noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->retire_eager(cache.handle, object, reclaim);
+        if (valid()) _api->retire_eager(_handle, object, reclaim);
     }
 
     uint64_t retire_token(void *object, ReclaimFn reclaim) noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        return cache.valid() ? cache.api->retire_token(cache.handle, object, reclaim) : 0;
+        return valid() ? _api->retire_token(_handle, object, reclaim) : 0;
     }
 
     bool reclaimed_through(uint64_t token, ReclaimClass cls) const noexcept {
@@ -272,30 +237,25 @@ public:
     }
 
     void synchronize() noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->synchronize(cache.handle);
+        if (valid()) _api->synchronize(_handle);
     }
 
     void synchronize_eager() noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->synchronize_eager(cache.handle);
+        if (valid()) _api->synchronize_eager(_handle);
     }
 
     bool synchronize_until(Deadline deadline) noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (!cache.valid()) return false;
-        return cache.api->synchronize_until(cache.handle, deadline.units()) != 0;
+        if (!valid()) return false;
+        return _api->synchronize_until(_handle, deadline.units()) != 0;
     }
 
     void try_collect() noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->try_collect(cache.handle);
+        if (valid()) _api->try_collect(_handle);
     }
 
     Stats stats() noexcept {
         abix_rcu_stats raw{};
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->stats(cache.handle, &raw);
+        if (valid()) _api->stats(_handle, &raw);
         Stats out{};
         out.advance_attempts = raw.advance_attempts;
         out.advance_contentions = raw.advance_contentions;
@@ -310,8 +270,7 @@ public:
     }
 
     void reset_stats() noexcept {
-        const detail::DomainApiCache &cache = detail::domain_api();
-        if (cache.valid()) cache.api->reset_stats(cache.handle);
+        if (valid()) _api->reset_stats(_handle);
     }
 
     static constexpr uint32_t reader_capacity() noexcept { return skl::abix::RCU_MAX_READERS; }
@@ -320,15 +279,16 @@ public:
         return static_cast<ThreadState *>(::abix_runtime_domain_acquire_reader(native_domain()));
     }
 
-    void release_reader(ThreadState *slot) noexcept {
-        ::abix_runtime_domain_release_reader(native_domain(), slot);
-    }
+    void release_reader(ThreadState *slot) noexcept { ::abix_runtime_domain_release_reader(native_domain(), slot); }
 
     void set_enter_hook_for_test(void (*fn)(uint64_t, void *), void *ctx) noexcept {
         ::abix_runtime_set_enter_hook(native_domain(), fn, ctx);
     }
 
-    Domain() noexcept = default;
+private:
+    abix_runtime *_runtime = nullptr;
+    const abix_domain_api *_api = nullptr;
+    abix_domain *_handle = nullptr;
 };
 
 using DomainProxy = Domain;

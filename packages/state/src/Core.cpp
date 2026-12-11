@@ -269,9 +269,9 @@ namespace {
 // handle explicitly.
 struct RuntimeHandle {
     uint32_t abi_version;
+    skl::abix::rcu::core::Domain *domain;
+    uint64_t next_module_id;
 };
-
-RuntimeHandle g_runtime{ABIX_RUNTIME_ABI_VERSION};
 
 abix_rcu_layout g_rcu_layout{
     ABIX_RUNTIME_RCU_LAYOUT_VERSION,
@@ -282,31 +282,36 @@ abix_rcu_layout g_rcu_layout{
     static_cast<uint32_t>(alignof(skl::abix::rcu::core::Epoch)),
 };
 
+skl::abix::rcu::core::Domain *make_domain() noexcept {
+    void *p = ::abix_allocator_alloc(sizeof(skl::abix::rcu::core::Domain), alignof(skl::abix::rcu::core::Domain));
+    return p != nullptr ? ::new (p) skl::abix::rcu::core::Domain() : nullptr;
+}
+
 skl::abix::rcu::core::Domain &domain_storage() noexcept {
-    // The domain is intentionally immortal. Thread-exit TLS destructors may run
-    // after ordinary static destruction; releasing a reader slot must never
-    // touch a destroyed Domain.
-    static skl::abix::rcu::core::Domain *domain = [] {
-        void *p = ::abix_allocator_alloc(sizeof(skl::abix::rcu::core::Domain), alignof(skl::abix::rcu::core::Domain));
-        return p != nullptr ? ::new (p) skl::abix::rcu::core::Domain() : nullptr;
-    }();
+    // The default domain is intentionally immortal. Thread-exit TLS destructors
+    // may run after ordinary static destruction; releasing a reader slot must
+    // never touch a destroyed Domain.
+    static skl::abix::rcu::core::Domain *domain = make_domain();
     return *domain;
 }
+
+skl::abix::rcu::core::Domain *ensure_domain(RuntimeHandle *runtime) noexcept {
+    if (runtime == nullptr) return nullptr;
+    if (runtime->domain == nullptr) runtime->domain = &domain_storage();
+    return runtime->domain;
+}
+
+RuntimeHandle g_runtime{ABIX_RUNTIME_ABI_VERSION, nullptr, 0};
 
 }   // namespace
 
 namespace {
 
-uint64_t next_module_id() noexcept {
-    static uint64_t counter = 0;
-    return skl::abix::utils::inc_acq_rel(&counter);
-}
-
 // The per-thread reader slot. The domain owns a fixed slot array; this TLS
 // object claims one slot on first use and releases it at thread exit, so the
-// table is bounded and reusable. The destructor lives here, in the
-// always-loaded support library, not in whichever DSO first called enter().
+// table is bounded and reusable. One entry exists per runtime on the thread.
 struct ThreadSlot {
+    skl::abix::rcu::core::Domain *domain = nullptr;
     skl::abix::rcu::core::ThreadState *state = nullptr;
 
     ThreadSlot() noexcept = default;
@@ -314,9 +319,45 @@ struct ThreadSlot {
     ThreadSlot &operator=(const ThreadSlot &) = delete;
 
     ~ThreadSlot() {
-        if (state != nullptr) domain_storage().release_reader(state);
+        if (state != nullptr && domain != nullptr) domain->release_reader(state);
     }
 };
+
+// MultiDomain first version: a small fixed TLS table per thread, indexed by
+// runtime. Eight simultaneously entered domains per thread is plenty; a ninth
+// fails closed instead of allocating on the reader path.
+constexpr size_t kMaxThreadRuntimes = 8;
+
+struct ThreadSlotEntry {
+    RuntimeHandle *runtime = nullptr;
+    ThreadSlot slot;
+};
+
+thread_local ThreadSlotEntry g_thread_slots[kMaxThreadRuntimes];
+thread_local size_t g_thread_slot_count = 0;
+
+ThreadSlot *thread_slot(RuntimeHandle *runtime) noexcept {
+    for (size_t i = 0; i < g_thread_slot_count; ++i) {
+        if (g_thread_slots[i].runtime == runtime) return &g_thread_slots[i].slot;
+    }
+    if (g_thread_slot_count == kMaxThreadRuntimes || runtime == nullptr) return nullptr;
+    ThreadSlotEntry &entry = g_thread_slots[g_thread_slot_count++];
+    entry.runtime = runtime;
+    entry.slot.domain = runtime->domain;
+    return &entry.slot;
+}
+
+void release_thread_slot(RuntimeHandle *runtime) noexcept {
+    for (size_t i = 0; i < g_thread_slot_count; ++i) {
+        if (g_thread_slots[i].runtime != runtime) continue;
+        if (g_thread_slots[i].slot.state != nullptr && g_thread_slots[i].slot.domain != nullptr)
+            g_thread_slots[i].slot.domain->release_reader(g_thread_slots[i].slot.state);
+        g_thread_slots[i].slot.state = nullptr;
+        g_thread_slots[i].slot.domain = nullptr;
+        g_thread_slots[i].runtime = nullptr;
+        break;
+    }
+}
 
 // Portable domain operations. `Domain` itself stays a C++ type: these entries
 // are the operations a consumer can run without including the class layout. The
@@ -426,9 +467,30 @@ ABIX_RUNTIME_API uint8_t abix_runtime_rcu_stats_enabled(void) { return SKL_ABIX_
 
 ABIX_RUNTIME_API abix_runtime *abix_runtime_process(void) { return reinterpret_cast<abix_runtime *>(&g_runtime); }
 
-ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime) {
+ABIX_RUNTIME_API abix_runtime *abix_runtime_create(void) {
+    auto *runtime = static_cast<RuntimeHandle *>(::abix_allocator_alloc(sizeof(RuntimeHandle), alignof(RuntimeHandle)));
     if (runtime == nullptr) return nullptr;
-    return &domain_storage();
+    auto *domain = make_domain();
+    if (domain == nullptr) {
+        ::abix_allocator_free(runtime);
+        return nullptr;
+    }
+    ::new (runtime) RuntimeHandle{ABIX_RUNTIME_ABI_VERSION, domain, 0};
+    return reinterpret_cast<abix_runtime *>(runtime);
+}
+
+ABIX_RUNTIME_API void abix_runtime_destroy(abix_runtime *runtime) {
+    auto *handle = reinterpret_cast<RuntimeHandle *>(runtime);
+    if (handle == nullptr || handle == &g_runtime) return;
+    release_thread_slot(handle);
+    handle->domain->~Domain();
+    ::abix_allocator_free(handle->domain);
+    handle->~RuntimeHandle();
+    ::abix_allocator_free(handle);
+}
+
+ABIX_RUNTIME_API void *abix_runtime_domain(abix_runtime *runtime) {
+    return ensure_domain(reinterpret_cast<RuntimeHandle *>(runtime));
 }
 
 ABIX_RUNTIME_API abix_domain *abix_runtime_domain_handle(abix_runtime *runtime) {
@@ -475,15 +537,19 @@ ABIX_RUNTIME_API void abix_runtime_set_enter_hook(abix_domain *domain, void (*fn
 
 
 ABIX_RUNTIME_API uint64_t abix_runtime_next_module_id(abix_runtime *runtime) {
-    if (runtime == nullptr) return 0;
-    return next_module_id();
+    auto *handle = reinterpret_cast<RuntimeHandle *>(runtime);
+    if (handle == nullptr) return 0;
+    return skl::abix::utils::inc_acq_rel(&handle->next_module_id);
 }
 
 ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime) {
-    if (runtime == nullptr) return nullptr;
-    thread_local ThreadSlot slot;
-    if (slot.state == nullptr) slot.state = domain_storage().acquire_reader();
-    return reinterpret_cast<abix_rcu_thread *>(slot.state);
+    auto *handle = reinterpret_cast<RuntimeHandle *>(runtime);
+    auto *domain = ensure_domain(handle);
+    if (domain == nullptr) return nullptr;
+    ThreadSlot *slot = thread_slot(handle);
+    if (slot == nullptr) return nullptr;
+    if (slot->state == nullptr) slot->state = domain->acquire_reader();
+    return reinterpret_cast<abix_rcu_thread *>(slot->state);
 }
 
 ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void) { return &g_rcu_layout; }

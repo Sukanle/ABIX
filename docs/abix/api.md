@@ -691,6 +691,12 @@ The convenience state is inline and therefore has one copy per DSO that compiles
 
 Runtime filtering happens before `vsnprintf`; compile-time level disabling removes the call entirely.
 
+### Domain injection and MultiDomain
+
+`abix_runtime_create()` returns an independent runtime with its own RCU domain and module-id counter; `abix_runtime_process()` remains the process-default runtime. `DomainProxy` is a handle over a runtime: `DomainProxy::process()` is the default, and `DomainProxy{runtime}` binds an explicit environment.
+
+`dll::LoadOptions::runtime` binds an `Object` and every `Function` resolved from it to that runtime. The first MultiDomain version isolates lifecycle state (epochs, reader slots, module table and module ids) but deliberately shares the allocator, the metadata cache and diagnostics. A thread may enter up to eight runtimes; a ninth fails closed. `abix_runtime_destroy()` requires no active lease or reader in that runtime.
+
 ## 5. `SKL/ABIX/DLL/Function.h` — Typed Function Handles
 
 **Namespace:** `skl::abix::dll`

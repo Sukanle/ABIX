@@ -17,3 +17,5 @@ int main() {
 ```
 
 `mcpp test` runs its tests.
+
+`DomainProxy` holds an explicit runtime: `DomainProxy::process()` is the default, and `DomainProxy{runtime}` uses a handle from `abix_runtime_create()`.

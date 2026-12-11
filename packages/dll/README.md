@@ -17,3 +17,5 @@ int main() {
 ```
 
 `mcpp test` runs its tests.
+
+`LoadOptions::runtime` binds an `Object` and its `Function` handles to an explicit ABIX runtime instead of the process default.

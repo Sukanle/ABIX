@@ -17,4 +17,5 @@
 export module skl.abix.metadata;
 
 export import :descriptor;
+export import :view;
 export import :type.registry;
