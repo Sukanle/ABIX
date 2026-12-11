@@ -472,11 +472,14 @@ C ABI 相关的产物是自包含的，仅导出 `abix_*`：
 | `libinterface-capi.so` | `abix_interface_*`、`abix_lease_*`、`abix_module_*`            |
 | `libbinary-capi.so`    | `abix_binary_*`                                                |
 
+
+每个 capi 包还提交一份精确的 `abi/exports.txt`。mcpp 会把它渲染为 ELF version script 或 Mach-O exported-symbols list，因此删除清单中的 C 符号会直接导致构建失败。在 MSVC 上，C ABI 头中的 `__declspec(dllexport)` 才是权威声明；mcpp 会使用这些声明，并报告该行的 `exports` 被忽略。
+
 C++ 层在设计上为无状态结构：
 
 - `abix.rcu` 是一个包含 `DomainProxy` / `DomainGuard` 的静态模块；它通过带版本号的 C ABI 调用 `libstate`。
 - `abix.proxy` 负责管理 `contract::View`、`NullContract`、`LookupResult`、`poly::InterfaceRef` / `Proxy` 以及 `find_expected`，该模块由消费者自行编译。
-- `abix.runtime` 负责管理表/hash-index 类型及inline 包装；相关算法则位于 `libruntime-capi` 中。
+- `abix.runtime` 负责管理表/hash-index 类型及 inline 包装；相关算法则位于 `libruntime-capi` 中。
 - `abix.interface` 负责管理生命周期相关的模块，并重新导出 `abix.proxy`。
 
 ```cpp

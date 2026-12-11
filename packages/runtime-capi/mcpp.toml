@@ -22,7 +22,9 @@ abix.utils = { path = "../utils" }
 abix.state = { path = "../state" }
 mics.utils = { path = "../../MICS/packages/utils" }
 
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
 [targets.runtime-capi]
 kind = "shared"
-exports = ["abix_hash_index_*", "abix_lookup_*", "abix_search_abi_version", "abix_runtime_slot_pool"]
+exports = "abi/exports.txt"
 windows_auto_export = true

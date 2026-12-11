@@ -26,15 +26,13 @@ abix.test.support = { path = "../test-support" }
 abix.test.plugin.interface_dll = { path = "../plugins/interface_dll" }
 mcpplibs.mtest = "0.11.3"
 
-[targets.interface-capi]
-kind = "shared"
-exports = [
-  "abix_interface_*",
-  "abix_lease_*",
-  "abix_module_*",
-  "abix_wait_idle",
-]
-windows_auto_export = true
 
 [test]
 discover = ["tests/**/*.cpp", "tests/**/*.c"]
+
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
+[targets.interface-capi]
+kind = "shared"
+exports = "abi/exports.txt"
+windows_auto_export = true

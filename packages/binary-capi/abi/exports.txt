@@ -1,0 +1,9 @@
+# ABIX binary parser C ABI.
+abix_binary_abi_version
+abix_binary_free
+abix_binary_info
+abix_binary_is_elf
+abix_binary_is_macho
+abix_binary_is_pe
+abix_binary_parse
+abix_binary_read_region

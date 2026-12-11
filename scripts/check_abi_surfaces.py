@@ -59,6 +59,22 @@ ALLOCATOR_SYMBOLS = {
 }
 STATE_LIB = "libstate.so"
 
+# Exact C ABI publication lists read by mcpp `exports`.
+EXPORT_FILES = {
+    "libstate.so": Path("packages/state/abi/exports.txt"),
+    "libruntime-capi.so": Path("packages/runtime-capi/abi/exports.txt"),
+    "libinterface-capi.so": Path("packages/interface-capi/abi/exports.txt"),
+    "libbinary-capi.so": Path("packages/binary-capi/abi/exports.txt"),
+}
+
+
+def read_export_list(path: Path) -> set[str]:
+    return {
+        line.strip()
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+
 
 def logical_name(name: str) -> str:
     """Map a consumer copy (libabix_interface.so) back to its artifact name."""
@@ -135,6 +151,16 @@ def main() -> int:
 
         for symbol in sorted(defined & ALLOCATOR_SYMBOLS):
             allocator_definitions.setdefault(symbol, []).append(name)
+
+        if name in EXPORT_FILES:
+            expected = read_export_list(EXPORT_FILES[name])
+            actual = {symbol for symbol in defined if symbol.startswith("abix_")}
+            missing = expected - actual
+            extra = actual - expected
+            if missing:
+                failures.append(f"{lib.name}: exact exports missing definitions: {sorted(missing)}")
+            if extra:
+                failures.append(f"{lib.name}: exact exports contains undefined symbols: {sorted(extra)}")
 
         rules = CAPI_LIBS.get(name)
         if rules is not None:

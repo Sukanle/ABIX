@@ -28,10 +28,13 @@ mcpplibs.mtest = "0.11.3"
 default = []
 stats = { defines = ["SKL_ABIX_RCU_ENABLE_STATS=1"] }
 
-[targets.state]
-kind = "shared"
-exports = ["abix_allocator_*", "abix_runtime_*"]
-windows_auto_export = true
 
 [test]
 discover = ["tests/**/*.cpp"]
+
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
+[targets.state]
+kind = "shared"
+exports = "abi/exports.txt"
+windows_auto_export = true

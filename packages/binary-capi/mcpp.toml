@@ -17,10 +17,13 @@ abix.cabi = { path = "../cabi" }
 abix.binary = { path = "../binary" }
 mics.utils = { path = "../../MICS/packages/utils" }
 
-[targets.binary-capi]
-kind = "shared"
-exports = ["abix_binary_*"]
-windows_auto_export = true
 
 [test]
 discover = ["tests/**/*.c", "tests/**/*.cpp"]
+
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
+[targets.binary-capi]
+kind = "shared"
+exports = "abi/exports.txt"
+windows_auto_export = true

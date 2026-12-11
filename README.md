@@ -490,6 +490,9 @@ The C ABI artifacts are self-contained and export only `abix_*`:
 | `libinterface-capi.so` | `abix_interface_*`, `abix_lease_*`, `abix_module_*`            |
 | `libbinary-capi.so`    | `abix_binary_*`                                                |
 
+
+Each capi package also commits an exact `abi/exports.txt`. mcpp applies it as an ELF version script or a Mach-O exported-symbols list, so removing a listed C symbol fails the build. On MSVC the C ABI headers' `__declspec(dllexport)` declarations are authoritative; mcpp uses those and reports that `exports` is ignored for that row.
+
 The C++ layer is stateless by construction:
 
 - `abix.rcu` is a static module with `DomainProxy` / `DomainGuard`; it calls `libstate` through the versioned C ABI.
