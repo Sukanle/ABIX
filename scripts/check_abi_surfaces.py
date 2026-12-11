@@ -28,11 +28,10 @@ CPP_SYMBOL = re.compile(r"^_Z(N|GI|TV|TI|GV)3skl")
 
 # Libraries that must expose only the C ABI.
 CAPI_LIBS = {
-    "libstate.so": ("abix_allocator_",),
+    "libstate.so": ("abix_allocator_", "abix_runtime_"),
     "libinterface-capi.so": ("abix_interface_", "abix_lease_", "abix_module_", "abix_wait_idle"),
     "libbinary-capi.so": ("abix_binary_",),
     "libruntime-capi.so": ("abix_hash_index_", "abix_lookup_", "abix_runtime_slot_pool", "abix_search_abi_version"),
-    "librcu-capi.so": ("abix_runtime_",),
 }
 
 # Domain libraries that still need their C ABI wrapper split out. They are
@@ -43,6 +42,7 @@ PENDING_MIXED: set[str] = set()
 CXX_LIBS = {
     "libinterface.so",
     "libutils.so",
+    "libutils-core.so",
     "libloader.so",
     "libbinary.so",
     "libruntime.so",

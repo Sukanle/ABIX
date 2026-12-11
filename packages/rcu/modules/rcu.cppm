@@ -210,13 +210,7 @@ inline const DomainApiCache &domain_api() noexcept {
 
 class Domain {
 public:
-    static constexpr bool stats_enabled() noexcept {
-#if defined(SKL_ABIX_RCU_ENABLE_STATS) && SKL_ABIX_RCU_ENABLE_STATS
-        return true;
-#else
-        return false;
-#endif
-    }
+    static bool stats_enabled() noexcept { return ::abix_runtime_rcu_stats_enabled() != 0; }
 
     static bool shared_layout_ok() noexcept {
         static const bool ok = [] {

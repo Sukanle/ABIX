@@ -17,7 +17,6 @@ c_standard = "c23"
 [dependencies]
 abix.cabi = { path = "../cabi" }
 abix.config = { path = "../config" }
-abix.rcu-capi = { path = "../rcu-capi" }
 
 [dev-dependencies]
 abix.state = { path = "../state" }

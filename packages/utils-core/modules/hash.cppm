@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-export module skl.abix.utils:hash;
+export module skl.abix.utils.core:hash;
 import std.compat;
 
 export namespace skl::abix {

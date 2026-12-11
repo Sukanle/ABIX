@@ -16,13 +16,15 @@
 
 module;
 #include <stddef.h>
+#include <new>
 #include "SKL/ABIX/CABI/Runtime.h"
+#include "SKL/ABIX/CABI/Allocator.h"
 
 export module skl.abix.rcu.core:domain;
 import skl.abix.conf;
 import std.compat;
 import :deadline;
-import skl.abix.utils;
+import skl.abix.utils.core;
 
 // Optional advancement diagnostics. Off by default: when it is not defined every
 // counter update compiles away (they sit behind `if constexpr`), so the default
@@ -35,6 +37,24 @@ import skl.abix.utils;
 #endif
 
 export namespace skl::abix::rcu::core {
+
+namespace detail {
+
+template<typename T, typename... Args>
+T *create_temporary(Args &&...args) noexcept {
+    void *p = ::abix_allocator_alloc_temporary(sizeof(T), alignof(T));
+    if (p == nullptr) return nullptr;
+    return ::new (p) T{static_cast<Args &&>(args)...};
+}
+
+template<typename T>
+void destroy_temporary(T *p) noexcept {
+    if (p == nullptr) return;
+    p->~T();
+    ::abix_allocator_free_temporary(p);
+}
+
+}   // namespace detail
 
 using ReclaimFn = void (*)(void *object) noexcept;
 
@@ -401,7 +421,7 @@ private:
     // when the node could not be allocated (nothing was queued in that case).
     uint64_t retire_impl(void *object, ReclaimFn reclaim, ReclaimClass cls) noexcept {
         uint64_t current_epoch = utils::load_relaxed(&_epoch.global);
-        auto *r = ::skl::abix::mem::create_temporary<RetiredNode>(object, current_epoch, reclaim, cls, nullptr);
+        auto *r = detail::create_temporary<RetiredNode>(object, current_epoch, reclaim, cls, nullptr);
         if (!r) return 0;
         if constexpr (stats_enabled()) {
             r->retired_at_ns = detail::monotonic_now_ns();
@@ -609,7 +629,7 @@ private:
             RetiredNode *node = batch.head;
             batch.head = node->next;
             if (node->reclaim && node->object) node->reclaim(node->object);
-            ::skl::abix::mem::destroy_temporary(node);
+            detail::destroy_temporary(node);
         }
         --depth;
 

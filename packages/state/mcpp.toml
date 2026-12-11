@@ -2,25 +2,35 @@
 namespace = "abix"
 name = "state"
 version = "0.6.0"
-description = "ABIX process-wide allocator state"
+description = "ABIX process-wide state: allocator and RCU domain"
 license = "Apache-2.0"
 standard = "c++23"
 
+[lib]
+path = "modules/RCU.cppm"
+
 [build]
-sources = ["src/*.cpp"]
+sources = ["modules/*.cppm", "src/*.cpp"]
 c_standard = "c23"
-defines = ["ABIX_ALLOCATOR_BUILDING=1"]
+defines = ["ABIX_ALLOCATOR_BUILDING=1", "ABIX_RUNTIME_BUILDING=1", "SKL_ABIX_RCU_TEST_HOOKS=1"]
 
 [dependencies]
+abix.utils-core = { path = "../utils-core" }
 abix.cabi = { path = "../cabi" }
+abix.macros = { path = "../macros" }
+abix.config = { path = "../config" }
 mics.utils = { path = "../../MICS/packages/utils" }
 
 [dev-dependencies]
 mcpplibs.mtest = "0.11.3"
 
+[features]
+default = []
+stats = { defines = ["SKL_ABIX_RCU_ENABLE_STATS=1"] }
+
 [targets.state]
 kind = "shared"
-exports = ["abix_allocator_*"]
+exports = ["abix_allocator_*", "abix_runtime_*"]
 windows_auto_export = true
 
 [test]

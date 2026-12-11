@@ -91,6 +91,7 @@ typedef struct abix_rcu_thread abix_rcu_thread;
 // Version of this C ABI. A caller that does not understand the returned value
 // must not use the accessors beyond this probe.
 ABIX_RUNTIME_API uint32_t abix_runtime_abi_version(void);
+ABIX_RUNTIME_API uint8_t abix_runtime_rcu_stats_enabled(void);
 
 // The process-wide runtime handle. Never null in a working build; a null return
 // means the support library failed to initialise and the caller must not

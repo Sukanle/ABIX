@@ -20,7 +20,7 @@ module;
 #  include <intrin.h>
 #endif
 
-export module skl.abix.utils:atomic;
+export module skl.abix.utils.core:atomic;
 import std.compat;
 
 #if defined(__clang__) || defined(__GNUC__)

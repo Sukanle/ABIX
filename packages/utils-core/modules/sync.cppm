@@ -27,7 +27,7 @@ module;
 #else
 #endif
 
-export module skl.abix.utils:sync;
+export module skl.abix.utils.core:sync;
 import std.compat;
 
 

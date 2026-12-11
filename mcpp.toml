@@ -17,7 +17,6 @@ members = [
   "packages/model",
   "packages/proxy",
   "packages/rcu",
-  "packages/rcu-capi",
   "packages/rcu-layout-mismatch",
   "packages/rcu-stats",
   "packages/runtime",
@@ -46,6 +45,7 @@ members = [
   "packages/test-anchor",
   "packages/test-support",
   "packages/utils",
+  "packages/utils-core",
 ]
 
 [build]

@@ -1,0 +1,27 @@
+[package]
+namespace = "abix"
+name = "utils-core"
+version = "0.6.0"
+description = "ABIX stateless utility primitives"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/utils-core.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+abix.macros = { path = "../macros" }
+abix.cabi = { path = "../cabi" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.utils-core]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true

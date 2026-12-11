@@ -20,7 +20,6 @@ abix.cabi = { path = "../cabi" }
 abix.config = { path = "../config" }
 abix.utils = { path = "../utils" }
 abix.state = { path = "../state" }
-abix.rcu-capi = { path = "../rcu-capi" }
 mics.utils = { path = "../../MICS/packages/utils" }
 
 [targets.runtime-capi]

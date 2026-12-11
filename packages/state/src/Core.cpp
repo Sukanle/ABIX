@@ -8,7 +8,7 @@ module;
 
 module skl.abix.rcu.core;
 import std.compat;
-import skl.abix.utils;
+import skl.abix.utils.core;
 import skl.abix.conf;
 import skl.mics.utils;
 /*
@@ -273,7 +273,10 @@ skl::abix::rcu::core::Domain &domain_storage() noexcept {
     // The domain is intentionally immortal. Thread-exit TLS destructors may run
     // after ordinary static destruction; releasing a reader slot must never
     // touch a destroyed Domain.
-    static skl::abix::rcu::core::Domain *domain = skl::abix::mem::create<skl::abix::rcu::core::Domain>();
+    static skl::abix::rcu::core::Domain *domain = [] {
+        void *p = ::abix_allocator_alloc(sizeof(skl::abix::rcu::core::Domain), alignof(skl::abix::rcu::core::Domain));
+        return p != nullptr ? ::new (p) skl::abix::rcu::core::Domain() : nullptr;
+    }();
     return *domain;
 }
 
@@ -404,6 +407,10 @@ const abix_domain_api g_domain_api{
 extern "C" {
 
 ABIX_RUNTIME_API uint32_t abix_runtime_abi_version(void) { return g_runtime.abi_version; }
+
+ABIX_RUNTIME_API uint8_t abix_runtime_rcu_stats_enabled(void) {
+    return SKL_ABIX_RCU_ENABLE_STATS ? 1U : 0U;
+}
 
 ABIX_RUNTIME_API abix_runtime *abix_runtime_process(void) { return reinterpret_cast<abix_runtime *>(&g_runtime); }
 

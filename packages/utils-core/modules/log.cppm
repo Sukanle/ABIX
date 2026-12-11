@@ -17,7 +17,7 @@
 module;
 #include <stdarg.h>
 
-export module skl.abix.utils:log;
+export module skl.abix.utils.core:log;
 import std.compat;
 import :atomic;
 
