@@ -3,104 +3,102 @@
 </p>
 
 <p align="center">
-  <strong>把原生 ABI 变成一等、可验证的对象。</strong><br>
-  <sub>用于描述、标识、校验并演进原生二进制接口的 ABI 语义层。</sub>
+  <strong>将原生 ABI 视为一等且可验证的对象。</strong><br>
+  <sub>用于描述、识别、验证及演进原生二进制接口的 ABI 语义层。</sub>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <a href="https://github.com/Sukanle/ABIX/actions/workflows/ci.yml"><img src="https://github.com/Sukanle/ABIX/actions/workflows/ci.yml/badge.svg?branch=devel" alt="CI"></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
-  <img src="https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg" alt="CMake 3.20+">
+  <img src="https://img.shields.io/badge/C%2B%2B-23-00599C.svg" alt="C++23 modules">
+  <img src="https://img.shields.io/badge/build-mcpp-4C8C4A.svg" alt="Built with mcpp">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
   <img src="https://img.shields.io/badge/status-0.6.0-orange.svg" alt="Status: 0.6.0 (unstable)">
 </p>
 
 <p align="center">
-  中文 · <a href="README.md">English</a>
+  <a href="README_ZH.md">中文</a> · English
 </p>
 
 <details>
 <summary>目录</summary>
 
-- [为什么需要 ABIX？](#为什么需要-abix)
-- [一个小例子](#一个小例子)
-- [原生执行，而不是 VM](#原生执行而不是-vm)
-- [ABIX 模型](#abix-模型)
-- [ABIX Interface](#abix-interface)
-- [ABIX IR](#abix-ir)
+- [为何选择 ABIX？](#why-abix)
+- [一个小示例](#a-small-example)
+- [原生实现，非虚拟机](#native-not-a-vm)
+- [ABIX 模型](#the-abix-model)
+- [ABIX 接口](#abix-interface)
+- [ABIX 中间表示](#abix-ir)
 - [AMC](#amc)
-- [自举 (Self-Hosting)](#自举-self-hosting)
-- [架构](#架构)
-- [ABIX 不是什么](#abix-不是什么)
-- [竞品分析](#竞品分析)
-- [生态](#生态)
-- [项目结构](#项目结构)
-- [快速上手](#快速上手)
-- [文档](#文档)
-- [当前状态](#当前状态)
-- [路线图](#路线图)
-- [参与贡献](#参与贡献)
-- [社区](#社区)
-- [许可证](#许可证)
+- [自托管](#self-hosting)
+- [架构](#architecture)
+- [ABIX 不是什么](#what-abix-is-not)
+- [竞争格局](#competitive-landscape)
+- [生态系统](#ecosystem)
+- [项目结构](#project-structure)
+- [入门指南](#getting-started)
+- [文档](#documentation)
+- [当前状态](#current-status)
+- [路线图](#roadmap)
+- [贡献方式](#contributing)
+- [社区](#community)
+- [许可证](#license)
 
 </details>
 
 ---
 
-ABIX 是一个 **ABI 语义层**：用于描述、标识、校验并演进原生二进制接口。它让 ABI 信息变得显式、机器可读，且不依赖某个具体编译器或语言实现。
+ABIX 是一个**ABI 语义层**，用于描述、识别、验证及演进原生二进制接口。它使 ABI 信息变得明确且可被机器读取，且不受特定编译器或语言实现的限制。
 
 ```mermaid
 graph TD
-    A[原生生态<br>C / C++ / Rust / Zig / ...] --> B[AMC<br>ABI 工具链]
+    A[Native Ecosystem<br>C / C++ / Rust / Zig / ...] --> B[AMC<br>ABI Toolchain]
     B --> C[ABIX IR]
     C --> D[.abix]
-    C --> E[工具链]
-    C --> F[运行时]
-    D --> G[ABI 校验<br>ABI diff / 分析<br>代码生成]
-    F --> H[原生绑定<br>原生执行<br>ABI 适配]
+    C --> E[Tooling]
+    C --> F[Runtime]
+    D --> G[ABI verification<br>ABI diff / analysis<br>Code generation]
+    F --> H[Native binding<br>Native execution<br>ABI adaptation]
 ```
 
-ABIX 目前以 **C++ 作为第一个宿主语言**实现；Rust provider 与 Zig backend 由 AMC 工具链交付，ABI 模型本身保持语言无关。
+目前，ABIX 以**C++ 作为其首要宿主语言**实现；Rust 提供程序与 Zig 后端则由 AMC 工具链提供，而 ABI 模型本身也被设计为与具体语言无关。
 
----
+## 为何选择 ABIX？
 
-## 为什么需要 ABIX？
+在原生软件中，ABI 通常是编译器、目标平台、调用约定、数据布局、CRT、链接器、二进制格式以及语言实现共同作用的结果。虽然它确实存在，但很难将其视为独立的对象来进行检查、比较、验证以及复用。
 
-在原生软件里，ABI 通常是编译器、目标平台、调用约定、数据布局、CRT、链接器、二进制格式和语言实现共同作用下的**隐式结果**。它确实存在，却难以被检查、比较、验证，也难以作为独立 artifact 复用。
-
-ABIX 让它显式化：
+ABIX 则将其明确化：
 
 ```mermaid
 graph TD
-    subgraph 传统
-        A1[源码] --> A2[编译器] --> A3[二进制] --> A4[ABI 隐式存在]
+    subgraph Traditional
+        A1[Source] --> A2[Compiler] --> A3[Binary] --> A4[ABI exists implicitly]
     end
     subgraph ABIX
-        B1[源码 / 二进制] --> B2[AMC] --> B3[ABIX IR] --> B4[.abix] --> B5[ABI 成为显式对象]
+        B1[Source / Binary] --> B2[AMC] --> B3[ABIX IR] --> B4[.abix] --> B5[ABI is an explicit object]
     end
 ```
 
-一旦 ABI 成为对象，它就能贯穿整个工具链：
+一旦 ABI 成为一种对象，便可以在整个工具链中加以使用：
 
 ```mermaid
 graph TD
-    A[ABIX] --> B[构建]
+    A[ABIX] --> B[Build]
     A --> C[CI]
-    A --> D[运行时]
-    B --> E[包管理]
-    C --> F[ABI Diff 兼容性校验]
-    D --> G[原生绑定 / ABI 适配]
-    E --> H[开发者工具]
+    A --> D[Runtime]
+    B --> E[Package Manager]
+    C --> F[ABI Diff Verification]
+    D --> G[Native Binding / Adaptation]
+    E --> H[Developer Tools]
     F --> H
     G --> H
 ```
 
 ---
 
-## 一个小例子
+## 简单示例
 
-假设某个库导出：
+假设某个库公开了如下内容：
 
 ```cpp
 struct Foo {
@@ -111,7 +109,7 @@ struct Foo {
 int add(int a, int b);
 ```
 
-原生 ABI 远不止源码声明本身：
+原生 ABI 的内容比源代码中的声明更为丰富：
 
 ```mermaid
 graph TD
@@ -127,7 +125,7 @@ graph TD
     add --> A5[ABI identity]
 ```
 
-ABIX 把这些 ABI 事实记录为机器可读模型，于是 ABI 变化可以被直接观察，而不是等到加载二进制时才崩溃(输出为示意)：
+ABIX 会将这些信息记录在机器可读的模型中，因此 ABI 的变更会直接显现出来，而不会在加载二进制文件后导致程序崩溃（示例输出如下）：
 
 ```text
 $ amc diff foo-v1.abix foo-v2.abix
@@ -145,56 +143,52 @@ LayoutHash
 Result: incompatible
 ```
 
-可直接运行、可复制的 C++ → ABIX → Rust/Zig 工程见 [`example/cross_language/`](example/cross_language/)。它构建一个原生库，并让 C++、Rust、Zig 三个消费者使用同一份 `.abix` 运行。
+如需查看一个可运行、支持 C++ → ABIX → Rust/Zig 语言互转的项目，可参阅 [`example/cross_language/`](example/cross_language/)。该项目会构建一个原生库，让 C++、Rust 和 Zig 编写的程序都能使用同一个 `.abix` 构建产物运行。
 
----
+## 原生实现，非虚拟机
 
-## 原生执行，而不是 VM
-
-ABIX 不是虚拟机、不是 RPC 框架、也不是通用对象运行时。对一个兼容的原生函数，期望的执行路径是：
+ABIX 并非虚拟机、RPC 框架，也不是通用的对象运行时。对于兼容的原生函数，其预定的执行路径如下：
 
 ```mermaid
 graph TD
-    A[应用] -->|原生调用| B[原生二进制]
+    A[Application] -->|native call| B[Native Binary]
 ```
 
-ABIX 可以参与 **发现 / 校验 / 标识 / 绑定 / 适配**，但不会持续解释或分派兼容调用。
+ABIX 可以参与**发现 / 验证 / 识别 / 绑定 / 适配**流程，但不会持续地对兼容的调用进行解释或分发。
 
-> **动态建立 ABI 关系，然后走原生 ABI 执行。**
+> **动态建立 ABI 关系，随后通过原生 ABI 进行执行。**
 
 ---
 
 ## ABIX 模型
 
-ABIX 围绕少量概念展开：
+ABIX 以少量核心概念为核心：
 
 ```mermaid
 graph TD
-    A[ABIX] --> B[ABI 语义模型]
-    B --> C[类型]
-    B --> D[函数]
-    B --> E[模块]
-    C --> F[布局]
-    D --> G[参数]
+    A[ABIX] --> B[ABI Semantic Model]
+    B --> C[Type]
+    B --> D[Function]
+    B --> E[Module]
+    C --> F[Layout]
+    D --> G[Parameters]
     E --> H[Target / ABI]
     F --> I[Type Identity]
     F --> J[Layout Identity]
 ```
 
-该模型描述的是既有的原生二进制契约，而不是用一套新的通用运行时类型系统去取代 C++ / Rust / C。
+该模型用于描述现有的原生二进制 contract。它并不会用一种全新的通用运行时类型系统来取代 C++、Rust 或 C 语言。
 
-类型身份是 128 位 `TypeID`；布局身份是独立的 `LayoutHash`；模块级 artifact 身份是 `ABIHash`。接口身份是独立的 `InterfaceId`，见下一节。详见 [ABI 身份与兼容性](docs/architecture/compatibility_zh.md)。
+类型标识是一个 128 位的 `TypeID`；布局标识则是另一个独立的 `LayoutHash`；模块级 artifact 标识即为 `ABIHash`。接口标识也是独立的 `InterfaceId`，相关内容将在下一节中介绍。更多信息请参阅 [ABI 标识与兼容性](docs/architecture/compatibility.md)。
 
----
+## ABIX 接口
 
-## ABIX Interface
+ABIX 还提供了一层**接口契约层**，用于在共享库与不同编程语言之间实现无侵入式的多态性。提供方类型本身绝不会被修改：由生成器生成的适配器会将对象句柄作为首个参数接收，而消费者则会在绑定时一次性确定稳定的接口槽位。
 
-ABIX 还提供**接口契约层**，用于跨共享库、跨语言的**非侵入式多态**。实现方类型不被修改：生成的适配器以对象句柄为第一个参数，消费端在绑定期一次性解析稳定槽位。
-
-- **接口身份** 是接口名、版本与有序方法签名的内容哈希；它与 `TypeID` / `LayoutHash` / `ABIHash` 相互独立，也从不参与它们的计算。
-- **方法身份** 是 `(interface_id, slot)`；`bind()` 会校验记录的方法签名，不匹配时返回 `signature_mismatch`，而不是调用不兼容的适配器。
-- **静态与动态发现**：进程内 `InterfaceRegistry`、带租约的插件 module manifest，以及用于跨模块所有权的 Owner ABI。
-- **代理**：`UniqueInterfaceProxy<Traits>` 把契约变成 `shape.area()`；一次 `bind()` 之后就是普通原生间接调用。
+- **接口标识**是对接口名称、版本以及有序方法签名计算得出的内容哈希值。它与 `TypeID` / `LayoutHash` / `ABIHash` 是相互独立的，且绝不会为这些机制提供输入数据。
+- **方法标识**即为 `(interface_id, slot)`；`bind()` 会验证记录下来的方法签名，若不匹配则直接返回 `signature_mismatch`，而不会尝试调用不兼容的适配器。
+- **静态与动态发现机制**：包括进程内的 `InterfaceRegistry`、带有插件 lease 信息的模块 manifest，以及用于实现跨模块所有权的 Owner ABI。
+- **代理机制**：`UniqueInterfaceProxy<Traits>` 会将一个契约转换为 `shape.area()` 形式；经过一次 `bind()` 处理后，该调用便转化为原生的间接调用。
 
 ```cpp
 using namespace skl::abix::poly;
@@ -218,485 +212,439 @@ public:
     int area() const noexcept { return this->template call<int (*)(const void *)>(ShapeTraits::slots.area); }
 };
 
-Shape shape(registry, &square, square_id);   // i32 / registry / square / square_id 由 provider 提供
-int area = shape.area();                     // 普通原生间接调用
+Shape shape(registry, &square, square_id);   // i32 / registry / square / square_id come from the provider
+int area = shape.area();                     // plain native indirect call
 ```
 
-契约、代理、发现、租约与 Owner ABI 的完整 API 见 [`docs/abix/interface_zh.md`](docs/abix/interface_zh.md)。
+如需了解关于契约、代理、发现机制、lease 以及 Owner ABI 的相关 API，可参阅 [`docs/abix/interface.md`](docs/abix/interface.md)。
 
 ---
 
 ## ABIX IR
 
-ABIX 中间表示是语言工具与运行时共享的统一表示：
+ABIX 中间表示形式是语言工具链与运行时所共用的统一表示方式：
 
 ```mermaid
 graph TD
-    A[语言 AST] --> B[语言适配层]
+    A[Language AST] --> B[Language Adapter]
     B --> C[ABIX IR]
     C --> D[.abix]
-    C --> E[代码生成]
-    C --> F[ABI 分析]
-    C --> G[运行时绑定]
+    C --> E[Code generation]
+    C --> F[ABI analysis]
+    C --> G[Runtime binding]
 ```
 
-IR 关注 ABI 语义，而非源码级实现细节。其序列化形式即 `.abix`：
+该中间表示侧重于 ABI 语义，而非源代码层面的细节。其序列化后的结果即为 `.abix` 格式的文件：
 
-- [`docs/abix/abix_zh.md`](docs/abix/abix_zh.md) — 规范化的 `.abix` artifact
-- [`docs/abic/abic_zh.md`](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic_zh.md) — `.abic.toml` 构建配置（AMC 仓库）
-- [`docs/abix/metadata_modes_zh.md`](docs/abix/metadata_modes_zh.md) — 三种 metadata 模式
-- [`docs/abix/interface_zh.md`](docs/abix/interface_zh.md) — ABIX Interface 层 (非侵入式多态)
-- [`docs/abix/std_zh.md`](docs/abix/std_zh.md) — ABIX-STD 跨语言 ABI 原语
-- [`docs/abix/wasm-profile_zh.md`](docs/abix/wasm-profile_zh.md) — WASM 投影 profile；受限 profile，不是 32 位 target
+- [`docs/abix/abix.md`](docs/abix/abix.md) — 标准的 `.abix` 格式文件
+- [`docs/abic/abic.md`](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic.md) — AMC 仓库中的 `.abic.toml` 构建配置文件
+- [`docs/abix/metadata_modes.md`](docs/abix/metadata_modes.md) — 三种元数据模式
+- [`docs/abix/interface.md`](docs/abix/interface.md) — ABIX 接口层（非侵入式多态机制）
+- [`docs/abix/std.md`](docs/abix/std.md) — ABIX-STD 跨语言 ABI 原语
+- [`docs/abix/wasm-profile.md`](docs/abix/wasm-profile.md) — WASM 投影 profile；属于受限型 profile，而非针对 32 位目标的 profile
 
 ---
 
 ## AMC
 
-**AMC — ABI Meta Compiler** 是工具链入口。
+**AMC — ABI Meta Compiler** 是该工具链的入口。
 
 ```mermaid
 graph TD
-    A[AMC] --> B[解析]
-    A --> C[生成]
-    A --> D[分析]
+    A[AMC] --> B[Parse]
+    A --> C[Generate]
+    A --> D[Analyze]
     B --> E[ABIX IR]
     C --> E
     D --> E
 ```
 
-典型用法：
+典型工作流程如下：
 
 ```bash
-# 从源码构建 ABI metadata
+# Build ABI metadata from sources
 amc build -c package.abic.toml -B build
 
-# 查看 / 查询
+# Inspect / query
 amc inspect build/build/package.abix
 amc query  build/build/package.abix --type Foo --layout
 amc context build/build/package.abix --format llm
 
-# 对比、校验与生成
+# Compare, verify and generate
 amc diff  v1.abix v2.abix
 amc verify -c package.abic.toml -B build
 amc generate build/build/package.abix -l rust -o gen/
 ```
 
-AMC 是可扩展工具链而非语言专用编译器：前端从语言 AST 提取 ABI，ABIX IR 始终是统一表示。`amc-cpp` 前端/后端链接 Clang/LLVM；`amc-rust` 提供 Rust provider (frontend + backend)，`amc-zig` 是 backend-only 投影；`amc-dump`、可选的 LLDB 插件与 `amc-mcp` 把同一份 artifact 暴露给调试器与 AI Agent。详见 AMC 仓库的 [`docs/amc/amc_zh.md`](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc_zh.md)。
+AMC 是一个可扩展的工具链，而非针对特定语言的编译器：前端工具会从语言的抽象语法树中提取 ABI，而 ABIX IR 则作为通用的表示形式。`amc-cpp` 前端/后端组件与 Clang/LLVM 相关联；`amc-rust` 提供了基于 Rust 的实现（包含前端与后端）；而 `amc-zig` 仅作为后端实现存在。此外，可选的 LLDB 插件 `amc-dump` 以及 `amc-mcp` 能够向调试器与 AI 智能体输出相同的输出结果。更多详情请参阅 AMC 仓库中的 [`docs/amc/amc.md`](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc.md)。
 
----
+## 自主托管
 
-## 自举 (Self-Hosting)
-
-ABIX 0.1.0 对自身公开 ABI 是自举的：用自己的模型描述自己的公开 ABI，并用它构建和校验下一个版本。
+ABIX 0.1.0 能够对其自身的公共 ABI 进行自主托管：它使用自身的模型来描述该公共 ABI，并以此为基础构建与验证后续版本。
 
 ```mermaid
 graph TD
-    A[ABIX 0.1.0] --> B[描述自身]
-    B --> C[校验 / 绑定]
-    C --> D[构建下一个 ABI]
+    A[ABIX 0.1.0] --> B[Describe itself]
+    B --> C[Verify / Bind]
+    C --> D[Build next ABI]
     D --> E[ABIX 0.1.x]
-    E -->|描述自身| E
+    E -->|describes itself| E
 ```
 
-这把**稳定的 bootstrap ABI** 与**内部实现**(运行时内部结构、数据结构、同步、缓存) 分离开，使实现可以演进，而对外契约始终显式、可验证。详见 [`docs/getting-started/self-hosting_zh.md`](docs/getting-started/self-hosting_zh.md)。
-
----
+这样一来，**稳定的引导 ABI** 便与**内部实现**（运行时内部机制、数据结构、同步机制及缓存等）分离开来，从而使实现部分能够不断演进，同时保持其外部契约的明确性。详情请参阅 [`docs/getting-started/self-hosting.md`](docs/getting-started/self-hosting.md)。
 
 ## 架构
 
 ```mermaid
 graph TD
-    A[语言生态<br>C / C++ / Rust / Zig / ...] --> B[AMC<br>ABI 工具链 / Driver]
-    B --> C[ABIX IR<br>ABI 语义表示]
+    A[Language Ecosystem<br>C / C++ / Rust / Zig / ...] --> B[AMC<br>ABI Toolchain / Driver]
+    B --> C[ABIX IR<br>ABI Semantic Representation]
     C --> D[.abix<br>ABI Artifact]
-    C --> E[ABIX Runtime<br>原生绑定]
+    C --> E[ABIX Runtime<br>Native Binding]
     D --> F[CI]
-    D --> G[包管理]
-    D --> H[工具]
-    E --> I[原生二进制]
+    D --> G[Package Manager]
+    D --> H[Tools]
+    E --> I[Native Binary]
 ```
 
-核心架构原则：
+核心架构原则如下：
 
-> **ABI 事实只能有一个来源。** 运行时可以使用 ABI 模型的投影，但不得自行重新定义 ABI 语义。
+> **必须存在唯一的 ABI 真实来源。** 运行时虽可使用 ABI 模型的投影版本，但绝不可自行重新定义 ABI 的语义。
 
-ABIX runtime 是 `libabix-runtime` 聚合目标（`ABIX::runtime`）下的一组小型共享库：`libabix-runtime-rcu` 持有 RCU Domain、读者注册表和模块实例计数器；`libabix-runtime-pool` 持有 hash-index 缓冲回收池；`libabix-runtime-search` 持有编译期 hash-index build/lookup；`libabix-binary` 持有编译期 ELF / Mach-O / PE parser。类型、模板、`constexpr` 身份和热路径仍以头文件提供。每个 DLL 边界要么是状态所有者，要么是版本化 C ABI，因此两个 `-fvisibility=hidden` 的 DSO 能共享同一个 Domain，而不必把整个库变成 DLL。AMC 工具链拥有 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact 库，确保所有 AMC 消费者共享唯一的 `.abix` / Metadata Region parser。运行时各层保持独立：ABI 模型与 metadata 投影、原生 DLL 绑定与 RCU 生命周期、接口契约层。
+mcpp 分支维护一个进程级状态所有者以及四个稳定的 C ABI 库：
 
----
+| C ABI 组件             | 所属包                | 管理对象                                                |
+| ---------------------- | --------------------- | ------------------------------------------------------- |
+| `libstate.so`          | `abix.state`          | 分配器及 RCU 域（`abix_allocator_*`, `abix_runtime_*`） |
+| `libruntime-capi.so`   | `abix.runtime-capi`   | hash-index 的构建/查询功能以及 slot pool                |
+| `libinterface-capi.so` | `abix.interface-capi` | interface catalog、lease 管理及 discovery               |
+| `libbinary-capi.so`    | `abix.binary-capi`    | ELF / Mach-O / PE 解析器                                |
+
+C++ 层由多个按领域划分的模块组成，并非另一种 ABI：`abix.rcu` 是一个无状态的 `DomainProxy` handle，`abix.proxy` 负责管理纯粹的 View/Ref/Proxy 机制及 `find_expected` 层，而 `abix.utils-core` / `abix.utils` 则把无状态基础原语与 allocator 相关的 mem/owned text 分开。类型、模板以及 `constexpr` 标识符均保留在各个模块中；仅有 C ABI 库会跨越稳定的二进制边界。AMC 工具链负责管理 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` 这些组件库，因此所有 AMC 用户都会共享同一个 `.abix` / Metadata Region 解析器。
 
 ## ABIX 不是什么
 
-| 系统          | ABIX 的边界                       |
-| ------------- | --------------------------------- |
-| VM / 解释器   | 兼容调用保持原生                  |
-| RPC 框架      | 不需要网络传输                    |
-| 通用对象模型  | 不定义新的对象宇宙                |
-| 调试信息格式  | ABI 语义与源码/调试信息分离       |
-| C ABI wrapper | 不要求把所有接口退化为 `void*`    |
-| 编译器替代品  | AMC 建立在既有语言/编译器生态之上 |
-| 纯反射系统    | ABI 身份与兼容性是一等公民        |
+| 系统类型         | ABIX 的边界定义                              |
+| ---------------- | -------------------------------------------- |
+| 虚拟机 / 解释器  | 兼容的调用仍以原生方式执行                   |
+| RPC 框架         | 无需任何网络传输机制                         |
+| 通用对象模型     | 不会定义新的对象体系                         |
+| 调试信息格式     | ABI 语义与源代码及调试信息相互独立           |
+| C ABI 封装层     | 不会将所有接口都简化为 `void*`               |
+| 编译器替代品     | AMC 是在现有的语言及编译器生态体系之上构建的 |
+| 仅支持反射的系统 | ABI 的身份识别与兼容性被视为核心要素         |
 
-ABIX 与既有编译器、链接器、调试器、构建系统和语言生态并存，而不是取代它们。
+ABIX 是在现有的编译器、链接器、调试器、构建系统以及语言生态体系旁协同工作，而非取代它们。
 
----
+## 市场竞争格局
 
-## 竞品分析
+ABIX 并没有完全对等的直接竞争对手。它所解决的问题分散在多个领域，包括 ABI 分析（libabigail）、包管理（Conan、vcpkg）、FFI（bindgen）、组件模型（COM、Wasm Component Model）、RPC/IDL（gRPC/Protobuf）以及构建系统（CMake/Bazel）。ABIX 将这些原有的二进制生命周期功能统一到了同一个 ABI/IR 框架之下。
 
-ABIX 没有单一的一对一竞品。它要解决的问题分散在 ABI 分析(libabigail)、包管理(Conan、vcpkg)、FFI(bindgen)、组件模型(COM、Wasm Component Model)、RPC/IDL(gRPC/Protobuf)和构建系统(CMake/Bazel)等不同项目中。ABIX 的价值在于把这些分散的原生二进制生命周期能力统一到一个 ABI/IR 上。
+| 其他工具的解决方案   | ABIX 的新增功能                 |
+| -------------------- | ------------------------------- |
+| ABI 分析/差异对比    | ABI IR、contract 机制及验证功能 |
+| 包管理/构建系统      | 将 ABI 元数据视为一级对象       |
+| 以源代码为导向的 FFI | 以二进制文件为导向的绑定机制    |
+| 线路级 contract      | 原生二进制边界的语义定义        |
 
-| 别人解决什么    | ABIX 增加什么                    |
-| --------------- | -------------------------------- |
-| ABI 分析 / diff | ABI IR / contract / verification |
-| 包管理 / 构建   | ABI metadata 作为一等公民        |
-| 源码导向的 FFI  | 二进制导向的绑定                 |
-| 线级协议        | 原生二进制边界语义               |
+如需详细分析，请参阅 [docs/development/competitors.md](docs/development/competitors.md)。
 
-详细分析见 [docs/development/competitors_zh.md](docs/development/competitors_zh.md)。
+## 生态系统
 
----
+ABIX 被设计为一个用于实现原生二进制代码互操作的开放基础框架。
 
-## 生态
+AMC 为 ABIX 提供相关工具，而更高层次的应用程序则可在以下领域独立开发：
 
-ABIX 被设计为原生二进制互操作的开放基础层。
-
-AMC 围绕 ABIX 提供工具链，更高层次的应用可以独立构建，覆盖：
-
-- ABI 治理与 CI
-- 跨语言互操作
+- ABI 管理与持续集成
+- 跨语言互操作性
 - 原生插件系统
-- 包与二进制管理
+- 包与二进制文件管理
 - IDE 与 LSP 集成
 - AI 辅助开发
-- Robotics 与运行时系统
+- 机器人技术及运行时系统
 
-项目致力于支持社区驱动和商业采用，同时保持核心 ABI 技术广泛可复用和可互操作。
+该项目的目标是同时支持由社区推动的应用以及商业化应用，同时确保核心 ABI 技术具备广泛的复用性与互操作性。
 
-详见 [docs/ecosystem/ecosystem_zh.md](docs/ecosystem/ecosystem_zh.md)。项目可持续性见 [docs/ecosystem/sustainability_zh.md](docs/ecosystem/sustainability_zh.md)。
-
----
+详情请参阅 [docs/ecosystem/ecosystem.md](docs/ecosystem/ecosystem.md)。关于项目的可持续性发展，可参阅 [docs/ecosystem/sustainability.md](docs/ecosystem/sustainability.md)。
 
 ## 项目结构
 
 ```text
-ABIX
-├── SKL/ABIX/                  纯头文件 ABI 模型与运行时
-│   ├── Model/             Model.h ABI.h Bootstrap.h Map.h Compat.h
-│   ├── Metadata/          Metadata.h Registry.h Descriptor.h
-│   ├── Runtime/           Runtime.h Registry.h Type.h TypeSig.h Search.h Function.h
-│   ├── Interface/         Contract.h Proxy.h Registry.h Ref.h Module.h ...
-│   ├── DLL/               DLL.h Object.h Function.h FnSig.h Export.h *Ptr.h
-│   ├── RCU/               RCU.h Config.h Domain.h Deadline.h
-│   ├── Bridge/            Bridge.h Adapter.h Refl.h MICS.h
-│   ├── Binary/            BinaryImage.h ELF.h MachO.h PE.h
-│   ├── STD/               String.h Span.h Optional.h Result.h Callback.h
-│   └── Util/              Util.h Config.h Log.h Atomic.h Hash.h Array.h Mem.h
-├── test/                  Catch2 测试，按模块分组（core/model/dll/interface/rcu/error/logging/std）
-├── bench/                 Google Benchmark 基准，按模块分组（core/abix/ebr）+ chrono 探针
-├── dlls/                  跨 DLL 测试插件与 fixture
-├── tools/                 MCP demo、token 成本与测试运行脚本
-├── scripts/               开发脚本 (git hooks、Markdown 重排)
-├── src/                   自举 ABI 输入
-├── docs/                  规范、指南、API、架构、AI、基准
-└── MICS/                  反射子模块 (MICS / HLMD)
+ABIX (mcpp branch)
+├── packages/              C++23 module packages
+│   ├── cabi/              C23 C ABI headers
+│   ├── macros/            macro-only header
+│   ├── config/            compile-time constants
+│   ├── utils-core/        atomics, hash, log, sync (stateless)
+│   ├── utils/             allocator-aware mem / owned text; re-exports utils-core
+│   ├── state/             allocator + RCU domain; C ABI state owner
+│   ├── rcu/               stateless DomainProxy / DomainGuard handle
+│   ├── error/             Status / ErrorCode
+│   ├── std/               freestanding data types
+│   ├── model/             ABI model and canonical encodings
+│   ├── metadata/          metadata descriptors and registries
+│   ├── loader/            OS module loader
+│   ├── lifetime/          lifetime policies
+│   ├── runtime/           runtime types and C++ wrappers
+│   ├── runtime-capi/      hash-index / lookup / slot-pool C ABI
+│   ├── proxy/             View / Ref / Proxy / DomainProxy / find_expected
+│   ├── interface/         interface lifecycle C++ modules
+│   ├── interface-capi/    interface lifecycle C ABI
+│   ├── dll/               dynamic library lifecycle
+│   ├── binary/            binary image model
+│   ├── binary-capi/       binary parser C ABI
+│   ├── bridge/            MICS reflection bridge
+│   ├── abix/              umbrella module
+│   ├── plugins/           19 shared plugin fixtures
+│   ├── test-support/      shared test helpers
+│   └── test-anchor/       builds plugin fixtures for tests
+├── docs/                  specification, guides, API, architecture
+├── memory/                migration notes
+├── scripts/               ABI surface checks and utilities
+└── MICS/                  reflection submodule
 ```
 
 ---
 
-## 快速上手
+## 入门指南
 
-### 依赖
+### 需求条件
 
-- C++17 或更高
-- CMake 3.20+ 与 Ninja
-- Python 3（ABIX package/runtime 测试）
-- 受支持的原生工具链
+- C++23 模块功能
+- [mcpp](https://github.com/mcpp-community/mcpp)
+- 一个受支持的 native toolchain（Linux/macOS 上的 GCC 或 Clang，Windows 上的 MSVC 或 clang-cl）
+- 用于插件固定代码及生成源文件的 Python 3
 
-独立的 [AMC 工程](https://github.com/Sukanle/AMC) 额外需要 LLVM/Clang (`clang-cpp`)、fmt、toml++、Python、可选的 Rust/Zig 跨语言 provider，以及用于 Aue 一致性原型的 Lua 5.4。
-
-> **平台支持：** 支持 Linux、macOS 与 **Windows**。Windows 上使用 MSYS2 UCRT64 工具链 (GCC 或 Clang) 构建；见 [`CONTRIBUTING.md`](CONTRIBUTING.md#windows-msys2-ucrt64)。macOS 上 Homebrew LLVM 是 keg-only，构建 AMC 时请传 `-DCMAKE_PREFIX_PATH="$(brew --prefix llvm)"`。
+独立的 [AMC 项目](https://github.com/Sukanle/AMC) 还需要 LLVM/Clang、fmt、toml++、Python，如需跨语言提供程序，还可选择使用 Rust/Zig。
 
 ### 构建
 
 ```bash
 git clone <repository>
 cd ABIX
-cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
-cmake --build build/Release --parallel
-ctest --test-dir build/Release --output-on-failure
+mcpp build
+mcpp test
+```
+
+单个包形式：
+
+```bash
+mcpp build -p abix.runtime
+mcpp test -p abix.dll
 ```
 
 ### AMC
 
-AMC 是独立仓库：<https://github.com/Sukanle/AMC>。它使用已安装的 ABIX runtime package（或自动把 ABIX 拉取到自己的 `dependencies/` 目录）。ABIX 根工程既不包含也不构建 AMC。
+AMC 是一个独立的代码仓库：<https://github.com/Sukanle/AMC>。它依赖已安装的 ABIX 运行时包（或自动将其下载到自身的 `dependencies/` 目录中）。ABIX 的根目录既不包含 AMC 的代码，也不负责其构建。
 
-### Runtime 构建契约：无异常、无 RTTI
+### 运行时构建契约：无异常，无 RTTI
 
-ABIX runtime 以**显式控制流层**构建：
+ABIX 运行时被设计为**显式控制流层**：
 
-- ABIX 自身的 runtime 测试和 DLL 插件默认使用 `-fno-exceptions -fno-rtti` 编译（`ABIX_RUNTIME_NO_EXCEPTIONS=ON`、`ABIX_RUNTIME_NO_RTTI=ON`；MSVC 为 `/EHs-c- /GR-`）。
-- ABIX 头文件不使用 `throw` / `catch`、`dynamic_cast` 或 `typeid`。失败通过 `CallError` / 状态值返回，日志只是可选的诊断 sink。
-- 因此 ABIX runtime 目标不携带 C++ 异常 landing pad 或 RTTI 元数据：控制流显式，runtime 路径上没有异常/RTTI 机制。测试可执行文件仍会链接 Catch2，Catch2 自身可能带有 RTTI/异常元数据；这属于测试框架开销，不是 ABIX runtime 代码。
-- **AMC 不同。** AMC 是 LLVM/Clang/fmt/toml++ 工具链，默认保留 C++ 异常和 RTTI；它的 `try/catch` 错误处理与 LLVM 集成不属于无异常 runtime 契约。
-- `ABIX::runtime` 是“两个状态所有者小型支持库 + 头文件”的聚合目标，不会向消费者强制传播编译选项。无异常/无 RTTI 契约由 ABIX 自身的构建目标保证；宿主应用可以自行选择策略。
-- 公共运行时头使用 `SKL/ABIX/Util/Atomic.h` 而不是 `std::atomic`；可选的 `BinaryImage` 头使用 MICS 容器和自持有的 `Text` 类型，而不是 `std::string` / `std::vector`。普通 `new` / `delete` 只有显式链接仅静态的 `abix-new-bridge` 目标才会改走 ABIX allocator；强制部署要求见 [`docs/abix/new-bridge_zh.md`](docs/abix/new-bridge_zh.md)。
+- ABIX 自身的运行时测试及 DLL 插件默认使用 `-fno-exceptions -fno-rtti` 进行编译（`ABIX_RUNTIME_NO_EXCEPTIONS=ON`、`ABIX_RUNTIME_NO_RTTI=ON`；MSVC 使用 `/EHs-c- /GR-`）。
+- ABIX 的头文件不使用 `throw` / `catch`、`dynamic_cast` 或 `typeid`。错误会通过 `CallError` 和状态值返回，日志记录仅为可选的诊断手段。
+- 因此，ABIX 运行时的目标文件不包含 C++ 异常处理机制或 RTTI 元数据：控制流是显式的，运行时路径上不存在异常/RTTI 相关机制。测试可执行文件仍会链接 Catch2，后者可能包含自身的 RTTI/异常元数据；这只是测试框架的额外开销，而非 ABIX 运行时代码的一部分。
+- **AMC 则有所不同**。AMC 基于 LLVM/Clang/fmt/toml++ 工具链，且默认启用 C++ 异常和 RTTI；其 `try/catch` 错误处理机制及 LLVM 集成并不属于“无异常”运行时契约的范畴。
+- 只有 `abix.state` 以及各领域专用的 `*-capi` 库才是进程级状态的所有者；C++ 模块不会强制要求消费者使用特定的编译标志。ABIX 自身的构建目标需遵循“无异常/无 RTTI”契约，而宿主应用程序则可自行选择策略。
+- 公开的运行时头文件使用 `SKL/ABIX/Util/Atomic.h` 而非 `std::atomic`，可选的 `BinaryImage` 头文件则使用 MICS 容器以及自定义的 `Text` 类型，而非 `std::string` / `std::vector`。普通的 `new` / `delete` 仅会在可选的、仅支持静态链接的 `abix-new-bridge` 目标中被重定向；其强制部署要求详见 [`docs/abix/new-bridge.md`](docs/abix/new-bridge.md)。
 
-这就是 ABIX 的**无额外开销 / 显式控制流契约**：runtime 失败是普通返回值，而不是隐藏的栈展开路径。
+这就是 ABIX 的**“无额外开销/显式控制流契约”**：运行时错误表现为普通的返回值，而非隐藏的异常处理路径。
 
-只有在调试或集成必须启用这些特性的工具链时，才将 `ABIX_RUNTIME_NO_EXCEPTIONS=OFF` 或 `ABIX_RUNTIME_NO_RTTI=OFF`；这会主动削弱 ABIX runtime 契约。
+仅在调试或集成需要这些功能的工具链时才设置 `ABIX_RUNTIME_NO_EXCEPTIONS=OFF` 或 `ABIX_RUNTIME_NO_RTTI=OFF`；刻意这样做会削弱 ABIX 运行时契约的约束力。
 
-### 旧 CMake 包（main 分支）
+### mcpp 分支中的包结构
 
-安装 runtime-only ABIX 包，并用 `find_package(ABIX CONFIG REQUIRED)` 消费：
+ABIX 由多个 C++23 模块包组成。宿主程序需要链接所需的模块，以及负责管理进程状态的 C ABI 库：
 
-```bash
-cmake -B build/runtime -DABIX_BUILD_RUNTIME_ONLY=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build/runtime --parallel
-cmake --install build/runtime --prefix /opt/abix-runtime
+```toml
+[dependencies]
+abix.abix = { path = "packages/abix" }        # umbrella: dll, runtime, interface, proxy
+abix.proxy = { path = "packages/proxy" }     # View / Ref / Proxy / DomainProxy
+abix.state = { path = "packages/state" }     # allocator + RCU domain
 ```
 
-```cmake
-find_package(ABIX 0.6.0 CONFIG REQUIRED COMPONENTS runtime)
+C ABI 相关的产物是自包含的，仅导出 `abix_*`：
 
-add_executable(app main.cpp)
-target_link_libraries(app PRIVATE ABIX::runtime)
-```
+| 产物                   | 导出内容                                                       |
+| ---------------------- | -------------------------------------------------------------- |
+| `libstate.so`          | `abix_allocator_*`、`abix_runtime_*`                           |
+| `libruntime-capi.so`   | `abix_hash_index_*`、`abix_lookup_*`、`abix_runtime_slot_pool` |
+| `libinterface-capi.so` | `abix_interface_*`、`abix_lease_*`、`abix_module_*`            |
+| `libbinary-capi.so`    | `abix_binary_*`                                                |
 
-包会安装 `SKL/ABIX`、MICS/HLMD 和 CMake 包，不需要 AMC、LLVM/Clang、fmt 或静态库。`ABIX::ABIX` 是 runtime 的便利聚合目标。
+C++ 层在设计上为无状态结构：
 
-> **v0.6.0 兼容性：** 这是超大重构版本。内部 ABI 改为打包的 `0.3.0`/`0.2.0`/`0.1.0` 值，runtime-side 支持库统一到 `.so.3`（包括 `libabix-binary` 与 `libabix-interface-abi`），C ABI 头统一到 `SKL/ABIX/CABI/`；所有消费者、插件与生成代码宿主必须重新编译。`0.6.x` 之外的请求会被拒绝。`.abix` 容器仍为 `400000`，但 ABIX table format 与 module manifest 从裸 `1` 改为打包的 `0.1.0`（`100000`），生成的 table/manifest 必须使用宏。已发布的 `_v1` C ABI 名字直接删除、不保留 alias，旧名字 fail-closed。hash-index build/lookup 与 binary parser 现在是编译期 C ABI 库；类型、模板、`constexpr` 身份以及 `Function::call`/`LockGuard` 仍留头文件。v0.7.0 只做加法：loader backend、自定义镜像与完整性。完整破坏项见 [`CHANGELOG.md`](CHANGELOG.md)。
-
-ABIX 默认会随包安装自带的 MICS；如果使用外部 MICS，配置时加 `-DABIX_INSTALL_BUNDLED_MICS=OFF`。包配置只解析 `MICS`。`ABIX_INSTALL` 在顶层构建时默认 ON，作为子项目时默认 OFF。
-
-artifact 库（`format`/`abi`/`metadata`/`tools`）属于独立的 AMC package，在 AMC 中以 `AMC::format`、`AMC::abi`、`AMC::metadata`、`AMC::tools` 导出。
-
-#### 可组合目标（v0.6.0）
-
-loader、contract 与 lifetime 层不依赖 `libabix-runtime`：
-
-```cmake
-find_package(ABIX CONFIG REQUIRED COMPONENTS loader contract lifetime wasm)
-
-# 只取 OS 模块层：dlopen/dlsym，不引入 RCU、ABIX 表或 MICS。
-target_link_libraries(loader_app PRIVATE ABIX::loader)
-
-# 只取 name+sig 表视图：不依赖 OS loader，也不依赖 runtime 支持库。
-target_link_libraries(contract_app PRIVATE ABIX::contract)
-
-# rwlock / refcount / none 生命周期策略：不链接 runtime。
-target_link_libraries(lifetime_app PRIVATE ABIX::lifetime)
-
-# WASM canonical 值、codec 与 contract id：不链接 runtime/MICS。
-target_link_libraries(wasm_bridge PRIVATE ABIX::wasm)
-
-# RcuSlot 还需要进程级 RCU domain。
-target_link_libraries(rcu_lifetime_app PRIVATE ABIX::lifetime_rcu)
-
-# 完整的 dll::Object / dll::Function 层（仍然是默认用法）。
-target_link_libraries(app PRIVATE ABIX::dll)
-```
+- `abix.rcu` 是一个包含 `DomainProxy` / `DomainGuard` 的静态模块；它通过带版本号的 C ABI 调用 `libstate`。
+- `abix.proxy` 负责管理 `contract::View`、`NullContract`、`LookupResult`、`poly::InterfaceRef` / `Proxy` 以及 `find_expected`，该模块由消费者自行编译。
+- `abix.runtime` 负责管理表/hash-index 类型及inline 包装；相关算法则位于 `libruntime-capi` 中。
+- `abix.interface` 负责管理生命周期相关的模块，并重新导出 `abix.proxy`。
 
 ```cpp
-#include "SKL/ABIX/Loader/Module.h"
+import skl.abix.proxy;
+import skl.abix.rcu;
 
-auto module = skl::abix::loader::Module::open("plugin.so");
-if (!module) return 1;
-auto *fn = reinterpret_cast<int (*)(int, int)>(module->symbol("add"));
-if (fn) return fn(1, 2);
-```
+auto domain = skl::abix::proxy::DomainProxy::process();
+skl::abix::proxy::DomainGuard guard(domain);
 
-`ABIX::loader` 等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后模块与符号失效。`ABIX::contract` 只借用表，不拥有、也不卸载模块。`ABIX::dll` 保持现有 RCU 保护的 `dll::Object` 语义，并在内部复用同一个 OS loader 与 contract view。
-
-中间层是 loader + contract：
-
-```cpp
-#include "SKL/ABIX/Contract/View.h"
-#include "SKL/ABIX/DLL/Export.h"
-#include "SKL/ABIX/DLL/FnSig.h"
-#include "SKL/ABIX/Loader/Module.h"
-
-auto module = skl::abix::loader::Module::open("plugin.so");
-if (!module) return 1;
-auto *getter =
-    reinterpret_cast<const skl::abix::runtime::Table *(*)(void)>(module->symbol(SKL_ABIX_TABLE_GETTER));
-const auto *table = getter ? getter() : nullptr;
 const auto view = skl::abix::contract::View::from_table(table);
-
-skl::abix::runtime::index_t index = ~skl::abix::runtime::index_t{0};
-if (view.find("add", skl::abix::dll::FnSig<int(int, int)>::value, 0, index)
-    == skl::abix::contract::LookupResult::ok) {
-    auto *fn = reinterpret_cast<int (*)(int, int)>(view.entry(index)->fnptr);
-    return fn(1, 2);
-}
+const auto index = skl::abix::proxy::find_expected(view, "add", sig, version);
 ```
 
-`View` 是非拥有视图：只要还会使用表或解析出的 entry，就必须保持模块打开。
+`contract` 包已不再存在，其类型和测试代码已移至 `abix.proxy`。原有导入 `skl.abix.contract` 的代码应改为导入 `skl.abix.proxy`（值类型仍保留 `skl::abix::contract` 命名空间）。
 
-`ABIX::lifetime` 用同一套 publish/acquire/reclaim 形状提供四种策略：
+`View` 是非拥有型视图：只要表或任何已解析的条目仍在使用，就要保持对应模块处于打开状态。`abix.lifetime` 为四种策略提供了相同的发布/获取/回收机制：
 
-| 头文件                | 策略           | reload/unload 安全性              |
-| --------------------- | -------------- | --------------------------------- |
-| `Lifetime/Rcu.h`      | `RcuSlot`      | 完整 grace period；更新等待后回收 |
-| `Lifetime/RwLock.h`   | `RwLockSlot`   | 完整；writer 等待当前读者离开     |
-| `Lifetime/RefCount.h` | `RefCountSlot` | 有活跃调用时返回 `busy`，不等待   |
-| `Lifetime/None.h`     | `UnsafeSlot`   | 无保护；同步完全由调用方负责      |
+| 模块                         | 策略           | reload/unload 安全性                          |
+| ---------------------------- | -------------- | --------------------------------------------- |
+| `skl.abix.lifetime:rcu`      | `RcuSlot`      | 具有完整 grace period；更新会等待，然后再回收 |
+| `skl.abix.lifetime:rwlock`   | `RwLockSlot`   | 完全安全；writer 会阻塞直到当前 reader 离开   |
+| `skl.abix.lifetime:refcount` | `RefCountSlot` | 只要有调用正在进行，就返回 `busy`             |
+| `skl.abix.lifetime:none`     | `UnsafeSlot`   | 无安全性保障；调用方自行负责所有同步          |
 
-`RcuSlot` 会 include `RCU/Domain.h`，因此链接时需要 RCU domain：使用 `ABIX::lifetime_rcu`（会引入 `ABIX::runtime`），或自行链接 runtime。其余三个头文件只需要 `ABIX::lifetime`。`ABIX::dll` 仍然使用 RCU 路径，`dll::Object` 语义不变。
+`RcuSlot` 在链接时需要 RCU 域；需链接 `abix.state`（或使用伞包）。其他策略则不需要任何运行时状态。`abix.dll` 保留了受 RCU 保护的 `dll::Object` / `dll::Function` 语义。
 
-`ABIX::wasm` 是 C11/C++17 的 WASM profile 表面：`CABI/WASM/ABI.h` 定义 canonical 值形状与 `abix_wasm_check_contract`；`CABI/WASM/Codec.h` 提供无分配的 scalar、string、span、POD、handle、error、interface、event encode/decode；`CABI/WASM/Contract.h` 提供 canonical `.wasmcontract` body 的 `abix_wasm_contract_id`。它不链接 runtime 或 MICS。见 [`docs/abix/wasm-profile_zh.md`](docs/abix/wasm-profile_zh.md) 与 [`docs/abix/wasm-contract_zh.md`](docs/abix/wasm-contract_zh.md)。
+> **迁移说明**：mcpp 分支已将 CMake 目标名称替换为包名。`ABIX::runtime` / `libabix-runtime-rcu` / `libabix-runtime-pool` / `libabix-runtime-search` / `libabix-interface-abi` 仅为历史遗留名称，应使用 `abix.state`、`abix.runtime-capi`、`abix.interface-capi` 和 `abix.binary-capi`。`main` 分支则仍保留 CMake 包结构。
 
-> **MICS 0.6.0 基线：** 随包的 MICS 描述符（`FieldInfo` / `FnInfo` / `BaseInfo`）布局已变化，`cc::tag` 已迁到 `SKL/ABIX/Util/AbiHash.h`。所有插件与生成代码宿主必须使用同一 MICS 版本重新编译，禁止新旧描述符混用。`ABIX::loader` 与 `ABIX::contract` 不依赖 MICS 反射。
+### 尝试使用
 
-### 试用
-
-先独立构建并安装 AMC（见 [AMC 仓库](https://github.com/Sukanle/AMC)），再使用 `amc`：
+首先单独构建并安装 AMC（详见 [AMC 代码仓库](https://github.com/Sukanle/AMC)），然后再使用 `amc`：
 
 ```bash
-# 从 AMC 的示例配置构建 .abix（AMC_SOURCE_DIR 是 AMC checkout）
+# Build an .abix artifact from an AMC fixture (AMC_SOURCE_DIR is an AMC checkout)
 amc build -c "$AMC_SOURCE_DIR/tests/fixtures/amc_test.abic.toml" -B build/demo
 
-# 查看
+# Inspect it
 amc inspect build/demo/build/amc_test.abix
 
-# 查询类型及其布局
+# Query a type and its layout
 amc query build/demo/build/amc_test.abix --type AmcTestFoo --layout
 
-# LLM 友好的 ABI 上下文
+# LLM-friendly ABI context
 amc context build/demo/build/amc_test.abix --format llm
 ```
 
-完整走查见 [`docs/getting-started/getting-started_zh.md`](docs/getting-started/getting-started_zh.md)。
+完整的入门示例请参阅 [`docs/getting-started/getting-started.md`](docs/getting-started/getting-started.md)。
 
----
-
-## 文档
+## 文档指南
 
 ### 从这里开始
 
-- [快速上手](docs/getting-started/getting-started_zh.md)
-- [架构](docs/architecture/architecture_zh.md)
+- [入门指南](docs/getting-started/getting-started.md)
+- [架构设计](docs/architecture/architecture.md)
 - [ABIX 规范](.agents/ABI-SPEC.md)
-- [`.abix` — 规范化 ABI Artifact](docs/abix/abix_zh.md)
+- [`.abix` — 标准 ABI 构件](docs/abix/abix.md)
 
 ### 核心概念
 
-- [ABI 身份与兼容性](docs/architecture/compatibility_zh.md)
-- [`.abic` — ABI 配置](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic_zh.md)
-- [Metadata 三种模式](docs/abix/metadata_modes_zh.md)
-- [ABIX Interface](docs/abix/interface_zh.md)
-- [ABIX-STD](docs/abix/std_zh.md)
-- [WASM 投影 profile](docs/abix/wasm-profile_zh.md)
-- [自举](docs/getting-started/self-hosting_zh.md)
+- [ABI 身份与兼容性](docs/architecture/compatibility.md)
+- [`.abic` — ABI 配置](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic.md)
+- [元数据模式](docs/abix/metadata_modes.md)
+- [ABIX 接口](docs/abix/interface.md)
+- [ABIX-STD](docs/abix/std.md)
+- [WASM 投影 profile](docs/abix/wasm-profile.md)
+- [自托管方案](docs/getting-started/self-hosting.md)
 
-### 语言
+### 支持的语言
 
-- [跨语言 ABI 投影](https://github.com/Sukanle/AMC/blob/main/docs/lang/README_zh.md)
-- [C++](https://github.com/Sukanle/AMC/blob/main/docs/lang/cpp_zh.md)
-- [Rust](https://github.com/Sukanle/AMC/blob/main/docs/lang/rust_zh.md)
-- [Zig](https://github.com/Sukanle/AMC/blob/main/docs/lang/zig_zh.md)
+- [跨语言 ABI 投影](https://github.com/Sukanle/AMC/blob/main/docs/lang/README.md)
+- [C++](https://github.com/Sukanle/AMC/blob/main/docs/lang/cpp.md)
+- [Rust](https://github.com/Sukanle/AMC/blob/main/docs/lang/rust.md)
+- [Zig](https://github.com/Sukanle/AMC/blob/main/docs/lang/zig.md)
 
 ### 运行时
 
-- [运行时概览](docs/architecture/runtime_zh.md)
-- [API 参考](docs/abix/api_zh.md)
-- [性能与基准](docs/benchmark/benchmark_zh.md)
+- [运行时概览](docs/architecture/runtime.md)
+- [API 参考文档](docs/abix/api.md)
+- [性能与基准测试](docs/benchmark/benchmark.md)
 
 ### AMC 工具链
 
-- [AMC 文档](https://github.com/Sukanle/AMC/blob/main/docs/README_zh.md)
-- [AMC 工具链与 CLI](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc_zh.md)
+- [AMC 文档](https://github.com/Sukanle/AMC/blob/main/docs/README.md)
+- [AMC 工具链与 CLI](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc.md)
 - [语言插件](.agents/LANGUAGE-PLUGIN.md)
-- [MCP：面向 AI Agent 的 ABI Metadata](https://github.com/Sukanle/AMC/blob/main/docs/ai/MCP_zh.md)
+- [MCP：AI 智能体的 ABI 元数据](https://github.com/Sukanle/AMC/blob/main/docs/ai/MCP.md)
 
 ### 项目与开发
 
-- [路线图](docs/development/roadmap_zh.md) · [权威路线图](.agents/ROADMAP.md)
-- [测试](docs/development/testing_zh.md)
-- [设计笔记](docs/development/design-notes_zh.md)
-- [参与贡献](CONTRIBUTING.md)
-- [Agent 行为准则](.agents/AGENTS.md)
+- [路线图](docs/development/roadmap.md) · [官方路线图](.agents/ROADMAP.md)
+- [测试指南](docs/development/testing.md)
+- [设计说明](docs/development/design-notes.md)
+- [贡献指南](CONTRIBUTING.md)
+- [智能体使用说明](.agents/AGENTS.md)
 
 ---
 
 ## 当前状态
 
-**ABIX 0.6.0** — 非稳定、pre-1.0 的跨语言预览。ABI 模型、规范化 `.abix` artifact、AMC 工具链与进程级运行时支持库已经可用于真实工程：
+**ABIX 0.6.0** —— 一个处于不稳定阶段的 1.0 版之前的跨语言预览版本。其 ABI 模型、标准化的 `.abix` 构件、AMC 工具链以及全进程运行的运行时支持库已可在实际工程中使用：
 
-- **ABI 模型与 artifact**：`TypeID` / `LayoutHash` / `ABIHash`、规范化哈希、规范化布局编码，以及 `.abix` 读写（打包格式版本 `400000`，CLE v2）。
-- **ABI 工作流**：inspect、query、context、diff、兼容性分类、verify、adapter 生成与 `.abic.toml` 配置。
-- **Metadata**：三种模式、内嵌的 pointer-free Metadata Region、`.abix.meta`、symbol server，以及 ELF / Mach-O / PE 检查。
-- **Runtime**：类型/函数 registry、原生 DLL 绑定、RCU 热重载与 BinaryImage 能力层。
-- **Interface**：非侵入式契约、代理、静态/动态发现、租约与 Owner ABI。
-- **AI 工具**：`amc context --format llm`、`amc-mcp`、结构化 `abix.error/1` 错误，以及可选的 LLDB 插件。
-- **语言 provider**：C++ 前端/后端、Rust 前端/后端，以及 backend-only 的 Zig 投影，均由 AMC 工具链交付。
-- **Aue**：实验性 Lua 边界层与差分一致性测试。
+- **ABI 模型与构件**：`TypeID` / `LayoutHash` / `ABIHash`，标准化哈希算法、标准化布局编码，以及 `.abix` 读写器（压缩格式版本为 `400000`，CLE v2）。
+- **ABI 工作流**：检查、查询、上下文分析、差异对比、兼容性分类、验证、适配器生成以及 `.abic.toml` 配置。
+- **元数据**：三种模式、一个无指针的嵌入式 Metadata Region `.abix.meta`、符号服务器，以及 ELF / Mach-O / PE 文件的解析功能。
+- **运行时**：类型/函数注册表、原生 DLL 绑定、RCU 热重载功能，以及 BinaryImage 能力层。
+- **接口**：非侵入式的 contract、代理对象、静态/动态发现机制、lease 机制以及 Owner ABI。
+- **AI 工具**：`amc context --format llm`、`amc-mcp`、结构化的 `abix.error/1` 错误信息，以及可选的 LLDB 插件。
+- **语言提供方**：由 AMC 工具链提供的 C++ 前端/后端、Rust 前端/后端，以及仅后端的 Zig 实现。
+- **Aue**：一个带有差异一致性测试的实验性 Lua 边界层。
 
-`ABIX 0.6.0` 是超大重构版本：把慢路径迁入版本化 C ABI 库，把 C 面统一到 `SKL/ABIX/CABI/`，重置内部 ABI 版本，热路径仍留头文件。`ABIX::loader`、`ABIX::contract`、`ABIX::lifetime`、`ABIX::wasm` 仍可独立于 `libabix-runtime` 消费；`Function::call` / `LockGuard` 快路径仍为 inline。`.abix` 容器仍为 `400000`；runtime 与 table/manifest ABI 版本改为打包值，需要重新编译。`ABIX 0.7.0` 只做加法：第三方 loader backend、自定义镜像与完整性。
+`ABIX 0.6.0` 是一次重大重构版本：它将慢路径移入版本化 C ABI 库中，将 C 层功能整合在 `SKL/ABIX/CABI/` 下，重置内部 ABI 版本，并保持热路径采用模块化设计。在 `mcpp` 分支中，运行时被封装为 `abix.state`（分配器 + RCU）、`abix.runtime-capi`（hash-index/查找/slot pool）、`abix.interface-capi` 和 `abix.binary-capi`；C++ 层则由多个无状态的按域模块组成（`abix.rcu`、`abix.proxy`、`abix.runtime`、`abix.interface`）。而 `Function::call` / `LockGuard` 定义的热路径仍保持内联形式。`.abix` 容器结构保持不变，为 `400000`；运行时以及表/manifest 的 ABI 版本被打包，需要重新编译才能使用。`ABIX 0.7.0` 是补充功能：包括第三方 loader 后端、自定义镜像以及完整性校验功能。
 
-当前重点：
+当前重点任务：
 
-- 强化 ABIX 规范与兼容性规则
-- 提升 AMC 易用性与诊断
-- 语言 / 工具链集成 (更多前端、更广泛的绑定)
-- ABI 兼容性分析与回归用例
-- 文档、示例与基准
-- 外部验证与采用
+- 增强 ABIX 规范及兼容性规则
+- 提升 AMC 的易用性及诊断功能
+- 实现语言/工具链集成（增加更多前端、更广泛的绑定支持）
+- 进行 ABI 兼容性分析及回归测试
+- 编写文档、示例代码及基准测试
+- 开展外部验证与推广工作
 
----
+## 发展路线图
 
-## 路线图
+ABIX 的版本代表项目的不同阶段，而非功能列表：
 
-ABIX 的发布按项目阶段划分，而不是功能清单：
-
-- **ABIX 0.1.0 — Foundation, self-hosting and toolchain** (已发布，pre-1.0/unstable)
-- **ABIX 0.2.0 — Cross-language** (已发布；Rust provider 与 Zig backend 已交付)
-- **ABIX 0.2.1 — Maintenance** (维护版本；修复现有行为、补测试和文档，不改变公共 ABI)
-- **ABIX 0.2.2 — Built-in type IDs** (预定义 canonical primitive TypeId 常量)
-- **ABIX 0.2.3 — Runtime-only package** (不依赖 AMC/LLVM/fmt 的可安装 `ABIX::runtime`；宿主负责日志后端)
-- **ABIX 0.2.4 — No-exception runtime** (ABIX runtime 无异常、无 RTTI；AMC 保留两者)
-- **ABIX 0.3.0 — Ecosystem** (AMC 拆分为独立工程、Interface 去分派、LSP、包管理；MCP/Agent 高级工具待议)
-- **ABIX 0.4.0 — Process-wide runtime、ABIX-STD 破坏式布局与高级跨语言契约** (进程级运行时、RCU 布局校验、调用方作用域 batch)
-- **ABIX 0.5.0 — Loader API 收敛与 raw 模式** (已发布；`Status` + `LoadOptions`、`find_symbol`、`resolve_raw`、显式 contract / raw / automatic 模式)
-- **ABIX 0.6.0 — 超大重构：packed 内部 ABI、编译慢路径、C ABI 重置** (当前；CABI 组织、P1 句柄、`LoadOptions` 布局、`libabix-runtime-search` / `libabix-binary`、MICS 0.6.0 基线)
-- **ABIX 0.7.0 — 第三方 loader backend 与自定义镜像** (计划；在 0.6.0 上加法)
+- **ABIX 0.1.0 — 基础设施、自托管及工具链**（已发布，属于 1.0 版之前的测试版/不稳定版）
+- **ABIX 0.2.0 — 跨语言支持**（已发布；已提供 Rust 提供程序及 Zig 后端）
+- **ABIX 0.2.1 — 维护阶段**（修复现有行为，补充测试与文档；公共 ABI 不发生变更）
+- **ABIX 0.2.2 — 内置类型 ID**（预定义的标准化原始 TypeId 常量）
+- **ABIX 0.2.3 — 仅运行时包**（无需 AMC/LLVM/fmt 即可安装的 `ABIX::runtime`，包含由宿主管理的诊断功能）
+- **ABIX 0.2.4 — 无异常的运行时**（不含异常处理及 RTTI 的 ABIX 运行时；AMC 仍保留这两项功能）
+- **ABIX 0.3.0 — 生态系统建设**（AMC 分离为独立项目，实现接口去虚拟化，配套 LSP 与包管理功能；高级 MCP/agent 工具也在规划中）
+- **ABIX 0.4.0 — 全进程运行时，打破 ABIX-STD 布局及实现高级跨语言 contract**（包含 RCU 布局验证与调用者作用域内的调用批量处理功能）
+- **ABIX 0.5.0 — 加载器 API 优化及原始模式**（已发布；包含 `Status`、`LoadOptions`、`find_symbol`、`resolve_raw`，以及明确的 contract/原始/自动模式）
+- **ABIX 0.6.0 — 大规模重构：打包内部 ABI，优化编译慢路径，重置 C ABI**（当前版本；采用 CABI 组织结构，在 mcpp 上提供 `abix.state`、`*-capi` 包，支持 P1 handle，采用 `LoadOptions` 布局，以 MICS 0.6.0 作为基准）
+- **ABIX 0.7.0 — 第三方 loader 后端及自定义镜像**（计划中；在 0.6.0 的基础上进一步扩展）
 
 ```mermaid
 graph LR
     A[ABIX Core] --> B[AMC]
-    B --> C[ABI-aware 工具链]
-    C --> D[原生 ABI 生态]
+    B --> C[ABI-aware Toolchain]
+    C --> D[Native ABI Ecosystem]
     B --> E[C / C++]
     B --> F[Rust]
     B --> G[Zig]
-    B --> H[其他语言前端]
+    B --> H[other language frontends]
 ```
 
-路线图优先考虑互操作性与真实使用，而不是增加运行时特性。见 [`docs/development/roadmap_zh.md`](docs/development/roadmap_zh.md) 与权威的 [`ROADMAP.md`](.agents/ROADMAP.md)。
+该路线图更注重互操作性及实际应用场景，而非不断增加运行时功能。详情请参阅 [`docs/development/roadmap.md`](docs/development/roadmap.md) 以及权威文档 [`ROADMAP.md`](.agents/ROADMAP.md)。
 
----
+## 贡献指南
 
-## 参与贡献
+我们欢迎各类贡献：语言前端实现、ABI 提取、中间表示设计、代码生成、运行时集成、兼容性测试、构建系统集成、文档编写、示例代码以及基准测试。
 
-欢迎贡献：语言前端、ABI 提取、IR 设计、代码生成、运行时集成、兼容性测试、构建系统集成、文档、示例与基准。
-
-见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
-
----
+请参阅 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 
 ## 社区
 
-如果 ABIX 对你有用：欢迎 star、提 issue / discussion、分享实验与用例，或贡献文档和代码。在模型与工具链仍在演进时，外部反馈尤其宝贵。
-
----
+如果您发现 ABIX 很实用，请为该仓库添加星标，提交问题与讨论，分享实验案例与实际应用场景，或为文档与代码贡献力量。在模型与工具链仍在持续发展的阶段，来自外部的反馈尤为重要。
 
 ## 许可证
 
-见 [`LICENSE`](LICENSE)。
+请参阅 [`LICENSE`](LICENSE)。
 
 ## 第三方声明
 
-ABIX 使用以下第三方组件，其版权归各自作者所有，并遵循相应许可证：
+ABIX 使用了依据各自许可协议提供的第三方组件：
 
-- **{fmt}** — MIT 许可证，Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors。
+- **{fmt}** — MIT 许可证，版权所有 © 2012 至今，归属 Victor Zverovich 及 {fmt} 的贡献者们。
 
-完整声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+如需查看完整的声明内容，请参阅 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。

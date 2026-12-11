@@ -26,6 +26,8 @@ The roadmap prioritises interoperability and real-world usage over adding runtim
 
 ABIX releases are project stages, not feature lists. Each release stage carries the product story; patch releases are for stabilization and preparation.
 
+> **Packaging note (mcpp branch):** historical entries below use the CMake target names from the `main` branch. The current workspace uses `abix.state` (allocator + RCU), `abix.runtime-capi`, `abix.interface-capi`, `abix.binary-capi`, and the stateless `abix.rcu` / `abix.proxy` modules.
+
 ```text
 ABIX 0.1.0 — Foundation + Toolchain  the ABI foundation exists and ABIX is usable in real engineering
 ABIX 0.2.0 — Cross-language          Rust / Zig frontends and cross-language bindings
@@ -186,7 +188,7 @@ Current and planned work:
 
 ## Delivered
 
-- **Bounded reader registry** — delivered as the fixed reader slot table (`SKL_ABIX_RCU_MAX_READERS`, default 4096). A slot is claimed on first `enter()` and released at thread exit, so `readers_passed()` scans only the claimed high-water range and thread churn neither grows memory nor extends the poll. The capacity is a build-time choice in every image; the runtime layout check rejects a DSO whose value differs from `libabix-runtime` instead of indexing the wrong table. `stats().registered_threads` reports the currently claimed slots.
+- **Bounded reader registry** — delivered as the fixed reader slot table (`SKL_ABIX_RCU_MAX_READERS`, default 4096). A slot is claimed on first `enter()` and released at thread exit, so `readers_passed()` scans only the claimed high-water range and thread churn neither grows memory nor extends the poll. The capacity is a build-time choice in every image; the runtime layout check rejects a DSO whose value differs from `libstate` instead of indexing the wrong table. `stats().registered_threads` reports the currently claimed slots.
 
 ## Release History
 

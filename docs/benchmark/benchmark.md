@@ -466,7 +466,7 @@ The data comes from the Linux-only collection on 2026-11-29 16:26–17:29 (commi
 
 ### 5.8 Hot-Path Refresh After the Reader Change
 
-Two implementation changes land after the 5.7 collection: `Domain::exit()` publishes quiescence with a release store instead of a second seq_cst `xchg`, and `Domain::instance()` caches the process-wide pointer once per image instead of crossing the C ABI on every access. Neither changes the RCU protocol, the ownership of the domain, or the DSO-identity contract. The correctness argument is in [`docs/abix/api.md`](../abix/api.md) ("Reader memory order"), and `test/rcu/rcu_tso_check.py` is an exhaustive TSO model of the publish/exit handshake that fails if the orders are relaxed.
+Two implementation changes land after the 5.7 collection: `Domain::exit()` publishes quiescence with a release store instead of a second seq_cst `xchg`, and `DomainProxy::process()` caches the process-wide pointer once per image instead of crossing the C ABI on every access. Neither changes the RCU protocol, the ownership of the domain, or the DSO-identity contract. The correctness argument is in [`docs/abix/api.md`](../abix/api.md) ("Reader memory order"), and `test/rcu/rcu_tso_check.py` is an exhaustive TSO model of the publish/exit handshake that fails if the orders are relaxed.
 
 The rows below were re-collected on 2026-11-29 on the same host and build configuration as 5.7 (Linux, governor `performance`, `--repetitions 5`, one process per family, `cpu_time`; C20 = all 20 CPUs, P8 = CPUs 0–7, E12 = CPUs 8–19). Only the paths that contain the reader bracket or a per-call `instance()` are listed. `Interface_*`, HashIndex, allocator, refcount and reload rows are unchanged and must be quoted from 5.7.
 

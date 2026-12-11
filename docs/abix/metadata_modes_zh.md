@@ -657,12 +657,12 @@ Runtime└── 自己解析 .abix
 
 建议分层：
 
-| 库                 | 职责                                                    |
-| ------------------ | ------------------------------------------------------- |
-| `libabix-format`   | Header、Record、Offset、Endian、Version、Hash           |
-| `libabix-metadata` | Type、Field、Function、Parameter、Module                |
-| `libabix-abi`      | TypeID、LayoutHash、ABI comparison、compatibility、diff |
-| `libabix-runtime`  | Registry、RCU、binding、dispatch、Map                   |
+| 库                                 | 职责                                                    |
+| ---------------------------------- | ------------------------------------------------------- |
+| `libabix-format`                   | Header、Record、Offset、Endian、Version、Hash           |
+| `libabix-metadata`                 | Type、Field、Function、Parameter、Module                |
+| `libabix-abi`                      | TypeID、LayoutHash、ABI comparison、compatibility、diff |
+| `abix.state` + `abix.runtime-capi` | Registry、RCU、binding、dispatch、Map                   |
 
 ### LLDB 插件
 

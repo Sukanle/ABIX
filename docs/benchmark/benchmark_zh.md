@@ -466,7 +466,7 @@ i7-14700K 是 8 P-core + 12 E-core 的混合设计。本节固定其余变量，
 
 ### 5.8 热路径改动后的刷新
 
-5.7 采集之后合入两处实现层改动：`Domain::exit()` 用 release store 发布静止态，不再付第二条 seq_cst `xchg`；`Domain::instance()` 每个镜像缓存一次进程级指针，不再每次访问都跨 C ABI。两者都不改变 RCU 协议、Domain 的所有权或跨 DSO 的同一性契约。正确性论证见 [`docs/abix/api.md`](../abix/api.md) 的读侧内存序说明，`test/rcu/rcu_tso_check.py` 是对发布/退出握手的穷举 TSO 模型，内存序一旦放宽就会失败。
+5.7 采集之后合入两处实现层改动：`Domain::exit()` 用 release store 发布静止态，不再付第二条 seq_cst `xchg`；`DomainProxy::process()` 每个镜像缓存一次进程级指针，不再每次访问都跨 C ABI。两者都不改变 RCU 协议、Domain 的所有权或跨 DSO 的同一性契约。正确性论证见 [`docs/abix/api.md`](../abix/api.md) 的读侧内存序说明，`test/rcu/rcu_tso_check.py` 是对发布/退出握手的穷举 TSO 模型，内存序一旦放宽就会失败。
 
 下表于 2026-11-29 在与 5.7 相同的主机和构建配置上重跑（Linux，governor=`performance`，`--repetitions 5`，每家族一个进程，`cpu_time`；C20 = 全部 20 个 CPU，P8 = CPU 0–7，E12 = CPU 8–19）。只列出包含 reader 括号或每次调用 `instance()` 的路径；`Interface_*`、HashIndex、allocator、refcount 与 reload 行没有变化，仍引用 5.7。
 

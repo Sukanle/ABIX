@@ -71,20 +71,22 @@ flowchart TB
 
 v0.6.0 splits the loader stack so a host no longer has to link ABIX's private runtime just to call `dlopen + dlsym`:
 
-| Target                | Provides                                                       | Does not depend on                                                                |
-| --------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `ABIX::loader`        | `loader::Module`, `loader::Options`, `loader::AllocatorOps`    | RCU, ABIX table, MICS, `libabix-runtime`                                          |
-| `abix.proxy`          | `contract::View`, `NullContract`, `find_expected`              | OS loader, RCU, `libabix-runtime`                                                 |
-| `ABIX::lifetime`      | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`          | RCU/table/OS loader; use `ABIX::lifetime_rcu` for RCU, the others need no runtime |
-| `ABIX::wasm`          | `CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h` | runtime, MICS, OS loader, ABIX table                                              |
-| `ABIX::dll`           | `dll::Object`, `dll::Function`, RCU lifetime                   | —                                                                                 |
-| `ABIX::runtime`       | allocator, domain and process-wide state                       | OS loader, ABIX table                                                             |
-| `abix.interface-capi` | Interface catalog, module lease and discovery (C ABI)          | C++ forwarding layer; the `InterfaceRef` / `Proxy` call path                      |
-| `ABIX::ABIX`          | umbrella over the dll layer and runtime                        | —                                                                                 |
+| Package               | Provides                                                                                   | Does not depend on                                      |
+| --------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `abix.loader`         | `loader::Module`, `loader::Options`, `loader::AllocatorOps`                                | RCU state, ABIX table, MICS                             |
+| `abix.proxy`          | `contract::View`, `NullContract`, `find_expected`, `InterfaceRef` / `Proxy`, `DomainProxy` | OS loader, RCU state                                    |
+| `abix.lifetime`       | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`                                      | RCU state/table/OS loader; `RcuSlot` links `abix.state` |
+| `abix.wasm`           | `CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`                             | runtime, MICS, OS loader, ABIX table                    |
+| `abix.dll`            | `dll::Object`, `dll::Function`, RCU lifetime                                               | —                                                       |
+| `abix.state`          | allocator and RCU domain (`libstate.so`)                                                   | OS loader, ABIX table                                   |
+| `abix.runtime-capi`   | hash-index build/lookup and slot pool (`libruntime-capi.so`)                               | C++ forwarding layer                                    |
+| `abix.interface-capi` | interface catalog, module lease and discovery (`libinterface-capi.so`)                     | C++ forwarding layer                                    |
+| `abix.binary-capi`    | ELF / Mach-O / PE parser (`libbinary-capi.so`)                                             | C++ binary model                                        |
+| `abix.abix`           | umbrella over the dll, runtime, interface and proxy layers                                 | —                                                       |
 
 `loader::Module` owns one OS module reference, copies its path for diagnostics and uses malloc/free unless the caller injects `AllocatorOps`. It is the boost::dll-equivalent layer: it does not promise reload safety, and a symbol is invalid after `close()`.
 
-`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; the build/lookup algorithm is compiled into `libabix-runtime-search` and called through `CABI/Search.h` for large tables.
+`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; the build/lookup algorithm is compiled into `libruntime-capi` and called through `CABI/Search.h` for large tables.
 
 `ABIX::lifetime` publishes one object per slot with an explicit policy. `RcuSlot` (`Lifetime/Rcu.h`) waits for a real grace period and needs the RCU domain at link time; use `ABIX::lifetime_rcu` for it. `RwLockSlot` (`Lifetime/RwLock.h`) uses a shared/exclusive lock, so readers do not serialize and a writer waits. `RefCountSlot` (`Lifetime/RefCount.h`) returns `busy` instead of waiting while a call is active. `UnsafeSlot` (`Lifetime/None.h`) has no protection and is named to make that visible. Only `RcuSlot` is the default `ABIX::dll` path.
 
@@ -344,20 +346,12 @@ Public runtime headers use `SKL/ABIX/Util/Atomic.h` (compiler `__atomic` / MSVC 
 
 Size report (Release, x86-64, current host):
 
-| Artifact                  | default text | C text | default total | C total |
-| ------------------------- | -----------: | -----: | ------------: | ------: |
-| `libabix-runtime-rcu.so`  |         6639 |   6639 |          7563 |    7563 |
-| `libabix-runtime-pool.so` |         1684 |   1675 |          2372 |    2363 |
-| `abix_freestanding_smoke` |            — |   7920 |             — |    8848 |
+| Artifact             | default text | C text | default total | C total |
+| -------------------- | -----------: | -----: | ------------: | ------: |
+| `libstate.so`        |            — |      — |             — |       — |
+| `libruntime-capi.so` |            — |      — |             — |       — |
 
-Generate it locally with:
-
-```bash
-cmake --build build/freestanding --target abix_freestanding_size
-# or compare two build trees:
-python3 tools/freestanding_size.py \
-  --default-build-dir build/Release --c-build-dir build/freestanding
-```
+The current mcpp branch tracks freestanding size and ABI closure in CI; the legacy CMake size probe belongs to the `main` branch.
 
 ## 4. `SKL/ABIX/DLL/Object.h` — DLL Module Wrapper
 
@@ -367,20 +361,20 @@ python3 tools/freestanding_size.py \
 
 `CallError` is the detail vocabulary behind a `Status`. Public API returns `Status`; a `Status` converts from and compares with `CallError` when a caller needs the exact reason.
 
-| Value                 | Description                                                                                                                                         |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`                | No error                                                                                                                                            |
-| `not_loaded`          | DLL is not loaded                                                                                                                                   |
-| `not_found`           | Function name not found in the export table, or the raw symbol is absent                                                                            |
-| `sig_mismatch`        | Signature hash does not match                                                                                                                       |
-| `version_mismatch`    | Version token does not match                                                                                                                        |
-| `stale_handle`        | Cannot unload while live handles reference the module                                                                                               |
-| `table_changed`       | Table content changed after handle was resolved                                                                                                     |
-| `invalid`             | Invalid handle or corrupted closure                                                                                                                 |
-| `load_failed`         | DLL load failed (missing file, bad table, etc.)                                                                                                     |
-| `unloading`           | DLL is currently unloading (RCU grace period)                                                                                                       |
-| `lock_timeout`        | The Control writer lock was not acquired within the configured reclaim timeout (only possible when `set_reclaim_timeout_ms()` is non-zero)          |
-| `runtime_unavailable` | No reader slot could be taken: the process reader table is full, or this image's RCU layout does not match `libabix-runtime`. The call was not made |
+| Value                 | Description                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`                | No error                                                                                                                                     |
+| `not_loaded`          | DLL is not loaded                                                                                                                            |
+| `not_found`           | Function name not found in the export table, or the raw symbol is absent                                                                     |
+| `sig_mismatch`        | Signature hash does not match                                                                                                                |
+| `version_mismatch`    | Version token does not match                                                                                                                 |
+| `stale_handle`        | Cannot unload while live handles reference the module                                                                                        |
+| `table_changed`       | Table content changed after handle was resolved                                                                                              |
+| `invalid`             | Invalid handle or corrupted closure                                                                                                          |
+| `load_failed`         | DLL load failed (missing file, bad table, etc.)                                                                                              |
+| `unloading`           | DLL is currently unloading (RCU grace period)                                                                                                |
+| `lock_timeout`        | The Control writer lock was not acquired within the configured reclaim timeout (only possible when `set_reclaim_timeout_ms()` is non-zero)   |
+| `runtime_unavailable` | No reader slot could be taken: the process reader table is full, or this image's RCU layout does not match `libstate`. The call was not made |
 
 ### Explicit error reporting
 
@@ -524,8 +518,8 @@ lib.unload();  // retires the old image -> synchronize -> reclaim
 
 | Member                          | Returns                 | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `instance()`                    | `rcu::Domain&`          | Process-wide domain owned by `libabix-runtime-rcu` (not a header-local static), so every DSO shares it. The address is resolved through the C ABI once per image and then cached; the cache is a pointer, not a second owner                                                                                                                                                                                                                                            |
-| `shared_layout_ok()`            | `bool`                  | Whether `SKL_ABIX_RCU_MAX_READERS`, the cache-line size and the reader/epoch layouts match `libabix-runtime`. A mismatch makes `enter()` return false and `dll::Function::call()` report `runtime_unavailable`                                                                                                                                                                                                                                                          |
+| `process()`                     | `DomainProxy&`          | Process-wide domain owned by `libstate` (not a module-local static), so every DSO shares it. The address is resolved through the C ABI once per image and then cached; the cache is a pointer, not a second owner                                                                                                                                                                                                                                                       |
+| `shared_layout_ok()`            | `bool`                  | Whether `SKL_ABIX_RCU_MAX_READERS`, the cache-line size and the reader/epoch layouts match `libstate`. A mismatch makes `enter()` return false and `dll::Function::call()` report `runtime_unavailable`                                                                                                                                                                                                                                                                 |
 | `enter()`                       | `bool`                  | Enter a read-side critical section: publishes the current global epoch and rechecks that a writer did not advance in between; lock-free. Returns false when this image cannot take a reader slot (process table full, or the runtime layout does not match), in which case no section was entered. Do not load the protected pointer before a true result — use `LockGuard::load()`                                                                                     |
 | `exit()`                        | `void`                  | Leave the critical section: publishes quiescence (epoch = 0) with a release store; the writer's acquire scan makes the reader's last access happen-before any reclaim. A no-op when the matching `enter()` returned false                                                                                                                                                                                                                                               |
 | `retire(obj, reclaim)`          | `void`                  | Adds the object to the thread-local retired batch (**batched class**), published after 64 entries; reclaimed when `synchronize()` advances the epoch (every `SKL_ABIX_RCU_EPOCH_BATCH` calls, default 8)                                                                                                                                                                                                                                                                |
@@ -583,7 +577,7 @@ public:
 Advancement (who gets to run a grace period) is **preemptive and has no fairness guarantee**: a writer that cannot take the right retries, and there is no queue that would stop a later writer from overtaking it. Before designing such a mechanism it should be shown to be needed, so the domain can report what actually happens. The diagnostics are opt-in — define `SKL_ABIX_RCU_ENABLE_STATS` (CMake: `-DSKL_ABIX_RCU_ENABLE_STATS=ON`) — and compiled out entirely otherwise, leaving the reader path and the default advancement path untouched.
 
 ```cpp
-auto s = skl::abix::rcu::Domain::instance().stats();
+auto s = skl::abix::rcu::DomainProxy::process().stats();
 // s.advance_attempts, s.advance_contentions, s.advance_retries,
 // s.advance_timeouts, s.advance_max_wait_ns, s.grace_period_timeouts,
 // s.retired_backlog, s.retired_oldest_age_ns, s.registered_threads
@@ -708,22 +702,22 @@ The primary template for typed function handles. Template parameters:
 - `C` — Calling convention tag (`cc::tag::Cdecl` or `cc::tag::Stdcall`)
 - `Sig` — Function signature (e.g., `int(int, double)`)
 
-| Method                          | Returns             | Description                                                                                                                                           |
-| ------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`       | `Status`            | Resolve a function by name and optional version                                                                                                       |
-| `try_resolve(lib, name, ver)`   | `Status`            | Resolve explicitly                                                                                                                                    |
-| `valid()`                       | `bool`              | Whether the handle is valid and the library is loaded                                                                                                 |
-| `operator bool()`               | `bool`              | Same as `valid()`                                                                                                                                     |
-| `index()`                       | `index_t`           | Entry index in the table                                                                                                                              |
-| `handle_id()`                   | `uint64_t`          | Opaque handle ID (stable across reload)                                                                                                               |
-| `raw()`                         | `RawPointer<Fn>`    | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                  |
-| `bind()`                        | `BoundFunction<Fn>` | Validate name/hash/signature once and return a bound handle. The bound call skips `strcmp`; it still checks image identity and enters the RCU section |
-| `call(Args...)`                 | `StatusOr<R>`       | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                                          |
-| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded call: skips the internal enter/exit but keeps the per-call image/entry validation. `guard` must protect `Domain::instance()` on this thread   |
-| `try_call(out, Args...)`        | `Status`            | Explicit call: writes the payload to `out` only on success and returns the failure                                                                    |
-| `try_call(guard, out, Args...)` | `Status`            | Guarded explicit call                                                                                                                                 |
-| `try_call(Args...)`             | `Status`            | Void-returning explicit call                                                                                                                          |
-| `try_call(guard, Args...)`      | `Status`            | Guarded void-returning explicit call                                                                                                                  |
+| Method                          | Returns             | Description                                                                                                                                             |
+| ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolve(lib, name, ver)`       | `Status`            | Resolve a function by name and optional version                                                                                                         |
+| `try_resolve(lib, name, ver)`   | `Status`            | Resolve explicitly                                                                                                                                      |
+| `valid()`                       | `bool`              | Whether the handle is valid and the library is loaded                                                                                                   |
+| `operator bool()`               | `bool`              | Same as `valid()`                                                                                                                                       |
+| `index()`                       | `index_t`           | Entry index in the table                                                                                                                                |
+| `handle_id()`                   | `uint64_t`          | Opaque handle ID (stable across reload)                                                                                                                 |
+| `raw()`                         | `RawPointer<Fn>`    | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                    |
+| `bind()`                        | `BoundFunction<Fn>` | Validate name/hash/signature once and return a bound handle. The bound call skips `strcmp`; it still checks image identity and enters the RCU section   |
+| `call(Args...)`                 | `StatusOr<R>`       | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                                            |
+| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded call: skips the internal enter/exit but keeps the per-call image/entry validation. `guard` must protect `DomainProxy::process()` on this thread |
+| `try_call(out, Args...)`        | `Status`            | Explicit call: writes the payload to `out` only on success and returns the failure                                                                      |
+| `try_call(guard, out, Args...)` | `Status`            | Guarded explicit call                                                                                                                                   |
+| `try_call(Args...)`             | `Status`            | Void-returning explicit call                                                                                                                            |
+| `try_call(guard, Args...)`      | `Status`            | Guarded void-returning explicit call                                                                                                                    |
 
 **`call()` behavior:**
 
@@ -740,14 +734,14 @@ The primary template for typed function handles. Template parameters:
 One read-side section can cover several calls:
 
 ```cpp
-rcu::LockGuard guard(rcu::Domain::instance());
+rcu::LockGuard guard(rcu::DomainProxy::process());
 for (const auto &item : items) {
     const auto result = fn.call(guard, item);
     // ...
 }
 ```
 
-The guarded overload skips only the internal `enter()`/`exit()`; the image, entry, name-hash and signature validation still runs on every call. The guard must be constructed for `Domain::instance()` on the same thread and must stay alive for every call that uses it. Hold it for a bounded batch and do not block inside it: the writer's grace period cannot be proven until the guard exits, so a long or blocked guard delays every reclamation in the process.
+The guarded overload skips only the internal `enter()`/`exit()`; the image, entry, name-hash and signature validation still runs on every call. The guard must be constructed for `DomainProxy::process()` on the same thread and must stay alive for every call that uses it. Hold it for a bounded batch and do not block inside it: the writer's grace period cannot be proven until the guard exits, so a long or blocked guard delays every reclamation in the process.
 
 Debug builds also reject a guard constructed by another thread; Release checks the domain only, so thread affinity is a documented precondition there rather than a runtime check. Four to eight calls per guard reach the plateau; more calls do not reduce the per-call cost further, because the remaining cost is the per-call validation rather than the bracket. A single guarded call is not faster than the ordinary `call()`. See the [guarded-call probe](../benchmark/benchmark.md#59-guarded-call-probe) for the measured curve.
 
@@ -870,7 +864,7 @@ Register a custom type tag for user type `T`, enabling stable cross-compiler typ
 
 **Namespace:** `skl::abix::runtime`
 
-> The hash-index build and lookup algorithms are compiled into `libabix-runtime-search` and exported through `CABI/Search.h` (`abix_hash_index_build`, `abix_lookup_find_index`, `abix_lookup_find_entry`). This header keeps the shared layout, `constexpr` helpers and inline wrappers. The index is bind/reload-time work; `dll::Function::call` does not cross this ABI. A C consumer can include `SearchABI.h` without any C++ header.
+> The hash-index build and lookup algorithms are compiled into `libruntime-capi` and exported through `CABI/Search.h` (`abix_hash_index_build`, `abix_lookup_find_index`, `abix_lookup_find_entry`). This header keeps the shared layout, `constexpr` helpers and inline wrappers. The index is bind/reload-time work; `dll::Function::call` does not cross this ABI. A C consumer can include `SearchABI.h` without any C++ header.
 
 > `LookupResult` now lives in `SKL/ABIX/Contract/Result.h` (`skl::abix::contract::LookupResult`), so the contract layer can inspect a table without including this header. `runtime::LookupResult` is a compatibility alias.
 
