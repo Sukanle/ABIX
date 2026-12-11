@@ -28,17 +28,18 @@ using mcpplibs::mtest::tag;
 using mcpplibs::mtest::UTest;
 
 UTest layout_mismatch{"RCU layout mismatch is reported instead of indexed", tag{"[rcu][layout]"}, [] {
-                          // This package ships a local layout probe that reports 1024 reader
-                          // slots while this consumer's config reports 4096. The probe is
-                          // deliberately isolated so the real state library keeps its layout.
+                          // Override the library's layout record in this test process. The
+                          // consumer's compile-time config still reports 4096, so the handle
+                          // must fail closed instead of indexing with the wrong stride.
+                          ::abix_runtime_set_rcu_layout_for_test(1'024U, 64U, 16U, 8U, 8U);
+
                           const abix_rcu_layout *layout = ::abix_runtime_rcu_layout();
                           expect(fatal(static_cast<bool>(layout != nullptr)));
+                          expect(static_cast<bool>(layout->max_readers == 1'024U));
                           expect(static_cast<bool>(layout->max_readers != skl::abix::RCU_MAX_READERS));
-                          expect(static_cast<bool>(layout->max_readers == 1'024));
-                          expect(static_cast<bool>(skl::abix::RCU_MAX_READERS == 4'096));
+                          expect(static_cast<bool>(skl::abix::RCU_MAX_READERS == 4'096U));
 
-                          // The handle must fail closed rather than index a table with the
-                          // wrong stride. This is the first shared_layout_ok() call in the
-                          // test program, so its per-image cache observes the probe.
+                          // First shared_layout_ok() call in this program, so its per-image
+                          // cache observes the overridden layout.
                           expect(static_cast<bool>(!skl::abix::rcu::Domain::shared_layout_ok()));
                       }};

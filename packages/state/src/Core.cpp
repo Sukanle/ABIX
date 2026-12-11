@@ -6,6 +6,10 @@ module;
 #include "SKL/ABIX/CABI/Runtime.h"
 #include "SKL/ABIX/CABI/Allocator.h"
 
+#ifndef SKL_ABIX_RCU_ENABLE_STATS
+#  define SKL_ABIX_RCU_ENABLE_STATS 0
+#endif
+
 module skl.abix.rcu.core;
 import std.compat;
 import skl.abix.utils.core;
@@ -269,6 +273,15 @@ struct RuntimeHandle {
 
 RuntimeHandle g_runtime{ABIX_RUNTIME_ABI_VERSION};
 
+abix_rcu_layout g_rcu_layout{
+    ABIX_RUNTIME_RCU_LAYOUT_VERSION,
+    SKL_ABIX_RCU_MAX_READERS,
+    skl::abix::CACHE_LINE_SIZE,
+    static_cast<uint32_t>(sizeof(skl::abix::rcu::core::ThreadState)),
+    static_cast<uint32_t>(sizeof(skl::abix::rcu::core::Epoch)),
+    static_cast<uint32_t>(alignof(skl::abix::rcu::core::Epoch)),
+};
+
 skl::abix::rcu::core::Domain &domain_storage() noexcept {
     // The domain is intentionally immortal. Thread-exit TLS destructors may run
     // after ordinary static destruction; releasing a reader slot must never
@@ -328,7 +341,8 @@ void domain_api_synchronize(abix_domain *domain) {
 void domain_api_retire(abix_domain *domain, void *object, void (*reclaim)(void *)) {
     auto *rcu_domain = reinterpret_cast<skl::abix::rcu::core::Domain *>(domain);
     if (rcu_domain != nullptr)
-        skl::abix::rcu::core::DomainAccess::retire(*rcu_domain, object, reinterpret_cast<skl::abix::rcu::core::ReclaimFn>(reclaim));
+        skl::abix::rcu::core::DomainAccess::retire(
+            *rcu_domain, object, reinterpret_cast<skl::abix::rcu::core::ReclaimFn>(reclaim));
 }
 
 void domain_api_retire_eager(abix_domain *domain, void *object, void (*reclaim)(void *)) {
@@ -408,9 +422,7 @@ extern "C" {
 
 ABIX_RUNTIME_API uint32_t abix_runtime_abi_version(void) { return g_runtime.abi_version; }
 
-ABIX_RUNTIME_API uint8_t abix_runtime_rcu_stats_enabled(void) {
-    return SKL_ABIX_RCU_ENABLE_STATS ? 1U : 0U;
-}
+ABIX_RUNTIME_API uint8_t abix_runtime_rcu_stats_enabled(void) { return SKL_ABIX_RCU_ENABLE_STATS ? 1U : 0U; }
 
 ABIX_RUNTIME_API abix_runtime *abix_runtime_process(void) { return reinterpret_cast<abix_runtime *>(&g_runtime); }
 
@@ -474,16 +486,18 @@ ABIX_RUNTIME_API abix_rcu_thread *abix_runtime_rcu_thread(abix_runtime *runtime)
     return reinterpret_cast<abix_rcu_thread *>(slot.state);
 }
 
-ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void) {
-    static const abix_rcu_layout layout{
+ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void) { return &g_rcu_layout; }
+
+ABIX_RUNTIME_API void abix_runtime_set_rcu_layout_for_test(uint32_t max_readers, uint32_t cache_line_size,
+    uint32_t thread_state_size, uint32_t epoch_size, uint32_t epoch_align) {
+    g_rcu_layout = abix_rcu_layout{
         ABIX_RUNTIME_RCU_LAYOUT_VERSION,
-        SKL_ABIX_RCU_MAX_READERS,
-        skl::abix::CACHE_LINE_SIZE,
-        static_cast<uint32_t>(sizeof(skl::abix::rcu::core::ThreadState)),
-        static_cast<uint32_t>(sizeof(skl::abix::rcu::core::Epoch)),
-        static_cast<uint32_t>(alignof(skl::abix::rcu::core::Epoch)),
+        max_readers,
+        cache_line_size,
+        thread_state_size,
+        epoch_size,
+        epoch_align,
     };
-    return &layout;
 }
 
 }   // extern "C"

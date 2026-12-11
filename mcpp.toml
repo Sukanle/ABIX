@@ -17,7 +17,6 @@ members = [
   "packages/model",
   "packages/proxy",
   "packages/rcu",
-  "packages/rcu-layout-mismatch",
   "packages/rcu-stats",
   "packages/runtime",
   "packages/runtime-capi",

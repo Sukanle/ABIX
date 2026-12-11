@@ -10,7 +10,6 @@ module;
 import abix.test.support;
 import skl.abix.conf;
 import skl.abix.rcu;
-import skl.abix.utils;
 import std.compat;
 import mcpplibs.mtest;
 

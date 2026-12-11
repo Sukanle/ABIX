@@ -201,6 +201,10 @@ typedef struct abix_rcu_layout {
 } abix_rcu_layout;
 
 ABIX_RUNTIME_API const abix_rcu_layout *abix_runtime_rcu_layout(void);
+// Test-only override. A separate test process can report a different layout and
+// verify that shared_layout_ok() fails closed. Never call this in production.
+ABIX_RUNTIME_API void abix_runtime_set_rcu_layout_for_test(uint32_t max_readers, uint32_t cache_line_size,
+    uint32_t thread_state_size, uint32_t epoch_size, uint32_t epoch_align);
 
 ABIX_CABI_EXTERN_END
 static_assert(ABIX_RUNTIME_ABI_VERSION == SKL_ABIX_VERSION_NUMBER(0, 3, 0), "the frozen runtime ABI version is 0.3.0");
