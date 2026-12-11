@@ -1,7 +1,7 @@
 # ABIX Documentation
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README_zh.md">中文</a>
+  <a href="README.md">English</a> · <a href="README_ZH.md">中文</a>
 </p>
 
 > The [project README](README.md) is the entry point. This file navigates the `docs/` tree.
@@ -84,7 +84,7 @@ The v0.4.0 STD layout break is summarized in [`std.md`](abix/std.md).
 
 Cross-language projections are implemented by AMC language providers, so their guides live in the AMC repository:
 
-- [Projection model](https://github.com/Sukanle/AMC/blob/main/docs/lang/README.md) · [中文](https://github.com/Sukanle/AMC/blob/main/docs/lang/README_zh.md)
+- [Projection model](https://github.com/Sukanle/AMC/blob/main/docs/lang/README.md) · [中文](https://github.com/Sukanle/AMC/blob/main/docs/lang/README_ZH.md)
 - [C++](https://github.com/Sukanle/AMC/blob/main/docs/lang/cpp.md) · [Rust](https://github.com/Sukanle/AMC/blob/main/docs/lang/rust.md) · [Zig](https://github.com/Sukanle/AMC/blob/main/docs/lang/zig.md)
 
 ## AMC
@@ -93,7 +93,7 @@ The AMC toolchain is a separate repository; its documentation lives there.
 
 | Document                                                                           | 中文                                                                        | Description                                         |
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
-| [AMC documentation index](https://github.com/Sukanle/AMC/blob/main/docs/README.md) | [中文](https://github.com/Sukanle/AMC/blob/main/docs/README_zh.md)          | CLI, `.abic.toml`, language providers, MCP and TROI |
+| [AMC documentation index](https://github.com/Sukanle/AMC/blob/main/docs/README.md) | [中文](https://github.com/Sukanle/AMC/blob/main/docs/README_ZH.md)          | CLI, `.abic.toml`, language providers, MCP and TROI |
 | [amc.md](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc.md)                 | [amc_zh.md](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc_zh.md)    | the AMC toolchain and CLI                           |
 | [abic.md](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic.md)              | [abic_zh.md](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic_zh.md) | `.abic.toml` configuration reference                |
 

@@ -17,7 +17,7 @@ This document is the complete test flow: how to build and run the suites, what e
 - [Build and run](#build-and-run)
 - [Expected result](#expected-result)
 - [Test tiers](#test-tiers)
-  - [A. Runtime & unit (Catch2, `test/`)](#a-runtime--unit-catch2-test)
+  - [A. Runtime & unit (mtest, `packages/*/tests/`)](#a-runtime--unit-mtest-packagestests)
   - [B. AMC unit (`amc-core-test`)](#b-amc-unit-amc-core-test)
   - [C. AMC end-to-end (`amc-e2e-test`)](#c-amc-end-to-end-amc-e2e-test)
   - [D. AMC CLI integration (`amc-integration-test`)](#d-amc-cli-integration-amc-integration-test)

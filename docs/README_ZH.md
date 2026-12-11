@@ -1,10 +1,10 @@
 # ABIX 文档
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README_zh.md">中文</a>
+  <a href="README.md">English</a> · <a href="README_ZH.md">中文</a>
 </p>
 
-> [项目 README](README_zh.md) 是入口。本文件导航 `docs/` 目录。
+> [项目 README](README_ZH.md) 是入口。本文件导航 `docs/` 目录。
 
 > **平台支持：** 支持 Linux、macOS 与 Windows；Windows（MSYS2 UCRT64）环境见 [`../CONTRIBUTING.md`](../CONTRIBUTING.md#windows-msys2-ucrt64)。
 
@@ -28,7 +28,7 @@ graph TD
 | **安装并试用 ABIX**        | [快速开始](getting-started/)                                            |
 | **理解 ABI 模型**          | [ABIX](abix/)                                                           |
 | **使用 AMC 工具链**        | [AMC](https://github.com/Sukanle/AMC)                                   |
-| **跨语言工作**             | [语言](https://github.com/Sukanle/AMC/blob/main/docs/lang/README_zh.md) |
+| **跨语言工作**             | [语言](https://github.com/Sukanle/AMC/blob/main/docs/lang/README_ZH.md) |
 | **了解内部架构**           | [架构](architecture/)                                                   |
 | **集成 AI / Agent 工作流** | [AI](ai/)                                                               |
 | **查看基准测试和指标**     | [基准测试](benchmark/)                                                  |
@@ -84,7 +84,7 @@ v0.4.0 的 STD 布局破坏在 [`std_zh.md`](abix/std_zh.md) 中简要说明。
 
 跨语言投影由 AMC 的 language provider 实现，因此各语言指南位于 AMC 仓库：
 
-- [投影模型](https://github.com/Sukanle/AMC/blob/main/docs/lang/README_zh.md) · [English](https://github.com/Sukanle/AMC/blob/main/docs/lang/README.md)
+- [投影模型](https://github.com/Sukanle/AMC/blob/main/docs/lang/README_ZH.md) · [English](https://github.com/Sukanle/AMC/blob/main/docs/lang/README.md)
 - [C++](https://github.com/Sukanle/AMC/blob/main/docs/lang/cpp_zh.md) · [Rust](https://github.com/Sukanle/AMC/blob/main/docs/lang/rust_zh.md) · [Zig](https://github.com/Sukanle/AMC/blob/main/docs/lang/zig_zh.md)
 
 ## AMC
@@ -93,7 +93,7 @@ AMC 工具链是独立仓库，其文档也位于该仓库。
 
 | 文档                                                                        | English                                                               | 描述                                        |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------- |
-| [AMC 文档索引](https://github.com/Sukanle/AMC/blob/main/docs/README_zh.md)  | [English](https://github.com/Sukanle/AMC/blob/main/docs/README.md)    | CLI、`.abic.toml`、语言 provider、MCP、TROI |
+| [AMC 文档索引](https://github.com/Sukanle/AMC/blob/main/docs/README_ZH.md)  | [English](https://github.com/Sukanle/AMC/blob/main/docs/README.md)    | CLI、`.abic.toml`、语言 provider、MCP、TROI |
 | [amc_zh.md](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc_zh.md)    | [amc.md](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc.md)    | AMC 工具链和 CLI                            |
 | [abic_zh.md](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic_zh.md) | [abic.md](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic.md) | `.abic.toml` 配置参考                       |
 
