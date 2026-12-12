@@ -697,6 +697,30 @@ Runtime filtering happens before `vsnprintf`; compile-time level disabling remov
 
 `dll::LoadOptions::runtime` binds an `Object` and every `Function` resolved from it to that runtime. The first MultiDomain version isolates lifecycle state (epochs, reader slots, module table and module ids) but deliberately shares the allocator, the metadata cache and diagnostics. A thread may enter up to eight runtimes; a ninth fails closed. `abix_runtime_destroy()` requires no active lease or reader in that runtime.
 
+### Loader C ABI (0.7.0)
+
+`SKL/ABIX/CABI/Loader.h` exposes the built-in OS loader without importing any C++ module. It is the stable boundary for C consumers and for the plugin graph:
+
+```c
+#include <SKL/ABIX/CABI/Loader.h>
+
+abix_module *module = NULL;
+if (abix_module_open("libplugin.so", NULL, &module) == ABIX_SUCCESS) {
+    int (*add)(int, int) = (int (*)(int, int))abix_module_symbol(module, "add");
+    if (add != NULL) add(2, 3);
+    abix_module_close(module);
+}
+```
+
+- `abix_module_open/symbol/close` mirror `loader::Module`; `abix_module` is an opaque handle and a symbol pointer is valid only until `close`.
+- `abix_loader_backend` injects `bytes -> image` (open/map/run_initializers/unmap/metadata/symbol/image_digest).
+- `abix_symbol_resolver` injects `image -> symbol`; `abix_integrity_provider` injects `artifact digest -> signature verify`.
+- `abix_loader_registry_*` maps `loader_id` to a backend/resolver/integrity. `loader_id == 0` is the built-in OS loader and is not registerable. A missing id fails with `ABIX_ERROR_LOADER_MISSING`; there is no `dlopen` fallback.
+- Every injected record carries its own `abi_version`/`struct_size`; a mismatch fails with `ABIX_ERROR_LOADER_ABI_MISMATCH`.
+- `ABIX_ERROR_METADATA_UNAVAILABLE`, `ABIX_ERROR_IMAGE_INVALID`, `ABIX_ERROR_RESOLVER_MISSING` and `ABIX_ERROR_INTEGRITY_FAILED` are the fail-closed diagnostics for the rest of the pipeline.
+
+`libloader-capi.so` links `abix.loader` and `abix.utils-core`, not `libstate` or `libruntime-capi`. That is deliberate: a loader-only consumer does not inherit the process allocator, RCU domain or hash-index pool.
+
 ## 5. `SKL/ABIX/DLL/Function.h` — Typed Function Handles
 
 **Namespace:** `skl::abix::dll`

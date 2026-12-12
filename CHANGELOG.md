@@ -1,15 +1,16 @@
-## v0.7.0 — Third-party loader backend and custom images (planned)
+## v0.7.0 — Third-party loader backend, custom images and plugin graph (planned)
 
 > 0.7.0 is additive on 0.6.0. The compiled slow paths / packed internal ABIs previously listed here were moved to 0.6.0; see `memory/break-v0.6.0.md`.
 
 ### Planned
 
-- C ABI loader: `abix_module_open` / `abix_module_symbol` / `abix_module_close` and `ABIX::loader_c`; the C consumers can load, resolve and close a module without C++ templates.
+- C ABI loader: `abix_module_open` / `abix_module_symbol` / `abix_module_close` and `abix.loader-capi`; C consumers can load, resolve and close a module without C++ templates.
 - Third-party `abix_loader_backend`: open / map / run_initializers / unmap / metadata / image_digest; `abix_symbol_resolver`; `abix_integrity_provider`.
 - `LoadOptions` loader wiring: `loader_id` / backend / resolver / integrity, on top of the 0.6.0 extensible layout.
 - Encrypted / custom images: RCU grace before unmap, metadata transport and detached signature verification.
 - AMC lockstep for the optional `loader_id` / `metadata_transport` / `image_layout` artifact fields.
 - `abix_status` loader-specific error values (append-only).
+- Plugin graph: `PluginManifest` / dependency resolution / static registry / transactional reload / graph diff, released in the same 0.7.0 (the former 0.7.x and 0.8 scopes are merged here).
 
 ### Compatibility
 

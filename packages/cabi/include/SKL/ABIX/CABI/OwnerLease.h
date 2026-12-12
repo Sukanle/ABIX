@@ -17,6 +17,7 @@
 #define SKL_ABIX_CABI_OWNER_LEASE_H
 
 #include "SKL/ABIX/CABI/Config.h"
+#include "SKL/ABIX/CABI/Status.h"
 
 // Canonical owner + lease C ABI.
 //
@@ -88,15 +89,6 @@ typedef uint64_t abix_module_instance;
 typedef uint64_t abix_lease;
 
 #define ABIX_LEASE_INVALID UINT64_C(0)
-
-typedef enum abix_status {
-    ABIX_SUCCESS = 0,
-    ABIX_ERROR_INVALID = 1,
-    ABIX_ERROR_NOT_FOUND = 2,
-    ABIX_ERROR_STALE_HANDLE = 3,
-    ABIX_ERROR_BUSY = 4,
-    ABIX_ERROR_UNLOADING = 5
-} abix_status;
 
 // Host-owned function table. `registry_create` / `registry_destroy` are Host
 // operations; Rust/Zig consumers only use `acquire` / `release`.

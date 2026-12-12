@@ -31,6 +31,7 @@ CAPI_LIBS = {
     "libstate.so": ("abix_allocator_", "abix_runtime_"),
     "libinterface-capi.so": ("abix_interface_", "abix_lease_", "abix_module_", "abix_wait_idle"),
     "libbinary-capi.so": ("abix_binary_",),
+    "libloader-capi.so": ("abix_module_", "abix_loader_"),
     "libruntime-capi.so": ("abix_hash_index_", "abix_lookup_", "abix_runtime_slot_pool", "abix_search_abi_version"),
 }
 
@@ -65,6 +66,7 @@ EXPORT_FILES = {
     "libruntime-capi.so": Path("packages/runtime-capi/abi/exports.txt"),
     "libinterface-capi.so": Path("packages/interface-capi/abi/exports.txt"),
     "libbinary-capi.so": Path("packages/binary-capi/abi/exports.txt"),
+    "libloader-capi.so": Path("packages/loader-capi/abi/exports.txt"),
 }
 
 

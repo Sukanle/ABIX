@@ -15,7 +15,7 @@ c_standard = "c23"
 
 [dependencies]
 abix.error = { path = "../error" }
-abix.utils = { path = "../utils" }
+abix.utils-core = { path = "../utils-core" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

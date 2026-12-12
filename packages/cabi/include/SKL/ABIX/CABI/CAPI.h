@@ -32,13 +32,14 @@
  *   - the module manifest C layout and the fixed provider entry;
  *   - the Interface contract records: interface identity, method adapter
  *     table and the owner/lease pair;
+ *   - the C ABI loader (`SKL/ABIX/CABI/Loader.h`);
  *   - STD callback and owned-string records.
  *
  * Deliberately not included:
  *   - the compiled hash-index (`SKL/ABIX/CABI/Search.h`);
  *   - the ELF/Mach-O/PE parser (`SKL/ABIX/CABI/Binary.h`);
  *   - the WASM profile/codec/contract (`SKL/ABIX/CABI/WASM.h`);
- *   - the C++ `dll::Object` / `dll::Function` loader;
+ *   - the C++ `dll::Object` / `dll::Function` wrapper over that loader;
  *   - the C++ Interface proxy/lease/table classes;
  *   - the C++ ABIX-STD templates.
  *
@@ -57,6 +58,7 @@
 
 #include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/CABI/Interface.h"
+#include "SKL/ABIX/CABI/Loader.h"
 #include "SKL/ABIX/CABI/Module.h"
 #include "SKL/ABIX/CABI/OwnerLease.h"
 #include "SKL/ABIX/CABI/Runtime.h"

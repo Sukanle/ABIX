@@ -711,6 +711,30 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 
 `dll::LoadOptions::runtime` 把一个 `Object` 以及它解析出的所有 `Function` 绑定到指定 runtime。第一版 MultiDomain 隔离生命周期状态（epoch、reader slot、模块表、module id），但刻意共享 allocator、metadata 缓存与诊断。一个线程最多同时进入八个 runtime，第九个 fail-closed。`abix_runtime_destroy()` 要求该 runtime 没有存活 lease 或 reader。
 
+### Loader C ABI（0.7.0）
+
+`SKL/ABIX/CABI/Loader.h` 把内置 OS loader 暴露为纯 C ABI，不要求导入任何 C++ 模块。它是 C 消费者和插件图的稳定边界：
+
+```c
+#include <SKL/ABIX/CABI/Loader.h>
+
+abix_module *module = NULL;
+if (abix_module_open("libplugin.so", NULL, &module) == ABIX_SUCCESS) {
+    int (*add)(int, int) = (int (*)(int, int))abix_module_symbol(module, "add");
+    if (add != NULL) add(2, 3);
+    abix_module_close(module);
+}
+```
+
+- `abix_module_open/symbol/close` 对应 `loader::Module`；`abix_module` 是 opaque handle，符号指针只在 `close` 前有效。
+- `abix_loader_backend` 注入“字节 → 镜像”（open/map/run_initializers/unmap/ metadata/symbol/image_digest）。
+- `abix_symbol_resolver` 注入“镜像 → 符号”；`abix_integrity_provider` 注入 “artifact 摘要 → 验签”。
+- `abix_loader_registry_*` 把 `loader_id` 映射到 backend/resolver/integrity。`loader_id == 0` 是内置 OS loader，不可注册；缺失 id 返回 `ABIX_ERROR_LOADER_MISSING`，不回退 `dlopen`。
+- 每个注入记录都带自己的 `abi_version`/`struct_size`；不匹配返回 `ABIX_ERROR_LOADER_ABI_MISMATCH`。
+- `ABIX_ERROR_METADATA_UNAVAILABLE`、`ABIX_ERROR_IMAGE_INVALID`、`ABIX_ERROR_RESOLVER_MISSING`、`ABIX_ERROR_INTEGRITY_FAILED` 是后续管线的 fail-closed 诊断。
+
+`libloader-capi.so` 只链接 `abix.loader` 与 `abix.utils-core`，不链接 `libstate`/`libruntime-capi`。loader-only 消费者因此不会继承进程 allocator、 RCU 域或 hash-index pool。
+
 ## 5. `SKL/ABIX/DLL/Function.h` — 类型化函数句柄
 
 **命名空间：** `skl::abix`

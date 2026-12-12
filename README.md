@@ -479,6 +479,7 @@ ABIX is a workspace of C++23 module packages. A host links the modules it needs 
 abix.abix = { path = "packages/abix" }        # umbrella: dll, runtime, interface, proxy
 abix.proxy = { path = "packages/proxy" }     # View / Ref / Proxy / DomainProxy
 abix.state = { path = "packages/state" }     # allocator + RCU domain
+abix.loader-capi = { path = "packages/loader-capi" } # OS loader + backend/resolver registry
 ```
 
 The C ABI artifacts are self-contained and export only `abix_*`:
@@ -489,7 +490,7 @@ The C ABI artifacts are self-contained and export only `abix_*`:
 | `libruntime-capi.so`   | `abix_hash_index_*`, `abix_lookup_*`, `abix_runtime_slot_pool` |
 | `libinterface-capi.so` | `abix_interface_*`, `abix_lease_*`, `abix_module_*`            |
 | `libbinary-capi.so`    | `abix_binary_*`                                                |
-
+| `libloader-capi.so`    | `abix_module_*`, `abix_loader_*`                               |
 
 Each capi package also commits an exact `abi/exports.txt`. mcpp applies it as an ELF version script or a Mach-O exported-symbols list, so removing a listed C symbol fails the build. On MSVC the C ABI headers' `__declspec(dllexport)` declarations are authoritative; mcpp uses those and reports that `exports` is ignored for that row.
 
@@ -610,7 +611,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.6.0` is the super-refactor release: it moves slow paths into versioned C ABI libraries, organizes the C surface under `SKL/ABIX/CABI/`, resets the internal ABI versions and keeps the hot paths module-based. On the `mcpp` branch the runtime is packaged as `abix.state` (allocator + RCU), `abix.runtime-capi` (hash-index/lookup/slot pool), `abix.interface-capi` and `abix.binary-capi`; the C++ layer is a stateless per-domain module set (`abix.rcu`, `abix.proxy`, `abix.runtime`, `abix.interface`). The `Function::call` / `LockGuard` fast paths remain inline. The `.abix` container remains `400000`; the runtime and table/manifest ABI versions are packed and require a rebuild. `ABIX 0.7.0` is additive: third-party loader backend, custom images and integrity.
+`ABIX 0.6.0` is the super-refactor release: it moves slow paths into versioned C ABI libraries, organizes the C surface under `SKL/ABIX/CABI/`, resets the internal ABI versions and keeps the hot paths module-based. On the `mcpp` branch the runtime is packaged as `abix.state` (allocator + RCU), `abix.runtime-capi` (hash-index/lookup/slot pool), `abix.interface-capi` and `abix.binary-capi`; the C++ layer is a stateless per-domain module set (`abix.rcu`, `abix.proxy`, `abix.runtime`, `abix.interface`). The `Function::call` / `LockGuard` fast paths remain inline. The `.abix` container remains `400000`; the runtime and table/manifest ABI versions are packed and require a rebuild. `ABIX 0.7.0` is additive: third-party loader backend, custom images, integrity and the plugin graph (manifest / static registry / transactional reload).
 
 Current focus:
 
@@ -637,7 +638,7 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (RCU layout validation and caller-scoped call batches)
 - **ABIX 0.5.0 — Loader API cleanup and raw mode** (released; `Status` + `LoadOptions`, `find_symbol`, `resolve_raw`, explicit contract / raw / automatic modes)
 - **ABIX 0.6.0 — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset** (current; CABI organization, `abix.state` / `*-capi` packages on mcpp, P1 handles, `LoadOptions` layout, MICS 0.6.0 baseline)
-- **ABIX 0.7.0 — Third-party loader backend and custom images** (planned; additive on 0.6.0)
+- **ABIX 0.7.0 — Third-party loader backend, custom images and plugin graph** (planned; additive on 0.6.0; the `mcpp` branch merges into `devel` for this release)
 
 ```mermaid
 graph LR

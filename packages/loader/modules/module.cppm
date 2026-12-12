@@ -31,7 +31,7 @@ import std.compat;
 import skl.abix.error;
 import :allocator;
 import :options;
-import skl.abix.utils;
+import skl.abix.utils.core;
 
 namespace skl::abix::loader::detail {
 
@@ -59,7 +59,7 @@ inline NativeHandle os_open(const char *path, const skl::abix::loader::Options &
     // back to the ACP and load a different file.
     const int path_len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
     if (path_len == 0) {
-        skl::abix::utils::log(skl::abix::utils::LogLevel::Error,
+        skl::abix::utils::log(skl::abix::utils::LogLevel::ERROR,
             "LoadLibraryW: '%s' is not valid UTF-8 (GetLastError()=%lu)", path,
             static_cast<unsigned long>(GetLastError()));
         return nullptr;
@@ -74,7 +74,7 @@ inline NativeHandle os_open(const char *path, const skl::abix::loader::Options &
             allocator.alloc(static_cast<size_t>(path_len) * sizeof(wchar_t), alignof(wchar_t), allocator.ctx));
         if (wide == nullptr) {
             skl::abix::utils::log(
-                skl::abix::utils::LogLevel::Error, "LoadLibraryW: out of memory converting '%s'", path);
+                skl::abix::utils::LogLevel::ERROR, "LoadLibraryW: out of memory converting '%s'", path);
             return nullptr;
         }
         temporary = true;
@@ -82,7 +82,7 @@ inline NativeHandle os_open(const char *path, const skl::abix::loader::Options &
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, path_len) == 0) {
         const DWORD error = GetLastError();
         if (temporary) allocator.free(wide, allocator.ctx);
-        skl::abix::utils::log(skl::abix::utils::LogLevel::Error,
+        skl::abix::utils::log(skl::abix::utils::LogLevel::ERROR,
             "LoadLibraryW: UTF-8 conversion of '%s' failed (GetLastError()=%lu)", path,
             static_cast<unsigned long>(error));
         return nullptr;
@@ -90,7 +90,7 @@ inline NativeHandle os_open(const char *path, const skl::abix::loader::Options &
     HMODULE module = LoadLibraryW(wide);
     if (temporary) allocator.free(wide, allocator.ctx);
     if (module == nullptr) {
-        skl::abix::utils::log(skl::abix::utils::LogLevel::Error, "LoadLibraryW('%s') failed (GetLastError()=%lu)", path,
+        skl::abix::utils::log(skl::abix::utils::LogLevel::ERROR, "LoadLibraryW('%s') failed (GetLastError()=%lu)", path,
             static_cast<unsigned long>(GetLastError()));
         return nullptr;
     }
@@ -101,7 +101,7 @@ inline NativeHandle os_open(const char *path, const skl::abix::loader::Options &
         HMODULE pinned = nullptr;
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                 reinterpret_cast<LPCWSTR>(module), &pinned)) {
-            skl::abix::utils::log(skl::abix::utils::LogLevel::Error,
+            skl::abix::utils::log(skl::abix::utils::LogLevel::ERROR,
                 "GetModuleHandleExW(PIN, '%s') failed (GetLastError()=%lu)", path,
                 static_cast<unsigned long>(GetLastError()));
             FreeLibrary(module);

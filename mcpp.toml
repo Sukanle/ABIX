@@ -12,6 +12,7 @@ members = [
   "packages/interface-capi",
   "packages/lifetime",
   "packages/loader",
+  "packages/loader-capi",
   "packages/macros",
   "packages/metadata",
   "packages/model",
