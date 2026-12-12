@@ -183,6 +183,12 @@ typedef struct abix_loader_backend {
 
     /* Optional canonical digest of the mapped image. */
     abix_status (*image_digest)(void *ctx, abix_loader_image *image, uint8_t out[32]);
+
+    /* Optional mapped image view for the built-in ImageResolver. `base` is the
+     * image's preferred load address and `size` bounds every table read. A
+     * backend that provides neither `symbol` nor a registered resolver must
+     * implement this for standard ELF / PE / Mach-O images. */
+    abix_status (*image_view)(void *ctx, abix_loader_image *image, const void **base, size_t *size);
 } abix_loader_backend;
 
 /* ---- symbol resolver ---- */
@@ -245,7 +251,7 @@ ABIX_CABI_EXTERN_END
 
 static_assert(sizeof(abix_module_options) == 12, "abix_module_options layout changed");
 static_assert(offsetof(abix_module_options, lazy) == 8, "abix_module_options::lazy offset changed");
-static_assert(sizeof(abix_loader_backend) == 72, "abix_loader_backend layout changed");
+static_assert(sizeof(abix_loader_backend) == 80, "abix_loader_backend layout changed");
 static_assert(sizeof(abix_symbol_resolver) == 24, "abix_symbol_resolver layout changed");
 static_assert(sizeof(abix_integrity_provider) == 32, "abix_integrity_provider layout changed");
 

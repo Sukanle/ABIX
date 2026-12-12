@@ -98,6 +98,19 @@ enum class ReclaimOutcome : uint8_t {
                             // not proven in time; the image stays retired and mapped
 };
 
+// Non-owning view of the raw ABIX metadata region supplied by a custom loader
+// backend. ABIX does not parse the region here; AMC materialises descriptors.
+// The pointer is owned by the backend and stays valid until the image is
+// unmapped, so it must not outlive the current load. `data == nullptr` (or a
+// zero `size`) means the image has no metadata region.
+struct MetadataRegion {
+    const uint8_t *data = nullptr;
+    size_t size = 0;
+
+    [[nodiscard]] constexpr bool empty() const noexcept { return data == nullptr || size == 0; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return !empty(); }
+};
+
 struct Image {
     // Exactly one of `module` (built-in OS loader) and `loader_image` (custom
     // backend) is populated.
@@ -106,7 +119,13 @@ struct Image {
     const abix_loader_backend *backend = nullptr;
     const abix_symbol_resolver *resolver = nullptr;
     const abix_integrity_provider *integrity = nullptr;
+    // Built-in fallback for a backend that exposes a standard mapped image but
+    // neither `symbol` nor a registered resolver. Empty when unused.
+    loader::ImageResolver image_resolver;
     const runtime::Table *export_table = nullptr;
+    // Raw metadata region from a custom backend. Borrowed; valid until unmap.
+    const uint8_t *metadata_data = nullptr;
+    size_t metadata_size = 0;
     runtime::HashIndex index;
     // Immutable snapshot for lock-free diagnostics. `mode` is the mode that was
     // actually used (automatic resolves to contract or raw); `degraded` is true
@@ -129,6 +148,7 @@ struct Image {
             void *fn = nullptr;
             if (backend->symbol(backend->ctx, loader_image, name, &fn) == ABIX_SUCCESS) return fn;
         }
+        if (image_resolver.valid()) return image_resolver.resolve(name);
         return nullptr;
     }
 };
@@ -227,7 +247,10 @@ inline bool bind_loader(const LoadOptions &options, LoaderBinding &binding, Call
     }
     if (!valid_resolver(binding.resolver, error) || !valid_integrity(binding.integrity, error)) return false;
 
-    if (options.mode != LoadMode::RAW && binding.resolver == nullptr && binding.backend->symbol == nullptr) {
+    if (options.mode != LoadMode::RAW
+        && binding.resolver == nullptr
+        && binding.backend->symbol == nullptr
+        && binding.backend->image_view == nullptr) {
         error = CallError::RESOLVER_MISSING;
         return false;
     }
@@ -507,6 +530,25 @@ public:
         return img != nullptr ? img->resolve(name) : nullptr;
     }
 
+    // Raw metadata region of the current image. Only a custom backend can supply
+    // one today; the built-in OS loader leaves it empty. The view is borrowed
+    // from the image and must not outlive the next load/reload/unload. Callers
+    // that cross a reload should copy the bytes while the image is current.
+    MetadataRegion metadata() const noexcept {
+        auto *img = image_acquire();
+        if (img == nullptr) return {};
+        return MetadataRegion{img->metadata_data, img->metadata_size};
+    }
+
+    bool metadata_available() const noexcept { return static_cast<bool>(metadata()); }
+
+    // Fail-closed form for a contract gate: a missing region is an explicit
+    // diagnostic, not an implicit pass.
+    Status metadata_region(MetadataRegion &out) const noexcept {
+        out = metadata();
+        return out ? Status{} : dll::CallError::METADATA_UNAVAILABLE;
+    }
+
     // Typed, lifetime-checked raw resolution. The lookup happens inside an RCU
     // read-side section and the returned handle pins the Control; its calls fail
     // with `table_changed` after a reload and `not_found` when the symbol is
@@ -657,11 +699,40 @@ private:
                 discard_image(img);
                 return nullptr;
             }
+            if (binding.backend->image_view != nullptr) {
+                const void *base = nullptr;
+                size_t size = 0;
+                const bool viewed =
+                    binding.backend->image_view(binding.backend->ctx, loader_image, &base, &size) == ABIX_SUCCESS
+                    && base != nullptr
+                    && size != 0;
+                if (viewed) {
+                    img->image_resolver.reset(base, size);
+                } else if (binding.resolver == nullptr && binding.backend->symbol == nullptr) {
+                    // No resolver, no backend symbol source and no image view:
+                    // fail closed instead of pretending symbol lookup can work.
+                    if (error != nullptr) *error = CallError::IMAGE_INVALID;
+                    discard_image(img);
+                    return nullptr;
+                }
+            }
             if (binding.backend->run_initializers != nullptr
                 && binding.backend->run_initializers(binding.backend->ctx, loader_image) != ABIX_SUCCESS) {
                 if (error != nullptr) *error = CallError::IMAGE_INVALID;
                 discard_image(img);
                 return nullptr;
+            }
+            if (binding.backend->metadata != nullptr) {
+                const uint8_t *data = nullptr;
+                size_t size = 0;
+                if (binding.backend->metadata(binding.backend->ctx, loader_image, &data, &size) == ABIX_SUCCESS
+                    && data != nullptr
+                    && size != 0) {
+                    img->metadata_data = data;
+                    img->metadata_size = size;
+                }
+                // A missing region is not a load failure here. Phase C turns it
+                // into METADATA_UNAVAILABLE when a contract gate needs metadata_id.
             }
         } else {
             loader::Options loader_options;

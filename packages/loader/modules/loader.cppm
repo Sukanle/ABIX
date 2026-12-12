@@ -20,3 +20,4 @@ export import :allocator;
 export import :options;
 export import :module;
 export import :resolver;
+export import :image.resolver;
