@@ -14,15 +14,17 @@
  * limitations under the License.
  */
 
-// C `abix_status` -> C++ `ErrorCode` mapping. The C status values are their own
-// loader-domain identity; they are not folded into `dll::CallError` numbers, so
-// a consumer can round-trip the original failure.
+// C `abix_status` -> C++ `ErrorCode` mapping. Loader diagnostics keep the C
+// status value as the `LOADER_DOMAIN` payload; `dll::CallError` folds onto the
+// same identity, so a C consumer and a C++ consumer round-trip the same failure.
 
 module;
 #include "SKL/ABIX/CABI/Status.h"
 
 export module skl.abix.error:loader.mapping;
 import std.compat;
+import :diagnostics;
+import :domain;
 import :error.code;
 import :mapping;
 
@@ -43,9 +45,8 @@ export namespace skl::abix {
         case ABIX_ERROR_IMAGE_INVALID:
         case ABIX_ERROR_RESOLVER_MISSING:
         case ABIX_ERROR_INTEGRITY_FAILED:
-        case ABIX_ERROR_OUT_OF_MEMORY:
-            return ErrorCode{LOADER_DOMAIN, as_error_value(static_cast<uint32_t>(status)), 0};
-        default: return ErrorCode{CALL_DOMAIN, static_cast<int32_t>(status), 0};
+        case ABIX_ERROR_OUT_OF_MEMORY:        return loader_error_code(status);
+        default:                              return ErrorCode{CALL_DOMAIN, static_cast<int32_t>(status), 0};
     }
 }
 
@@ -54,5 +55,10 @@ static_assert(
     to_error_code(ABIX_ERROR_LOADER_MISSING).domain == LOADER_DOMAIN, "abix_status must use the loader domain");
 static_assert(to_error_code(ABIX_ERROR_LOADER_MISSING).value == 6, "abix_status values must be preserved");
 static_assert(to_error_code(ABIX_ERROR_INTEGRITY_FAILED).value == 11, "abix_status values must be preserved");
+static_assert(to_error_code(ABIX_ERROR_OUT_OF_MEMORY).value == 12, "abix_status values must be preserved");
+static_assert(to_error_code(dll::CallError::LOADER_MISSING) == to_error_code(ABIX_ERROR_LOADER_MISSING),
+    "C and C++ loader diagnostics must share one identity");
+static_assert(to_error_code(dll::CallError::INTEGRITY_FAILED) == to_error_code(ABIX_ERROR_INTEGRITY_FAILED),
+    "C and C++ loader diagnostics must share one identity");
 
 }   // namespace skl::abix

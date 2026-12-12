@@ -21,9 +21,30 @@
 /*
  * The one C status enum shared by every ABIX C ABI surface.
  *
- * Values 0..5 are the original owner/lease contract. 0.7.0 appends the loader
- * diagnostics; existing values are never renumbered. A consumer must treat an
- * unknown value as a failure, not as success.
+ * Values 0..5 are the original owner/lease contract and keep their historical
+ * `ErrorCode` identity:
+ *
+ *   0 SUCCESS        canonical success (no domain)
+ *   1 INVALID        CALL_DOMAIN / 7
+ *   2 NOT_FOUND      MODULE_DOMAIN / 7
+ *   3 STALE_HANDLE   CALL_DOMAIN / 5
+ *   4 BUSY           MODULE_DOMAIN / 8
+ *   5 UNLOADING      CALL_DOMAIN / 9
+ *
+ * 0.7.0 appends the loader diagnostics. They use their own `LOADER_DOMAIN`
+ * identity, and the C++ `dll::CallError` loader values fold onto the same
+ * payload, so a C and a C++ consumer observe one `ErrorCode` per failure:
+ *
+ *   6  LOADER_MISSING       LOADER_DOMAIN / 6
+ *   7  LOADER_ABI_MISMATCH  LOADER_DOMAIN / 7
+ *   8  METADATA_UNAVAILABLE LOADER_DOMAIN / 8
+ *   9  IMAGE_INVALID        LOADER_DOMAIN / 9
+ *   10 RESOLVER_MISSING     LOADER_DOMAIN / 10
+ *   11 INTEGRITY_FAILED     LOADER_DOMAIN / 11
+ *   12 OUT_OF_MEMORY        LOADER_DOMAIN / 12
+ *
+ * Existing values are never renumbered. A consumer must treat an unknown value
+ * as a failure, not as success.
  */
 ABIX_CABI_EXTERN_BEGIN
 

@@ -20,6 +20,7 @@ module;
 import std.compat;
 import abix.test.support;
 import mcpplibs.mtest;
+import skl.abix.error;
 
 using mcpplibs::mtest::expect;
 using mcpplibs::mtest::fatal;
@@ -80,6 +81,30 @@ abix_integrity_provider make_integrity() {
 
 UTest loader_capi_version{"loader C ABI reports its version", tag{"[loader][capi]"},
     [] { expect(static_cast<bool>(abix_loader_api_version() == ABIX_LOADER_API_VERSION)); }};
+
+UTest loader_capi_status_mapping{
+    "C and C++ loader diagnostics share one ErrorCode", tag{"[loader][capi]"}, [] {
+        using skl::abix::LOADER_DOMAIN;
+        using skl::abix::to_error_code;
+        namespace dll = skl::abix::dll;
+
+        expect(static_cast<bool>(
+            to_error_code(dll::CallError::LOADER_MISSING) == to_error_code(ABIX_ERROR_LOADER_MISSING)));
+        expect(static_cast<bool>(
+            to_error_code(dll::CallError::LOADER_ABI_MISMATCH) == to_error_code(ABIX_ERROR_LOADER_ABI_MISMATCH)));
+        expect(static_cast<bool>(
+            to_error_code(dll::CallError::METADATA_UNAVAILABLE) == to_error_code(ABIX_ERROR_METADATA_UNAVAILABLE)));
+        expect(
+            static_cast<bool>(to_error_code(dll::CallError::IMAGE_INVALID) == to_error_code(ABIX_ERROR_IMAGE_INVALID)));
+        expect(static_cast<bool>(
+            to_error_code(dll::CallError::RESOLVER_MISSING) == to_error_code(ABIX_ERROR_RESOLVER_MISSING)));
+        expect(static_cast<bool>(
+            to_error_code(dll::CallError::INTEGRITY_FAILED) == to_error_code(ABIX_ERROR_INTEGRITY_FAILED)));
+
+        // OUT_OF_MEMORY exists only on the C ABI side; it still uses the same domain.
+        expect(static_cast<bool>(to_error_code(ABIX_ERROR_OUT_OF_MEMORY).domain == LOADER_DOMAIN));
+        expect(static_cast<bool>(to_error_code(ABIX_ERROR_OUT_OF_MEMORY).value == 12));
+    }};
 
 UTest loader_capi_module{"OS module open/symbol/close", tag{"[loader][capi]"}, [] {
                              const std::string path = abix::test::dll_path("math_dll");

@@ -31,4 +31,20 @@ if (status == ABIX_SUCCESS) {
 
 `ABIX_LOADER_API_VERSION` is the entry-point contract; `ABIX_LOADER_BACKEND_VERSION`, `ABIX_SYMBOL_RESOLVER_VERSION`, `ABIX_INTEGRITY_PROVIDER_VERSION` and `ABIX_LOADER_REGISTRY_VERSION` version the injected records. A mismatched `abi_version` or a too-small `struct_size` fails closed with `ABIX_ERROR_LOADER_ABI_MISMATCH`.
 
+## Diagnostics
+
+The loader appends stable values to the shared `abix_status`; the existing owner/lease values are never renumbered.
+
+| `abix_status`                         | Meaning                                  | C++ identity                                           |
+| ------------------------------------- | ---------------------------------------- | ------------------------------------------------------ |
+| `ABIX_ERROR_LOADER_MISSING` (6)       | selected `loader_id` is not registered   | `LOADER_DOMAIN / 6`, `CallError::LOADER_MISSING`       |
+| `ABIX_ERROR_LOADER_ABI_MISMATCH` (7)  | callback record version or size mismatch | `LOADER_DOMAIN / 7`, `CallError::LOADER_ABI_MISMATCH`  |
+| `ABIX_ERROR_METADATA_UNAVAILABLE` (8) | backend did not expose a metadata region | `LOADER_DOMAIN / 8`, `CallError::METADATA_UNAVAILABLE` |
+| `ABIX_ERROR_IMAGE_INVALID` (9)        | open/map/initializer or OS image failure | `LOADER_DOMAIN / 9`, `CallError::IMAGE_INVALID`        |
+| `ABIX_ERROR_RESOLVER_MISSING` (10)    | no resolver and no backend `symbol`      | `LOADER_DOMAIN / 10`, `CallError::RESOLVER_MISSING`    |
+| `ABIX_ERROR_INTEGRITY_FAILED` (11)    | digest or signature verification failed  | `LOADER_DOMAIN / 11`, `CallError::INTEGRITY_FAILED`    |
+| `ABIX_ERROR_OUT_OF_MEMORY` (12)       | loader-side allocation failed            | `LOADER_DOMAIN / 12` (C only)                          |
+
+Every loader failure is fail-closed: a missing backend, resolver or integrity provider is reported, never silently replaced by `dlopen`.
+
 The library exports only `abix_module_*` and `abix_loader_*`. `scripts/check_abi_surfaces.py` enforces that split and that the library can be `dlopen`ed with `RTLD_NOW` without linking the runtime.
