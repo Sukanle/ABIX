@@ -105,6 +105,14 @@ abix_loader_registry *process_registry() noexcept {
     return registry;
 }
 
+abix_status dl_resolve(void *, abix_loader_image *image, const char *name, void **fn) noexcept {
+    if (image == nullptr || name == nullptr || fn == nullptr) return ABIX_ERROR_INVALID;
+    *fn = abix_module_symbol(reinterpret_cast<abix_module *>(image), name);
+    return *fn != nullptr ? ABIX_SUCCESS : ABIX_ERROR_NOT_FOUND;
+}
+
+const abix_symbol_resolver kDlResolver{ABIX_SYMBOL_RESOLVER_VERSION, sizeof(abix_symbol_resolver), nullptr, dl_resolve};
+
 }   // namespace
 
 extern "C" {
@@ -148,6 +156,16 @@ ABIX_LOADER_API abix_status abix_module_close(abix_module *module) {
     module->~abix_module();
     std::free(module);
     return status.ok() ? ABIX_SUCCESS : ABIX_ERROR_INVALID;
+}
+
+ABIX_LOADER_API const abix_symbol_resolver *abix_loader_resolver_dl(void) { return &kDlResolver; }
+
+ABIX_LOADER_API abix_status abix_module_resolve(abix_module *module, const char *name, void **out) {
+    if (out == nullptr) return ABIX_ERROR_INVALID;
+    *out = nullptr;
+    if (module == nullptr || name == nullptr) return ABIX_ERROR_INVALID;
+    *out = abix_module_symbol(module, name);
+    return *out != nullptr ? ABIX_SUCCESS : ABIX_ERROR_NOT_FOUND;
 }
 
 ABIX_LOADER_API abix_status abix_loader_registry_create(abix_loader_registry **out) {

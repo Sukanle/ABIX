@@ -19,3 +19,4 @@ export module skl.abix.loader;
 export import :allocator;
 export import :options;
 export import :module;
+export import :resolver;

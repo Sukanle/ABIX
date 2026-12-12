@@ -10,6 +10,8 @@ abix_loader_registry_process
 abix_loader_registry_register_backend
 abix_loader_registry_register_integrity
 abix_loader_registry_register_resolver
+abix_loader_resolver_dl
 abix_module_close
 abix_module_open
+abix_module_resolve
 abix_module_symbol

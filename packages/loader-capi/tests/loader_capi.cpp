@@ -98,6 +98,40 @@ UTest loader_capi_module{"OS module open/symbol/close", tag{"[loader][capi]"}, [
                              expect(static_cast<bool>(abix_module_close(nullptr) == ABIX_ERROR_INVALID));
                          }};
 
+UTest loader_capi_resolver{
+    "default DlResolver resolves raw OS symbols", tag{"[loader][capi][resolver]"}, [] {
+        const std::string path = abix::test::dll_path("raw_dll");
+        abix_module *module = nullptr;
+        expect(fatal(abix_module_open(path.c_str(), nullptr, &module) == ABIX_SUCCESS));
+
+        const abix_symbol_resolver *resolver = abix_loader_resolver_dl();
+        expect(fatal(resolver != nullptr));
+        expect(static_cast<bool>(resolver->abi_version == ABIX_SYMBOL_RESOLVER_VERSION));
+        expect(static_cast<bool>(resolver->resolve != nullptr));
+
+        void *symbol = nullptr;
+        expect(static_cast<bool>(
+            resolver->resolve(nullptr, reinterpret_cast<abix_loader_image *>(module), "raw_add", &symbol)
+            == ABIX_SUCCESS));
+        auto *add = reinterpret_cast<int (*)(int, int)>(symbol);
+        expect(fatal(add != nullptr));
+        expect(static_cast<bool>(add(2, 3) == 5));
+
+        symbol = reinterpret_cast<void *>(0x1);
+        expect(static_cast<bool>(
+            resolver->resolve(nullptr, reinterpret_cast<abix_loader_image *>(module), "raw_missing", &symbol)
+            == ABIX_ERROR_NOT_FOUND));
+        expect(static_cast<bool>(symbol == nullptr));
+
+        expect(static_cast<bool>(abix_module_resolve(module, "raw_add", &symbol) == ABIX_SUCCESS));
+        expect(static_cast<bool>(symbol != nullptr));
+        expect(static_cast<bool>(abix_module_resolve(module, "raw_missing", &symbol) == ABIX_ERROR_NOT_FOUND));
+        expect(static_cast<bool>(symbol == nullptr));
+        expect(static_cast<bool>(abix_module_resolve(nullptr, "raw_add", &symbol) == ABIX_ERROR_INVALID));
+
+        expect(static_cast<bool>(abix_module_close(module) == ABIX_SUCCESS));
+    }};
+
 UTest loader_capi_options{
     "module options validate abi_version and struct_size", tag{"[loader][capi]"}, [] {
         const std::string path = abix::test::dll_path("math_dll");

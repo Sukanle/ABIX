@@ -150,6 +150,10 @@ ABIX_LOADER_API void *abix_module_symbol(abix_module *module, const char *name);
  * this call, including when the function returns a failure. */
 ABIX_LOADER_API abix_status abix_module_close(abix_module *module);
 
+/* Convenience form: `abix_module_symbol` with a status and an out-parameter.
+ * Returns ABIX_ERROR_NOT_FOUND when the symbol is absent. */
+ABIX_LOADER_API abix_status abix_module_resolve(abix_module *module, const char *name, void **out);
+
 /* ---- third-party loader backend ---- */
 
 typedef struct abix_loader_image abix_loader_image;
@@ -191,6 +195,11 @@ typedef struct abix_symbol_resolver {
     /* Resolve a symbol on an already mapped image. */
     abix_status (*resolve)(void *ctx, abix_loader_image *image, const char *name, void **fn);
 } abix_symbol_resolver;
+
+/* Default DlResolver for the built-in OS loader. The `image` argument of
+ * `resolve` is the matching `abix_module *`; `ctx` is unused. A third-party
+ * backend with its own image layout must register a real resolver instead. */
+ABIX_LOADER_API const abix_symbol_resolver *abix_loader_resolver_dl(void);
 
 /* ---- integrity provider ---- */
 
