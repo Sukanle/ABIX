@@ -359,20 +359,26 @@ Size 报告（Release，x86-64，当前主机）：
 
 ### `dll::CallError` 枚举
 
-| 值                    | 说明                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------- |
-| `none`                | 无错误                                                                                |
-| `not_loaded`          | DLL 未加载                                                                            |
-| `not_found`           | 导出表中未找到函数名，或 raw 符号不存在                                               |
-| `sig_mismatch`        | 签名哈希不匹配                                                                        |
-| `version_mismatch`    | 版本令牌不匹配                                                                        |
-| `stale_handle`        | 存在活跃句柄引用模块时无法卸载                                                        |
-| `table_changed`       | 句柄解析后表内容已变更                                                                |
-| `invalid`             | 无效句柄或损坏的闭包                                                                  |
-| `load_failed`         | DLL 加载失败（文件缺失、表损坏等）                                                    |
-| `unloading`           | DLL 正在卸载中（RCU 宽限期）                                                          |
-| `lock_timeout`        | 未能在配置的回收超时内取得 Control 写锁（仅在 `set_reclaim_timeout_ms()` 非零时可能） |
-| `runtime_unavailable` | 无法取得读者槽位：进程读者表已满，或本镜像的 RCU 布局与 `libstate` 不一致。调用未发生 |
+| 值                     | 说明                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------- |
+| `none`                 | 无错误                                                                                |
+| `not_loaded`           | DLL 未加载                                                                            |
+| `not_found`            | 导出表中未找到函数名，或 raw 符号不存在                                               |
+| `sig_mismatch`         | 签名哈希不匹配                                                                        |
+| `version_mismatch`     | 版本令牌不匹配                                                                        |
+| `stale_handle`         | 存在活跃句柄引用模块时无法卸载                                                        |
+| `table_changed`        | 句柄解析后表内容已变更                                                                |
+| `invalid`              | 无效句柄或损坏的闭包                                                                  |
+| `load_failed`          | DLL 加载失败（文件缺失、表损坏等）                                                    |
+| `unloading`            | DLL 正在卸载中（RCU 宽限期）                                                          |
+| `lock_timeout`         | 未能在配置的回收超时内取得 Control 写锁（仅在 `set_reclaim_timeout_ms()` 非零时可能） |
+| `runtime_unavailable`  | 无法取得读者槽位：进程读者表已满，或本镜像的 RCU 布局与 `libstate` 不一致。调用未发生 |
+| `loader_missing`       | `LoadOptions::loader_id` 非零，但没有注册对应 backend；不回退 `dlopen`                |
+| `loader_abi_mismatch`  | 注入的 backend/resolver/integrity 记录 `abi_version` 错误或 `struct_size` 过小        |
+| `metadata_unavailable` | backend 没有可读的 ABIX metadata region                                               |
+| `image_invalid`        | 自定义 backend 返回不可用镜像，或其 map/初始化步骤失败                                |
+| `resolver_missing`     | 自定义镜像没有 resolver，backend 也没有 `symbol` 回调                                 |
+| `integrity_failed`     | artifact 摘要或签名校验失败                                                           |
 
 ### 显式错误上报
 
@@ -428,17 +434,17 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
-    // 可扩展布局：头部在前，0.7.0 字段已预留。
+    // 可扩展布局：头部在前，0.7.0 loader 字段随后。
     uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
     uint32_t struct_size = 0;                           // 由 Object 填为 sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY；Windows 无操作（/DELAYLOAD 是链接期）
     bool global = false;     // POSIX RTLD_GLOBAL；Windows 无操作
     bool nodelete = false;   // POSIX RTLD_NODELETE；Windows 固定模块
-    uint32_t loader_id = 0;  // 0.7.0 预留
+    uint32_t loader_id = 0;  // 0 = 内置 OS loader；否则为 registry id
     uint32_t reserved0 = 0;
-    uintptr_t resolver = 0;  // 0.7.0 预留
-    uintptr_t integrity = 0; // 0.7.0 预留
+    uintptr_t resolver = 0;  // 自定义 backend 的可选 abix_symbol_resolver*
+    uintptr_t integrity = 0; // 自定义 backend 的可选 abix_integrity_provider*
     uint64_t reserved1 = 0;
 };
 ```
@@ -448,7 +454,9 @@ struct LoadOptions {
 - `automatic` 有合法表时走 contract；getter 缺失时回退 raw 并令 `is_degraded() == true`。**表存在但损坏仍是硬失败**，不会把坏契约当成"无契约"。
 - `reload(path)` 继承 `Control` 上保存的规范 options 快照；`reload(path, options)` 替换它。`load_options()` 返回该快照。
 - 未知 `abi_version`、小于本库布局的 `struct_size`、越界的 `mode` 都以 `CallError::invalid` fail-closed，且不发布任何 image。
-- `loader_id`、`resolver`、`integrity` 为 0.7.0 预留；0.6.0 校验并继承，但不赋予语义。
+- `loader_id == 0` 选择内置 OS loader。非零 id 在进程 loader registry 中查找；未知 id 返回 `loader_missing`，绝不回退 `dlopen`。
+- 自定义 backend 下，`resolver` / `integrity` 是可选直连指针，指向 `abix_symbol_resolver` / `abix_integrity_provider`。resolver 优先于 backend 的可选 `symbol`；任一记录的 `abi_version`/`struct_size` 不匹配都以 `loader_abi_mismatch` 失败。
+- `loader_id == 0` 时设置 `resolver` 或 `integrity` 是配置错误（`invalid`）：内置 OS loader 已使用 `DlResolver`，且没有注入的签名信封。
 - `nodelete` 的语义是"释放引用但保持镜像 mapped"，不是泄漏：`unload()` 成功，但 OS 镜像固定到进程结束。
 
 **raw 模式。** `resolve_raw<Sig>(name)` 是 `dll::Function` 在无 ABIX 表模块上的类型化、带生命周期检查的对应物。`dlsym`/`GetProcAddress` 只保证名字，签名、版本与布局由调用方负责。句柄和 `Function` 一样持有 `SharedPtr<Control>`，因此存活期间 `unload()` 会被拒绝；reload 后旧句柄返回 `table_changed`。`Function::raw()` 返回 `RawPointer<Fn>`（指针 + image 快照，不可调用）；`RawFunction` 才是可调用句柄。
@@ -1258,15 +1266,17 @@ inline constexpr DomainId interface_domain = make_skl_domain(abix_module_id, 2);
 inline constexpr DomainId module_domain    = make_skl_domain(abix_module_id, 3);
 inline constexpr DomainId manifest_domain  = make_skl_domain(abix_module_id, 4);
 inline constexpr DomainId lifecycle_domain = make_skl_domain(abix_module_id, 5);
+inline constexpr DomainId loader_domain    = make_skl_domain(abix_module_id, 6);
 ```
 
-| 常量               | 值                   | 使用方                  |
-| ------------------ | -------------------- | ----------------------- |
-| `call_domain`      | `0x1002000000000001` | `dll::CallError`        |
-| `interface_domain` | `0x1002000000000002` | `poly::InterfaceStatus` |
-| `module_domain`    | `0x1002000000000003` | `poly::ModuleStatus`    |
-| `manifest_domain`  | `0x1002000000000004` | `poly::ManifestStatus`  |
-| `lifecycle_domain` | `0x1002000000000005` | 预留给生命周期专用失败  |
+| 常量               | 值                   | 使用方                      |
+| ------------------ | -------------------- | --------------------------- |
+| `call_domain`      | `0x1002000000000001` | `dll::CallError`            |
+| `interface_domain` | `0x1002000000000002` | `poly::InterfaceStatus`     |
+| `module_domain`    | `0x1002000000000003` | `poly::ModuleStatus`        |
+| `manifest_domain`  | `0x1002000000000004` | `poly::ManifestStatus`      |
+| `lifecycle_domain` | `0x1002000000000005` | 预留给生命周期专用失败      |
+| `loader_domain`    | `0x1002000000000006` | C `abix_status` loader 诊断 |
 
 Domain id 使用与 EPCD 兼容的 owner/module/local 布局 (`owner` 位 63..60、`module` 位 59..48、`local` 位 47..0)。ABIX 使用 SKL owner 和 module `0x002`。已发布的 id 永久有效。
 

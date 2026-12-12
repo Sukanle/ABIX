@@ -201,7 +201,7 @@ StatusOr<RawFunction<Sig>> Object::resolve_raw(const char *name) noexcept {
     Image *image = utils::load_acquire(&_c->image);
     if (image == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::NOT_LOADED));
 
-    void *symbol = image->module.symbol(name);
+    void *symbol = image->resolve(name);
     if (symbol == nullptr) return StatusOr<Handle>::failure(to_error_code(CallError::NOT_FOUND));
     FnPtr fn = reinterpret_cast<FnPtr>(symbol);
     return StatusOr<Handle>{Handle(_c, image, fn)};

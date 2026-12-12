@@ -25,6 +25,7 @@ abix.utils = { path = "../utils" }
 abix.error = { path = "../error" }
 abix.runtime = { path = "../runtime" }
 abix.loader = { path = "../loader" }
+abix.loader-capi = { path = "../loader-capi" }
 abix.rcu = { path = "../rcu" }
 
 [dev-dependencies]

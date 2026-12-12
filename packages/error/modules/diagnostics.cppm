@@ -47,6 +47,14 @@ enum class CallError : uint8_t {
     // process reader table is full, or the RCU layout of this image does not
     // match the support library's. The call was not made.
     RUNTIME_UNAVAILABLE = 11,
+    // 0.7.0 loader diagnostics. A selected backend/resolver is never silently
+    // skipped: a missing id or a version mismatch is reported here.
+    LOADER_MISSING = 12,
+    LOADER_ABI_MISMATCH = 13,
+    METADATA_UNAVAILABLE = 14,
+    IMAGE_INVALID = 15,
+    RESOLVER_MISSING = 16,
+    INTEGRITY_FAILED = 17,
 };
 
 // Stable spelling for diagnostics and logs. Keep this in sync with the enum;
@@ -54,18 +62,24 @@ enum class CallError : uint8_t {
 // be renumbered.
 constexpr const char *to_string(CallError error) noexcept {
     switch (error) {
-        case CallError::NONE:                return "none";
-        case CallError::NOT_LOADED:          return "not_loaded";
-        case CallError::NOT_FOUND:           return "not_found";
-        case CallError::SIG_MISMATCH:        return "sig_mismatch";
-        case CallError::VERSION_MISMATCH:    return "version_mismatch";
-        case CallError::STALE_HANDLE:        return "stale_handle";
-        case CallError::TABLE_CHANGED:       return "table_changed";
-        case CallError::INVALID:             return "invalid";
-        case CallError::LOAD_FAILED:         return "load_failed";
-        case CallError::UNLOADING:           return "unloading";
-        case CallError::LOCK_TIMEOUT:        return "lock_timeout";
-        case CallError::RUNTIME_UNAVAILABLE: return "runtime_unavailable";
+        case CallError::NONE:                 return "none";
+        case CallError::NOT_LOADED:           return "not_loaded";
+        case CallError::NOT_FOUND:            return "not_found";
+        case CallError::SIG_MISMATCH:         return "sig_mismatch";
+        case CallError::VERSION_MISMATCH:     return "version_mismatch";
+        case CallError::STALE_HANDLE:         return "stale_handle";
+        case CallError::TABLE_CHANGED:        return "table_changed";
+        case CallError::INVALID:              return "invalid";
+        case CallError::LOAD_FAILED:          return "load_failed";
+        case CallError::UNLOADING:            return "unloading";
+        case CallError::LOCK_TIMEOUT:         return "lock_timeout";
+        case CallError::RUNTIME_UNAVAILABLE:  return "runtime_unavailable";
+        case CallError::LOADER_MISSING:       return "loader_missing";
+        case CallError::LOADER_ABI_MISMATCH:  return "loader_abi_mismatch";
+        case CallError::METADATA_UNAVAILABLE: return "metadata_unavailable";
+        case CallError::IMAGE_INVALID:        return "image_invalid";
+        case CallError::RESOLVER_MISSING:     return "resolver_missing";
+        case CallError::INTEGRITY_FAILED:     return "integrity_failed";
     }
     return "unknown";
 }
@@ -74,6 +88,9 @@ static_assert(static_cast<uint8_t>(CallError::NONE) == 0, "CallError values are 
 static_assert(static_cast<uint8_t>(CallError::LOCK_TIMEOUT) == 10, "CallError values are a stable host-side surface");
 static_assert(
     static_cast<uint8_t>(CallError::RUNTIME_UNAVAILABLE) == 11, "CallError values are a stable host-side surface");
+static_assert(static_cast<uint8_t>(CallError::LOADER_MISSING) == 12, "CallError values are a stable host-side surface");
+static_assert(
+    static_cast<uint8_t>(CallError::INTEGRITY_FAILED) == 17, "CallError values are a stable host-side surface");
 
 }   // namespace dll
 

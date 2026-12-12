@@ -17,6 +17,7 @@
 module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
+#include "SKL/ABIX/CABI/Loader.h"
 
 export module skl.abix.dll:object;
 import std.compat;
@@ -61,8 +62,12 @@ struct LoadOptions {
     bool global = false;     // POSIX: RTLD_GLOBAL; Windows: no-op
     bool nodelete = false;   // POSIX: RTLD_NODELETE; Windows: pin the module
 
-    // Reserved for 0.7.0. 0.6.0 validates, stores and inherits them but assigns
-    // no meaning yet, so the loader backend can be wired without another break.
+    // 0.7.0 loader selection. `loader_id == 0` is the built-in OS loader.
+    // A non-zero id is looked up in the process registry; an unknown id fails
+    // closed with CallError::LOADER_MISSING and never falls back to dlopen.
+    // `resolver` / `integrity` are optional direct `abix_symbol_resolver *` /
+    // `abix_integrity_provider *` overrides for a custom backend; they are not
+    // used by the built-in OS loader.
     uint32_t loader_id = 0;
     uint32_t reserved0 = 0;
     uintptr_t resolver = 0;
@@ -94,7 +99,13 @@ enum class ReclaimOutcome : uint8_t {
 };
 
 struct Image {
+    // Exactly one of `module` (built-in OS loader) and `loader_image` (custom
+    // backend) is populated.
     loader::Module module;
+    abix_loader_image *loader_image = nullptr;
+    const abix_loader_backend *backend = nullptr;
+    const abix_symbol_resolver *resolver = nullptr;
+    const abix_integrity_provider *integrity = nullptr;
     const runtime::Table *export_table = nullptr;
     runtime::HashIndex index;
     // Immutable snapshot for lock-free diagnostics. `mode` is the mode that was
@@ -103,6 +114,23 @@ struct Image {
     LoadMode mode = LoadMode::CONTRACT;
     bool degraded = false;
     bool nodelete = false;
+
+    // Custom backends never silently fall back to dlsym: a registered resolver is
+    // the only symbol source, then the backend's optional `symbol`, and only the
+    // built-in OS path uses the platform handle.
+    void *resolve(const char *name) const noexcept {
+        if (backend == nullptr) return module.is_open() ? module.symbol(name) : nullptr;
+        if (resolver != nullptr && resolver->resolve != nullptr) {
+            void *fn = nullptr;
+            if (resolver->resolve(resolver->ctx, loader_image, name, &fn) == ABIX_SUCCESS) return fn;
+            return nullptr;
+        }
+        if (backend->symbol != nullptr) {
+            void *fn = nullptr;
+            if (backend->symbol(backend->ctx, loader_image, name, &fn) == ABIX_SUCCESS) return fn;
+        }
+        return nullptr;
+    }
 };
 
 namespace detail {
@@ -125,13 +153,100 @@ inline ModuleHandle load_module(const char *path, const LoadOptions &options = {
     loader_options.nodelete = options.nodelete;
     return loader::open_native(path, loader_options, loader::default_allocator());
 }
-inline void *resolve_symbol(ModuleHandle m, const char *name) noexcept { return loader::symbol_native(m, name); }
-inline void unload_module(ModuleHandle m) noexcept { loader::close_native(m); }
+inline bool valid_resolver(const abix_symbol_resolver *resolver, CallError &error) noexcept {
+    if (resolver == nullptr) return true;
+    if (resolver->abi_version != ABIX_SYMBOL_RESOLVER_VERSION
+        || (resolver->struct_size != 0 && resolver->struct_size < sizeof(abix_symbol_resolver))
+        || resolver->resolve == nullptr) {
+        error = CallError::LOADER_ABI_MISMATCH;
+        return false;
+    }
+    return true;
+}
+
+inline bool valid_integrity(const abix_integrity_provider *integrity, CallError &error) noexcept {
+    if (integrity == nullptr) return true;
+    if (integrity->abi_version != ABIX_INTEGRITY_PROVIDER_VERSION
+        || (integrity->struct_size != 0 && integrity->struct_size < sizeof(abix_integrity_provider))
+        || integrity->artifact_digest == nullptr
+        || integrity->verify == nullptr) {
+        error = CallError::LOADER_ABI_MISMATCH;
+        return false;
+    }
+    return true;
+}
+
+struct LoaderBinding {
+    const abix_loader_backend *backend = nullptr;
+    const abix_symbol_resolver *resolver = nullptr;
+    const abix_integrity_provider *integrity = nullptr;
+};
+
+// Resolve the LoadOptions loader fields before any module is opened. The
+// built-in OS loader is the only path that ignores the registry; every custom
+// id must resolve to a registered backend or the load fails closed.
+inline bool bind_loader(const LoadOptions &options, LoaderBinding &binding, CallError &error) noexcept {
+    binding = {};
+    if (options.loader_id == 0) {
+        if (options.resolver != 0 || options.integrity != 0) {
+            error = CallError::INVALID;
+            return false;
+        }
+        return true;
+    }
+
+    abix_loader_registry *registry = abix_loader_registry_process();
+    if (registry == nullptr) {
+        error = CallError::LOADER_MISSING;
+        return false;
+    }
+
+    if (abix_loader_registry_find_backend(registry, options.loader_id, &binding.backend) != ABIX_SUCCESS
+        || binding.backend == nullptr) {
+        error = CallError::LOADER_MISSING;
+        return false;
+    }
+    if (binding.backend->abi_version != ABIX_LOADER_BACKEND_VERSION
+        || (binding.backend->struct_size != 0 && binding.backend->struct_size < sizeof(abix_loader_backend))
+        || binding.backend->open == nullptr
+        || binding.backend->map == nullptr
+        || binding.backend->unmap == nullptr) {
+        error = CallError::LOADER_ABI_MISMATCH;
+        return false;
+    }
+
+    if (options.resolver != 0) {
+        binding.resolver = reinterpret_cast<const abix_symbol_resolver *>(options.resolver);
+    } else {
+        (void)abix_loader_registry_find_resolver(registry, options.loader_id, &binding.resolver);
+    }
+    if (options.integrity != 0) {
+        binding.integrity = reinterpret_cast<const abix_integrity_provider *>(options.integrity);
+    } else {
+        (void)abix_loader_registry_find_integrity(registry, options.loader_id, &binding.integrity);
+    }
+    if (!valid_resolver(binding.resolver, error) || !valid_integrity(binding.integrity, error)) return false;
+
+    if (options.mode != LoadMode::RAW && binding.resolver == nullptr && binding.backend->symbol == nullptr) {
+        error = CallError::RESOLVER_MISSING;
+        return false;
+    }
+    return true;
+}
+
+inline void close_image(Image *img) noexcept {
+    if (img == nullptr) return;
+    if (img->backend != nullptr && img->loader_image != nullptr) {
+        (void)img->backend->unmap(img->backend->ctx, img->loader_image);
+        img->loader_image = nullptr;
+    }
+    if (img->module.is_open()) (void)img->module.close();
+}
 
 inline void reclaim_image(void *p) noexcept {
     auto *img = static_cast<Image *>(p);
     img->index.destroy();
-    img->module.close();
+    close_image(img);
     ::skl::abix::mem::destroy(img);
 }
 
@@ -250,10 +365,11 @@ public:
         // is taken only for the swap (publish_image). Holding it across LoadLibrary +
         // the index build was the long critical section that made every other
         // operation's lock acquisition unbounded.
-        Image *new_img = load_image(path, normalized);
+        CallError load_error = CallError::NONE;
+        Image *new_img = load_image(path, normalized, &load_error);
         if (!new_img) {
             utils::log(utils::LogLevel::ERROR, "Object::load: failed to load module '%s'", path);
-            return CallError::LOAD_FAILED;
+            return load_error;
         }
         // Read diagnostics before publishing: once published, another operation
         // may retire the image and free it.
@@ -285,7 +401,7 @@ public:
         unlock_writer();
         if (img) {
             img->index.destroy();
-            img->module.close();
+            detail::close_image(img);
             ::skl::abix::mem::destroy(img);
         }
     }
@@ -323,10 +439,11 @@ public:
         if (normalized.runtime != nullptr) _c->domain = rcu::DomainProxy(normalized.runtime);
         utils::log(utils::LogLevel::INFO, "Object::reload: loading new module, then swap and retire old");
 
-        Image *new_img = load_image(path, normalized);
+        CallError load_error = CallError::NONE;
+        Image *new_img = load_image(path, normalized, &load_error);
         if (!new_img) {
             utils::log(utils::LogLevel::ERROR, "Object::reload: failed to load module '%s'", path);
-            return CallError::LOAD_FAILED;
+            return load_error;
         }
         // Read diagnostics before publishing: once published, another operation
         // may retire the image and free it.
@@ -385,7 +502,10 @@ public:
     // for as long as the module stays loaded. `unload()` is refused while a
     // handle is alive, but `reload()` swaps the image whenever it is asked to,
     // so re-resolve after a reload instead of caching the result.
-    void *find_symbol(const char *name) const noexcept { return detail::resolve_symbol(module(), name); }
+    void *find_symbol(const char *name) const noexcept {
+        auto *img = image_acquire();
+        return img != nullptr ? img->resolve(name) : nullptr;
+    }
 
     // Typed, lifetime-checked raw resolution. The lookup happens inside an RCU
     // read-side section and the returned handle pins the Control; its calls fail
@@ -494,35 +614,87 @@ private:
     // Loads and indexes a module without touching the writer lock. Returns nullptr
     // on any failure; nothing is published in that case. The mode only controls
     // whether the ABIX table is required, skipped, or allowed to fall back; the
-    // module and index mechanics are identical for every mode.
-    Image *load_image(const char *path, const LoadOptions &options) noexcept {
+    // image mechanics are shared by the built-in loader and a custom backend.
+    Image *load_image(const char *path, const LoadOptions &options, CallError *error = nullptr) noexcept {
+        if (error != nullptr) *error = CallError::NONE;
         if (static_cast<uint8_t>(options.mode) > static_cast<uint8_t>(LoadMode::AUTOMATIC)) {
             utils::log(
                 utils::LogLevel::ERROR, "Object::load: invalid load mode %u", static_cast<unsigned>(options.mode));
+            if (error != nullptr) *error = CallError::INVALID;
             return nullptr;
         }
 
-        loader::Options loader_options;
-        loader_options.lazy = options.lazy;
-        loader_options.global = options.global;
-        loader_options.nodelete = options.nodelete;
-        auto opened = loader::Module::open(path, loader_options);
-        if (!opened) return nullptr;
-        loader::Module module = static_cast<loader::Module &&>(*opened);
+        detail::LoaderBinding binding;
+        CallError bind_error = CallError::NONE;
+        if (!detail::bind_loader(options, binding, bind_error)) {
+            utils::log(utils::LogLevel::ERROR, "Object::load: loader selection failed (loader_id=%u, error=%s)",
+                static_cast<unsigned>(options.loader_id), to_string(bind_error));
+            if (error != nullptr) *error = bind_error;
+            return nullptr;
+        }
 
+        auto *img = ::skl::abix::mem::create<Image>();
+        if (!img) {
+            if (error != nullptr) *error = CallError::LOAD_FAILED;
+            return nullptr;
+        }
+        img->backend = binding.backend;
+        img->resolver = binding.resolver;
+        img->integrity = binding.integrity;
+        img->nodelete = options.nodelete;
+
+        if (binding.backend != nullptr) {
+            abix_loader_image *loader_image = nullptr;
+            if (binding.backend->open(binding.backend->ctx, path, &loader_image) != ABIX_SUCCESS
+                || loader_image == nullptr) {
+                if (error != nullptr) *error = CallError::IMAGE_INVALID;
+                discard_image(img);
+                return nullptr;
+            }
+            img->loader_image = loader_image;
+            if (binding.backend->map(binding.backend->ctx, loader_image) != ABIX_SUCCESS) {
+                if (error != nullptr) *error = CallError::IMAGE_INVALID;
+                discard_image(img);
+                return nullptr;
+            }
+            if (binding.backend->run_initializers != nullptr
+                && binding.backend->run_initializers(binding.backend->ctx, loader_image) != ABIX_SUCCESS) {
+                if (error != nullptr) *error = CallError::IMAGE_INVALID;
+                discard_image(img);
+                return nullptr;
+            }
+        } else {
+            loader::Options loader_options;
+            loader_options.lazy = options.lazy;
+            loader_options.global = options.global;
+            loader_options.nodelete = options.nodelete;
+            auto opened = loader::Module::open(path, loader_options);
+            if (!opened) {
+                if (error != nullptr) *error = CallError::LOAD_FAILED;
+                discard_image(img);
+                return nullptr;
+            }
+            img->module = static_cast<loader::Module &&>(*opened);
+        }
+
+        const bool custom = binding.backend != nullptr;
         const runtime::Table *t = nullptr;
         LoadMode actual_mode = options.mode;
         bool degraded = false;
         if (options.mode != LoadMode::RAW) {
-            auto getter = reinterpret_cast<const runtime::Table *(*)(void)>(module.symbol(TABLE_GETTER.data()));
+            auto getter = reinterpret_cast<const runtime::Table *(*)(void)>(img->resolve(TABLE_GETTER.data()));
             if (getter) t = getter();
             // A present but malformed table is always a hard failure, including
             // under automatic: a broken contract must not be mistaken for "no
             // contract".
             if (t && (t->magic != TABLE_MAGIC || t->format_version != TABLE_FORMAT_VERSION)) {
+                if (error != nullptr) *error = custom ? CallError::IMAGE_INVALID : CallError::LOAD_FAILED;
+                discard_image(img);
                 return nullptr;
             }
             if (options.mode == LoadMode::CONTRACT && t == nullptr) {
+                if (error != nullptr) *error = custom ? CallError::IMAGE_INVALID : CallError::LOAD_FAILED;
+                discard_image(img);
                 return nullptr;
             }
             if (options.mode == LoadMode::AUTOMATIC) {
@@ -536,18 +708,14 @@ private:
                 }
             }
         } else {
-            // raw never consults the getter, even if the module exports one.
+            // raw never consults the getter, even if the image exports one.
             actual_mode = LoadMode::RAW;
         }
 
-        auto *img = ::skl::abix::mem::create<Image>();
-        if (!img) return nullptr;
-        img->module = static_cast<loader::Module &&>(module);
         img->export_table = t;
         img->index = {};
         img->mode = actual_mode;
         img->degraded = degraded;
-        img->nodelete = options.nodelete;
         if (t && t->count >= skl::abix::HASH_THRESHOLD) img->index.build(*t);
         return img;
     }
@@ -557,7 +725,7 @@ private:
     static void discard_image(Image *img) noexcept {
         if (!img) return;
         img->index.destroy();
-        img->module.close();
+        detail::close_image(img);
         ::skl::abix::mem::destroy(img);
     }
 

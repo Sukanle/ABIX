@@ -46,9 +46,8 @@ UTest case_2{"dll.options extensible layout round-trips through Control", tag{"[
                  LoadOptions options;
                  expect(static_cast<bool>(options.abi_version == LOAD_OPTIONS_VERSION));
                  expect(static_cast<bool>(options.struct_size == 0));
-                 options.loader_id = 7;
-                 options.resolver = 0X1234;
-                 options.integrity = 0X5678;
+                 // loader_id 0 / resolver 0 / integrity 0 is the built-in OS
+                 // loader. Non-zero values are covered by loader_backend.cpp.
 
                  Object lib;
                  expect(fatal(static_cast<bool>(lib.load(dll_path("math_dll").c_str(), options))));
@@ -56,13 +55,13 @@ UTest case_2{"dll.options extensible layout round-trips through Control", tag{"[
                  const LoadOptions snapshot = lib.load_options();
                  expect(static_cast<bool>(snapshot.abi_version == LOAD_OPTIONS_VERSION));
                  expect(static_cast<bool>(snapshot.struct_size == static_cast<uint32_t>(sizeof(LoadOptions))));
-                 expect(static_cast<bool>(snapshot.loader_id == 7));
-                 expect(static_cast<bool>(snapshot.resolver == 0X1234));
-                 expect(static_cast<bool>(snapshot.integrity == 0X5678));
+                 expect(static_cast<bool>(snapshot.loader_id == 0));
+                 expect(static_cast<bool>(snapshot.resolver == 0));
+                 expect(static_cast<bool>(snapshot.integrity == 0));
 
                  // reload() without explicit options inherits the stored snapshot.
                  expect(fatal(static_cast<bool>(lib.reload(dll_path("math_dll").c_str()))));
-                 expect(static_cast<bool>(lib.load_options().loader_id == 7));
+                 expect(static_cast<bool>(lib.load_options().loader_id == 0));
              }};
 
 UTest case_1061{"dll.options unknown abi version fails closed", tag{"[dll][options]"}, [] {

@@ -20,5 +20,6 @@ export import :domain;
 export import :error.code;
 export import :diagnostics;
 export import :mapping;
+export import :loader.mapping;
 export import :status;
 export import :status_or;

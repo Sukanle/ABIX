@@ -18,8 +18,8 @@
 
 // The owner/lease ABI records live in `SKL/ABIX/CABI/OwnerLease.h`. This
 // wrapper keeps the C++ conveniences that used to sit next to those records:
-// the `abix_status` -> `ErrorCode` mapping and the layout assertions that need
-// `static_assert`/`alignof`. A C consumer includes the CABI header directly.
+// the layout assertions that need `static_assert`/`alignof`. The
+// `abix_status` -> `ErrorCode` mapping now lives in `skl.abix.error`.
 
 module;
 #include <stddef.h>
@@ -31,18 +31,6 @@ import skl.abix.error;
 import skl.abix.conf;
 
 export namespace skl::abix {
-
-[[nodiscard]] constexpr ErrorCode to_error_code(abix_status status) noexcept {
-    switch (status) {
-        case ABIX_SUCCESS:            return success();
-        case ABIX_ERROR_INVALID:      return ErrorCode{CALL_DOMAIN, 7, 0};     // CallError::invalid
-        case ABIX_ERROR_NOT_FOUND:    return ErrorCode{MODULE_DOMAIN, 7, 0};   // ModuleStatus::not_registered
-        case ABIX_ERROR_STALE_HANDLE: return ErrorCode{CALL_DOMAIN, 5, 0};     // CallError::stale_handle
-        case ABIX_ERROR_BUSY:         return ErrorCode{MODULE_DOMAIN, 8, 0};   // ModuleStatus::busy
-        case ABIX_ERROR_UNLOADING:    return ErrorCode{CALL_DOMAIN, 9, 0};     // CallError::unloading
-    }
-    return ErrorCode{CALL_DOMAIN, static_cast<int32_t>(status), 0};
-}
 
 [[nodiscard]] constexpr bool is_success(abix_status status) noexcept { return status == ABIX_SUCCESS; }
 

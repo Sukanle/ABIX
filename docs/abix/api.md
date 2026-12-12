@@ -361,20 +361,26 @@ The current mcpp branch tracks freestanding size and ABI closure in CI; the lega
 
 `CallError` is the detail vocabulary behind a `Status`. Public API returns `Status`; a `Status` converts from and compares with `CallError` when a caller needs the exact reason.
 
-| Value                 | Description                                                                                                                                  |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`                | No error                                                                                                                                     |
-| `not_loaded`          | DLL is not loaded                                                                                                                            |
-| `not_found`           | Function name not found in the export table, or the raw symbol is absent                                                                     |
-| `sig_mismatch`        | Signature hash does not match                                                                                                                |
-| `version_mismatch`    | Version token does not match                                                                                                                 |
-| `stale_handle`        | Cannot unload while live handles reference the module                                                                                        |
-| `table_changed`       | Table content changed after handle was resolved                                                                                              |
-| `invalid`             | Invalid handle or corrupted closure                                                                                                          |
-| `load_failed`         | DLL load failed (missing file, bad table, etc.)                                                                                              |
-| `unloading`           | DLL is currently unloading (RCU grace period)                                                                                                |
-| `lock_timeout`        | The Control writer lock was not acquired within the configured reclaim timeout (only possible when `set_reclaim_timeout_ms()` is non-zero)   |
-| `runtime_unavailable` | No reader slot could be taken: the process reader table is full, or this image's RCU layout does not match `libstate`. The call was not made |
+| Value                  | Description                                                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`                 | No error                                                                                                                                     |
+| `not_loaded`           | DLL is not loaded                                                                                                                            |
+| `not_found`            | Function name not found in the export table, or the raw symbol is absent                                                                     |
+| `sig_mismatch`         | Signature hash does not match                                                                                                                |
+| `version_mismatch`     | Version token does not match                                                                                                                 |
+| `stale_handle`         | Cannot unload while live handles reference the module                                                                                        |
+| `table_changed`        | Table content changed after handle was resolved                                                                                              |
+| `invalid`              | Invalid handle or corrupted closure                                                                                                          |
+| `load_failed`          | DLL load failed (missing file, bad table, etc.)                                                                                              |
+| `unloading`            | DLL is currently unloading (RCU grace period)                                                                                                |
+| `lock_timeout`         | The Control writer lock was not acquired within the configured reclaim timeout (only possible when `set_reclaim_timeout_ms()` is non-zero)   |
+| `runtime_unavailable`  | No reader slot could be taken: the process reader table is full, or this image's RCU layout does not match `libstate`. The call was not made |
+| `loader_missing`       | `LoadOptions::loader_id` is non-zero but no backend is registered for it; there is no `dlopen` fallback                                      |
+| `loader_abi_mismatch`  | An injected backend/resolver/integrity record has the wrong `abi_version` or a too-small `struct_size`                                       |
+| `metadata_unavailable` | The backend has no readable ABIX metadata region                                                                                             |
+| `image_invalid`        | A custom backend returned an unusable image, or its map/initializer step failed                                                              |
+| `resolver_missing`     | A custom image has no resolver and the backend has no `symbol` callback                                                                      |
+| `integrity_failed`     | Artifact digest or signature verification failed                                                                                             |
 
 ### Explicit error reporting
 
@@ -432,17 +438,17 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
-    // Extensible layout: the header leads, the 0.7.0 fields are already reserved.
+    // Extensible layout: the header leads, the 0.7.0 loader fields follow.
     uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
     uint32_t struct_size = 0;                           // filled with sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY; Windows no-op (/DELAYLOAD is link-time)
     bool global = false;     // POSIX RTLD_GLOBAL; Windows no-op
     bool nodelete = false;   // POSIX RTLD_NODELETE; Windows pins the module
-    uint32_t loader_id = 0;  // reserved for 0.7.0
+    uint32_t loader_id = 0;  // 0 = built-in OS loader; otherwise a registry id
     uint32_t reserved0 = 0;
-    uintptr_t resolver = 0;  // reserved for 0.7.0
-    uintptr_t integrity = 0; // reserved for 0.7.0
+    uintptr_t resolver = 0;  // optional abix_symbol_resolver* for a custom backend
+    uintptr_t integrity = 0; // optional abix_integrity_provider* for a custom backend
     uint64_t reserved1 = 0;
 };
 ```
@@ -452,7 +458,9 @@ struct LoadOptions {
 - `automatic` uses contract mode when a valid table is present; when the getter is absent it falls back to raw and reports `is_degraded() == true`. A present but malformed table is still a hard `load_failed`; a broken contract is never treated as "no contract".
 - `reload(path)` inherits the canonical options snapshot stored on `Control`; `reload(path, options)` replaces it. `load_options()` returns that snapshot.
 - An unknown `abi_version`, a `struct_size` smaller than this library's layout, or an out-of-range `mode` fails closed with `CallError::invalid`; nothing is published.
-- `loader_id`, `resolver` and `integrity` are reserved for 0.7.0. 0.6.0 validates and inherits them but assigns no meaning.
+- `loader_id == 0` selects the built-in OS loader. A non-zero id is looked up in the process loader registry; an unknown id fails with `loader_missing` and never falls back to `dlopen`.
+- For a custom backend, `resolver` / `integrity` are optional direct pointers to `abix_symbol_resolver` / `abix_integrity_provider`. The resolver wins over the backend's optional `symbol`; both records must match their `abi_version`/`struct_size` or the load fails with `loader_abi_mismatch`.
+- Setting `resolver` or `integrity` with `loader_id == 0` is a configuration error (`invalid`): the built-in OS loader already uses `DlResolver` and has no injected signature envelope.
 - `nodelete` means "release the reference, keep the image mapped". It is not a leak: `unload()` succeeds, but the OS image is pinned for process lifetime.
 
 **Raw mode.** `resolve_raw<Sig>(name)` is the typed, lifetime-checked counterpart of `dll::Function` for modules without an ABIX table. `dlsym`/`GetProcAddress` only guarantee the name; the caller owns the signature, version and layout. The handle holds `SharedPtr<Control>` like a `Function`, so `unload()` is refused while it is alive, and an old handle fails with `table_changed` after a reload. `Function::raw()` returns `RawPointer<Fn>`, a non-callable pointer-plus-image snapshot; `RawFunction` is the callable handle.
@@ -1246,6 +1254,7 @@ inline constexpr DomainId interface_domain = make_skl_domain(abix_module_id, 2);
 inline constexpr DomainId module_domain    = make_skl_domain(abix_module_id, 3);
 inline constexpr DomainId manifest_domain  = make_skl_domain(abix_module_id, 4);
 inline constexpr DomainId lifecycle_domain = make_skl_domain(abix_module_id, 5);
+inline constexpr DomainId loader_domain    = make_skl_domain(abix_module_id, 6);
 ```
 
 | Constant           | Value                | Used by                                  |
@@ -1255,6 +1264,7 @@ inline constexpr DomainId lifecycle_domain = make_skl_domain(abix_module_id, 5);
 | `module_domain`    | `0x1002000000000003` | `poly::ModuleStatus`                     |
 | `manifest_domain`  | `0x1002000000000004` | `poly::ManifestStatus`                   |
 | `lifecycle_domain` | `0x1002000000000005` | Reserved for lifecycle-specific failures |
+| `loader_domain`    | `0x1002000000000006` | C `abix_status` loader diagnostics       |
 
 Domain ids use the EPCD-compatible owner/module/local layout (`owner` bits 63..60, `module` bits 59..48, `local` bits 47..0). ABIX uses the SKL owner and module `0x002`. Released ids are permanent.
 

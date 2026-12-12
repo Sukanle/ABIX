@@ -77,6 +77,7 @@ inline constexpr DomainId INTERFACE_DOMAIN = make_skl_domain(ABIX_MODULE_ID, 2);
 inline constexpr DomainId MODULE_DOMAIN = make_skl_domain(ABIX_MODULE_ID, 3);
 inline constexpr DomainId MANIFEST_DOMAIN = make_skl_domain(ABIX_MODULE_ID, 4);
 inline constexpr DomainId LIFECYCLE_DOMAIN = make_skl_domain(ABIX_MODULE_ID, 5);
+inline constexpr DomainId LOADER_DOMAIN = make_skl_domain(ABIX_MODULE_ID, 6);
 
 static_assert(CALL_DOMAIN == 0X1002000000000001ULL, "ABIX call domain id changed");
 static_assert(INTERFACE_DOMAIN == 0x1002000000000002ULL, "ABIX interface domain id changed");
@@ -85,6 +86,7 @@ static_assert(MANIFEST_DOMAIN == 0x1002000000000004ULL, "ABIX manifest domain id
 static_assert(LIFECYCLE_DOMAIN == 0x1002000000000005ULL, "ABIX lifecycle domain id changed");
 static_assert(domain_module(CALL_DOMAIN) == ABIX_MODULE_ID, "ABIX module id is encoded in every ABIX domain");
 static_assert(domain_local(LIFECYCLE_DOMAIN) == 5, "ABIX local domain ids are contiguous");
+static_assert(domain_local(LOADER_DOMAIN) == 6, "ABIX local domain ids are contiguous");
 static_assert(is_skl_domain(CALL_DOMAIN), "ABIX domains live inside the SKL owner mask");
 
 }   // namespace skl::abix
