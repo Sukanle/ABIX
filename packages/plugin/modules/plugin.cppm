@@ -19,3 +19,4 @@ export module skl.abix.plugin;
 export import :manifest;
 export import :graph;
 export import :registry;
+export import :transaction;

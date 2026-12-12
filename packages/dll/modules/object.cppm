@@ -369,6 +369,37 @@ public:
     ~Object() { (void)unload_impl(/*bounded=*/false); }
     Object(const Object &) = delete;
     Object &operator=(const Object &) = delete;
+    Object(Object &&other) noexcept
+        : _c(static_cast<SharedPtr<Control> &&>(other._c))
+        , _path(static_cast<OwnedText &&>(other._path)) {}
+    Object &operator=(Object &&other) noexcept {
+        if (this != &other) {
+            (void)unload_impl(/*bounded=*/false);
+            _c = static_cast<SharedPtr<Control> &&>(other._c);
+            _path = static_cast<OwnedText &&>(other._path);
+        }
+        return *this;
+    }
+
+    // Takes ownership of an already-open loader module. The Object owns the OS
+    // handle from this point; the caller must not close it separately. No ABIX
+    // table is consulted, so the resulting object is in raw mode.
+    static StatusOr<Object> from_module(loader::Module &&module) noexcept {
+        if (!module.is_open()) return StatusOr<Object>::failure(to_error_code(dll::CallError::INVALID));
+        auto *img = ::skl::abix::mem::create<Image>();
+        if (!img) return StatusOr<Object>::failure(to_error_code(dll::CallError::LOAD_FAILED));
+        img->module = static_cast<loader::Module &&>(module);
+        img->mode = LoadMode::RAW;
+        Object object;
+        LoadOptions options;
+        options.mode = LoadMode::RAW;
+        const char *path = img->module.path();
+        if (!object.publish_image(img, rcu::State::ACTIVE, path, options)) {
+            discard_image(img);
+            return StatusOr<Object>::failure(to_error_code(dll::CallError::LOCK_TIMEOUT));
+        }
+        return object;
+    }
 
     SharedPtr<Control> control() const noexcept { return _c; }
 
