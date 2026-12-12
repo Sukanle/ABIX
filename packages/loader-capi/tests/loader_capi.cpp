@@ -107,16 +107,16 @@ UTest loader_capi_status_mapping{
     }};
 
 UTest loader_capi_module{"OS module open/symbol/close", tag{"[loader][capi]"}, [] {
-                             const std::string path = abix::test::dll_path("math_dll");
+                             const std::string path = abix::test::dll_path("plain_c_dll");
                              abix_module *module = nullptr;
                              expect(fatal(abix_module_open(path.c_str(), nullptr, &module) == ABIX_SUCCESS));
                              expect(fatal(module != nullptr));
 
-                             auto *add = reinterpret_cast<int (*)(int, int)>(abix_module_symbol(module, "add"));
+                             auto *add = reinterpret_cast<int (*)(int, int)>(abix_module_symbol(module, "plain_add"));
                              expect(fatal(add != nullptr));
                              expect(static_cast<bool>(add(2, 3) == 5));
                              expect(static_cast<bool>(abix_module_symbol(module, "no_such_symbol") == nullptr));
-                             expect(static_cast<bool>(abix_module_symbol(nullptr, "add") == nullptr));
+                             expect(static_cast<bool>(abix_module_symbol(nullptr, "plain_add") == nullptr));
                              expect(static_cast<bool>(abix_module_symbol(module, nullptr) == nullptr));
 
                              expect(static_cast<bool>(abix_module_close(module) == ABIX_SUCCESS));
@@ -125,7 +125,7 @@ UTest loader_capi_module{"OS module open/symbol/close", tag{"[loader][capi]"}, [
 
 UTest loader_capi_resolver{
     "default DlResolver resolves raw OS symbols", tag{"[loader][capi][resolver]"}, [] {
-        const std::string path = abix::test::dll_path("raw_dll");
+        const std::string path = abix::test::dll_path("plain_c_dll");
         abix_module *module = nullptr;
         expect(fatal(abix_module_open(path.c_str(), nullptr, &module) == ABIX_SUCCESS));
 
@@ -136,7 +136,7 @@ UTest loader_capi_resolver{
 
         void *symbol = nullptr;
         expect(static_cast<bool>(
-            resolver->resolve(nullptr, reinterpret_cast<abix_loader_image *>(module), "raw_add", &symbol)
+            resolver->resolve(nullptr, reinterpret_cast<abix_loader_image *>(module), "plain_add", &symbol)
             == ABIX_SUCCESS));
         auto *add = reinterpret_cast<int (*)(int, int)>(symbol);
         expect(fatal(add != nullptr));
@@ -144,22 +144,22 @@ UTest loader_capi_resolver{
 
         symbol = reinterpret_cast<void *>(0x1);
         expect(static_cast<bool>(
-            resolver->resolve(nullptr, reinterpret_cast<abix_loader_image *>(module), "raw_missing", &symbol)
+            resolver->resolve(nullptr, reinterpret_cast<abix_loader_image *>(module), "plain_missing", &symbol)
             == ABIX_ERROR_NOT_FOUND));
         expect(static_cast<bool>(symbol == nullptr));
 
-        expect(static_cast<bool>(abix_module_resolve(module, "raw_add", &symbol) == ABIX_SUCCESS));
+        expect(static_cast<bool>(abix_module_resolve(module, "plain_add", &symbol) == ABIX_SUCCESS));
         expect(static_cast<bool>(symbol != nullptr));
-        expect(static_cast<bool>(abix_module_resolve(module, "raw_missing", &symbol) == ABIX_ERROR_NOT_FOUND));
+        expect(static_cast<bool>(abix_module_resolve(module, "plain_missing", &symbol) == ABIX_ERROR_NOT_FOUND));
         expect(static_cast<bool>(symbol == nullptr));
-        expect(static_cast<bool>(abix_module_resolve(nullptr, "raw_add", &symbol) == ABIX_ERROR_INVALID));
+        expect(static_cast<bool>(abix_module_resolve(nullptr, "plain_add", &symbol) == ABIX_ERROR_INVALID));
 
         expect(static_cast<bool>(abix_module_close(module) == ABIX_SUCCESS));
     }};
 
 UTest loader_capi_options{
     "module options validate abi_version and struct_size", tag{"[loader][capi]"}, [] {
-        const std::string path = abix::test::dll_path("math_dll");
+        const std::string path = abix::test::dll_path("plain_c_dll");
         abix_module *module = nullptr;
 
         abix_module_options options{};

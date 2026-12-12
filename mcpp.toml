@@ -42,6 +42,7 @@ members = [
   "packages/plugins/sigcheck_dll",
   "packages/plugins/version_dll",
   "packages/plugins/math_dll",
+  "packages/plugins/plain_c_dll",
   "packages/test-anchor",
   "packages/test-support",
   "packages/utils",

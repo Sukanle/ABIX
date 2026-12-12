@@ -60,6 +60,11 @@ ALLOCATOR_SYMBOLS = {
 }
 STATE_LIB = "libstate.so"
 
+# The loader-only C consumer must not pull the runtime state or hash index in
+# through its link closure, even indirectly.
+LOADER_ONLY_CONSUMER = Path("loader-capi") / "c" / "loader_abi"
+LOADER_ONLY_FORBIDDEN = ("libstate.so", "libruntime-capi.so")
+
 # Exact C ABI publication lists read by mcpp `exports`.
 EXPORT_FILES = {
     "libstate.so": Path("packages/state/abi/exports.txt"),
@@ -72,9 +77,7 @@ EXPORT_FILES = {
 
 def read_export_list(path: Path) -> set[str]:
     return {
-        line.strip()
-        for line in path.read_text().splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
+        line.strip() for line in path.read_text().splitlines() if line.strip() and not line.lstrip().startswith("#")
     }
 
 
@@ -83,7 +86,7 @@ def logical_name(name: str) -> str:
     if name.startswith("libabix_test_plugin_"):
         return name
     if name.startswith("libabix_"):
-        return "lib" + name[len("libabix_"):]
+        return "lib" + name[len("libabix_") :]
     return name
 
 
@@ -103,9 +106,7 @@ def dynamic_symbols(path: Path) -> tuple[set[str], set[str]]:
         capture_output=True,
         text=True,
     ).stdout
-    undefined = {
-        line.split()[-1] for line in output.splitlines() if line.split() and line.split()[0] == "U"
-    }
+    undefined = {line.split()[-1] for line in output.splitlines() if line.split() and line.split()[0] == "U"}
     return defined, undefined
 
 
@@ -116,6 +117,35 @@ def load_only(path: Path) -> str | None:
         return None
     except OSError as exc:
         return str(exc)
+
+
+def find_loader_consumer(bin_dir: Path) -> Path | None:
+    """Locate the loader-only C consumer.
+
+    `mcpp build` and `mcpp test` may use different fingerprint directories, so
+    the newest bin directory is not guaranteed to contain the test program.
+    Fall back to a sibling fingerprint when the selected one has no tests.
+    """
+    direct = bin_dir / LOADER_ONLY_CONSUMER
+    if direct.exists():
+        return direct
+    candidates = sorted(
+        (path for path in bin_dir.parent.parent.glob(f"*/bin/{LOADER_ONLY_CONSUMER}") if path.is_file()),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    return candidates[0] if candidates else None
+
+
+def link_closure_has(path: Path, forbidden: tuple[str, ...]) -> list[str]:
+    """Return the forbidden library names present in ldd's recursive closure."""
+    output = subprocess.run(
+        ["ldd", str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return [name for name in forbidden if name in output]
 
 
 def newest_bin_dir() -> Path:
@@ -193,6 +223,14 @@ def main() -> int:
 
     for symbol in sorted(ALLOCATOR_SYMBOLS - set(allocator_definitions)):
         failures.append(f"{symbol}: not defined by {STATE_LIB}")
+
+    consumer = find_loader_consumer(bin_dir)
+    if consumer is None:
+        failures.append(f"{LOADER_ONLY_CONSUMER}: loader-only C consumer was not built")
+    else:
+        leaked = link_closure_has(consumer, LOADER_ONLY_FORBIDDEN)
+        if leaked:
+            failures.append(f"{LOADER_ONLY_CONSUMER}: loader-only consumer links {leaked}")
 
     if failures:
         print("\nFAIL")

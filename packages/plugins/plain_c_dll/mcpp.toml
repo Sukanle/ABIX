@@ -1,0 +1,13 @@
+[package]
+namespace = "abix.test.plugin"
+name = "plain_c_dll"
+version = "0.6.0"
+description = "ABIX test plugin: dependency-free plain C shared library"
+license = "Apache-2.0"
+
+[build]
+sources = ["plain_c_dll.c"]
+c_standard = "c23"
+
+[targets.plain_c_dll]
+kind = "shared"
