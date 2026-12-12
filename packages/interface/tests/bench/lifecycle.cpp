@@ -131,10 +131,10 @@ int32_t counter_maximum(const void *self, int32_t value) {
     return value > current ? value : current;
 }
 
-constexpr TypeId counter_id{0x51, 0x52};
-constexpr InterfaceId extra_iid1{0x61, 0x02};
-constexpr InterfaceId extra_iid2{0x61, 0x03};
-constexpr InterfaceId extra_iid3{0x61, 0x04};
+constexpr TypeId counter_id{0X51, 0X52};
+constexpr InterfaceId extra_iid1{0X61, 0X02};
+constexpr InterfaceId extra_iid2{0X61, 0X03};
+constexpr InterfaceId extra_iid3{0X61, 0X04};
 
 constexpr uint32_t kSlots = static_cast<uint32_t>(ServiceTraits::signatures.size());
 constexpr uint32_t kInterfaces = 4;
@@ -162,7 +162,7 @@ struct Fixture {
 
         for (uint32_t i = 0; i < kSlots; ++i)
             mismatched[i] = methods[i];
-        mismatched[ServiceTraits::slots.add].signature = InterfaceMethodHash{0xde, 0xad};
+        mismatched[ServiceTraits::slots.add].signature = InterfaceMethodHash{0XDE, 0XAD};
 
         entries[0] = {ServiceTraits::id, ServiceTraits::version, 0, methods, kSlots, 0};
         entries[1] = {extra_iid1, 1, 0, methods, kSlots, 0};

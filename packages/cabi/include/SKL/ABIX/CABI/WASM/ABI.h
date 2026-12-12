@@ -95,7 +95,7 @@
 // FNV-1a 64 of "ABIX-WASM-CONTRACT\0" (ASCII including the NUL). It is the
 // numeric domain passed to the canonical hash; the tag is documented so another
 // implementation can reproduce the value from the string instead of copying it.
-#define ABIX_WASM_CONTRACT_DOMAIN UINT64_C(0x6388d8a6274480d9)
+#define ABIX_WASM_CONTRACT_DOMAIN UINT64_C(0X6388D8A6274480D9)
 #define ABIX_WASM_CONTRACT_DOMAIN_TAG "ABIX-WASM-CONTRACT"
 
 ABIX_CABI_EXTERN_BEGIN

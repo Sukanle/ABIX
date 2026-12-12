@@ -81,12 +81,12 @@ int counter_value(const void *self) { return static_cast<const Counter *>(self)-
 
 UTest case_1198{
     "interface dispatch resolves once and then calls natively", tag{""}, [] {
-        constexpr TypeId vec_id{0x11, 0x12};
-        constexpr InterfaceId ivec{0x31, 0x32};
+        constexpr TypeId vec_id{0X11, 0X12};
+        constexpr InterfaceId ivec{0X31, 0X32};
 
         const InterfaceMethod vec_methods[] = {
-            {{0xa1, 0x0},  interface_entry(&vec2_axis), 0, 0},
-            {{0xa2, 0x0}, interface_entry(&vec2_scale), 1, 0},
+            {{0XA1, 0X0},  interface_entry(&vec2_axis), 0, 0},
+            {{0XA2, 0X0}, interface_entry(&vec2_scale), 1, 0},
         };
 
         InterfaceCatalog<4> registry;
@@ -122,14 +122,14 @@ UTest case_1198{
 
 UTest case_2608{
     "interface versions are selected exactly and default to newest", tag{""}, [] {
-        constexpr TypeId counter_id{0x21, 0x22};
-        constexpr InterfaceId icount{0x41, 0x42};
+        constexpr TypeId counter_id{0X21, 0X22};
+        constexpr InterfaceId icount{0X41, 0X42};
 
         const InterfaceMethod v1_methods[] = {
-            {{0xb1, 0x0}, interface_entry(&counter_value), 0, 0},
+            {{0XB1, 0X0}, interface_entry(&counter_value), 0, 0},
         };
         const InterfaceMethod v2_methods[] = {
-            {{0xb1, 0x0}, interface_entry(&counter_value), 0, 0},
+            {{0XB1, 0X0}, interface_entry(&counter_value), 0, 0},
         };
 
         InterfaceCatalog<4> registry;
@@ -164,12 +164,12 @@ UTest case_2608{
 
 UTest case_4167{
     "interface registry rejects malformed and conflicting tables", tag{""}, [] {
-        constexpr TypeId vec_id{0x11, 0x12};
-        constexpr TypeId counter_id{0x21, 0x22};
-        constexpr InterfaceId ivec{0x31, 0x32};
+        constexpr TypeId vec_id{0X11, 0X12};
+        constexpr TypeId counter_id{0X21, 0X22};
+        constexpr InterfaceId ivec{0X31, 0X32};
 
         const InterfaceMethod vec_methods[] = {
-            {{0xa1, 0x0}, interface_entry(&vec2_axis), 0, 0},
+            {{0XA1, 0X0}, interface_entry(&vec2_axis), 0, 0},
         };
         InterfaceCatalog<2> registry;
 
@@ -184,7 +184,7 @@ UTest case_4167{
             registry.add({ivec, vec_id, vec_methods, 1, 1, 0}) == InterfaceStatus::DUPLICATE_IMPLEMENTATION)));
         expect(fatal(static_cast<bool>(registry.add({ivec, counter_id, vec_methods, 1, 1, 0}) == InterfaceStatus::OK)));
         expect(fatal(static_cast<bool>(registry.add({
-                                           ivec, TypeId{0x99, 0x99},
+                                           ivec, TypeId{0X99, 0X99},
                                             vec_methods, 1, 1, 0
         })
                                        == InterfaceStatus::CAPACITY_EXCEEDED)));
@@ -192,15 +192,15 @@ UTest case_4167{
         Vec2 v{1, 2};
         InterfaceRef<2> ref;
         expect(fatal(static_cast<bool>(
-            ref.resolve(registry, &v, vec_id, InterfaceId{0xde, 0xad}) == InterfaceStatus::INTERFACE_NOT_FOUND)));
+            ref.resolve(registry, &v, vec_id, InterfaceId{0XDE, 0XAD}) == InterfaceStatus::INTERFACE_NOT_FOUND)));
         expect(fatal(static_cast<bool>(
-            ref.resolve(registry, &v, TypeId{0xde, 0xad}, ivec) == InterfaceStatus::INTERFACE_NOT_FOUND)));
+            ref.resolve(registry, &v, TypeId{0XDE, 0XAD}, ivec) == InterfaceStatus::INTERFACE_NOT_FOUND)));
         expect(
             fatal(static_cast<bool>(ref.resolve(registry, nullptr, vec_id, ivec) == InterfaceStatus::INVALID_TABLE)));
 
         // A slot above the handle's capacity is refused at binding time.
         const InterfaceMethod wide[] = {
-            {{0xc1, 0x0}, interface_entry(&vec2_axis), 5, 0},
+            {{0XC1, 0X0}, interface_entry(&vec2_axis), 5, 0},
         };
         InterfaceCatalog<2> wide_registry;
         expect(fatal(static_cast<bool>(wide_registry.add({ivec, vec_id, wide, 1, 1, 0}) == InterfaceStatus::OK)));
@@ -209,12 +209,12 @@ UTest case_4167{
     }};
 
 UTest case_6064{"unbound interface slots are reported rather than guessed", tag{""}, [] {
-                    constexpr TypeId vec_id{0x11, 0x12};
-                    constexpr InterfaceId ivec{0x31, 0x32};
+                    constexpr TypeId vec_id{0X11, 0X12};
+                    constexpr InterfaceId ivec{0X31, 0X32};
 
                     const InterfaceMethod sparse[] = {
-                        {{0xd1, 0x0},  interface_entry(&vec2_axis), 0, 0},
-                        {{0xd3, 0x0}, interface_entry(&vec2_scale), 2, 0},
+                        {{0XD1, 0X0},  interface_entry(&vec2_axis), 0, 0},
+                        {{0XD3, 0X0}, interface_entry(&vec2_scale), 2, 0},
                     };
                     InterfaceCatalog<2> registry;
                     expect(
@@ -232,13 +232,13 @@ UTest case_6064{"unbound interface slots are reported rather than guessed", tag{
 
 UTest case_6802{
     "a resolved method binding verifies its recorded signature", tag{""}, [] {
-        constexpr TypeId vec_id{0x11, 0x12};
-        constexpr InterfaceId ivec{0x31, 0x32};
-        constexpr InterfaceMethodHash axis_sig{0xaa, 0xbb};
+        constexpr TypeId vec_id{0X11, 0X12};
+        constexpr InterfaceId ivec{0X31, 0X32};
+        constexpr InterfaceMethodHash axis_sig{0XAA, 0XBB};
 
         const InterfaceMethod methods[] = {
             {    axis_sig,  interface_entry(&vec2_axis), 0, 0},
-            {{0xcc, 0xdd}, interface_entry(&vec2_scale), 2, 0}, // slot 1 is unbound
+            {{0XCC, 0XDD}, interface_entry(&vec2_scale), 2, 0}, // slot 1 is unbound
         };
         InterfaceCatalog<4> registry;
         expect(fatal(static_cast<bool>(registry.add({ivec, vec_id, methods, 2, 1, 0}) == InterfaceStatus::OK)));
@@ -249,10 +249,10 @@ UTest case_6802{
         expect(fatal(static_cast<bool>(ref.signature(0) == axis_sig)));
         // A matching signature, or no expectation at all, is ok.
         expect(fatal(static_cast<bool>(ref.verify(0, axis_sig) == InterfaceStatus::OK)));
-        expect(fatal(static_cast<bool>(ref.verify(0, InterfaceMethodHash{0x0, 0x0}) == InterfaceStatus::OK)));
+        expect(fatal(static_cast<bool>(ref.verify(0, InterfaceMethodHash{0X0, 0X0}) == InterfaceStatus::OK)));
         // A different signature is refused, not silently called.
         expect(fatal(
-            static_cast<bool>(ref.verify(0, InterfaceMethodHash{0xde, 0xad}) == InterfaceStatus::SIGNATURE_MISMATCH)));
+            static_cast<bool>(ref.verify(0, InterfaceMethodHash{0XDE, 0XAD}) == InterfaceStatus::SIGNATURE_MISMATCH)));
         // An unbound slot is reported as such.
         expect(fatal(static_cast<bool>(ref.verify(1, axis_sig) == InterfaceStatus::METHOD_NOT_FOUND)));
 
@@ -271,9 +271,9 @@ int counter_area(const void *self) { return static_cast<const Counter *>(self)->
 
 // Manual registration has no macro: write the Traits and proxy by hand.
 struct TestShapeTraits {
-    static constexpr InterfaceId id{0x71, 0x00};
+    static constexpr InterfaceId id{0X71, 0X00};
     static constexpr uint32_t version = 1;
-    static constexpr array<InterfaceMethodHash, 1> signatures = {{{0x1111, 0x2222}}};
+    static constexpr array<InterfaceMethodHash, 1> signatures = {{{0X1111, 0X2222}}};
     struct alignas(8) Slots {
         uint32_t area;
     };
@@ -296,9 +296,9 @@ static_assert(
     sizeof(TestShape) < sizeof(InterfaceRef<1>), "UniqueInterfaceProxy must stay smaller than a full InterfaceRef");
 
 UTest case_9656{"an interface proxy binds, verifies and calls through cached entries", tag{""}, [] {
-                    constexpr TypeId counter_id{0x21, 0x22};
+                    constexpr TypeId counter_id{0X21, 0X22};
                     const InterfaceMethod methods[] = {
-                        {{0x1111, 0x2222}, interface_entry(&counter_area), 0, 0}
+                        {{0X1111, 0X2222}, interface_entry(&counter_area), 0, 0}
                     };
                     InterfaceCatalog<4> registry;
                     expect(fatal(static_cast<bool>(
@@ -315,7 +315,7 @@ UTest case_9656{"an interface proxy binds, verifies and calls through cached ent
                     // A bound method whose recorded signature differs from the contract's expected
                     // signature makes the proxy invalid instead of calling it unsafely.
                     const InterfaceMethod wrong[] = {
-                        {{0xdead, 0xbeef}, interface_entry(&counter_area), 0, 0}
+                        {{0XDEAD, 0XBEEF}, interface_entry(&counter_area), 0, 0}
                     };
                     InterfaceCatalog<4> registry2;
                     expect(fatal(static_cast<bool>(
@@ -327,7 +327,7 @@ UTest case_9656{"an interface proxy binds, verifies and calls through cached ent
                     // Failure to bind is explicit and observable.
                     TestShape missing;
                     expect(fatal(static_cast<bool>(
-                        missing.bind(registry, &c, TypeId{0xde, 0xad}) == InterfaceStatus::INTERFACE_NOT_FOUND)));
+                        missing.bind(registry, &c, TypeId{0XDE, 0XAD}) == InterfaceStatus::INTERFACE_NOT_FOUND)));
                     expect(fatal(static_cast<bool>(!(missing.valid()))));
                 }};
 
@@ -347,7 +347,7 @@ struct MemberBox {
     }
 };
 
-constexpr TypeId member_box_id{0x31, 0x32};
+constexpr TypeId member_box_id{0X31, 0X32};
 
 }   // namespace
 
@@ -501,7 +501,7 @@ struct StaticProvider {
     static int32_t plain() { return 8; }
 };
 
-constexpr TypeId static_provider_id{0x41, 0x42};
+constexpr TypeId static_provider_id{0X41, 0X42};
 
 }   // namespace
 
@@ -561,8 +561,8 @@ UTest case_19254{"API-04.InterfaceCatalog can own a copied method table", tag{""
                          {InterfaceMethodHash{1, 2}, 100, 0, 0},
                          {InterfaceMethodHash{3, 4}, 200, 1, 0},
                      };
-                     const InterfaceId id{0x1111, 0x2222};
-                     const TypeId concrete{0x3333, 0x4444};
+                     const InterfaceId id{0X1111, 0X2222};
+                     const TypeId concrete{0X3333, 0X4444};
                      InterfaceImplementation impl{id, concrete, methods, 2, 1, 0};
 
                      OwningInterfaceCatalog<4, 8> registry;

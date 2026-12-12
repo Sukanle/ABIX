@@ -122,7 +122,7 @@ UTest case_2216{"error_code.domain_allocation_is_stable", tag{"[error][abi]"}, [
                     expect(static_cast<bool>(!is_skl_domain(INVALID_DOMAIN)));
 
                     // WCAS already owns module 0x001; ABIX must never collide with it.
-                    expect(static_cast<bool>(make_skl_domain(0x001, 1) != CALL_DOMAIN));
+                    expect(static_cast<bool>(make_skl_domain(0X001, 1) != CALL_DOMAIN));
                 }};
 
 UTest case_3026{"error_code.maps_call_error", tag{"[error][abi]"}, [] {
@@ -160,16 +160,16 @@ UTest case_3864{"error_code.maps_interface_status", tag{"[error][abi]"}, [] {
                         static_cast<bool>(failure.value == static_cast<int32_t>(InterfaceStatus::SIGNATURE_MISMATCH)));
                     expect(static_cast<bool>(is_canonical(failure)));
 
-                    const ErrorCode unknown = to_error_code(static_cast<InterfaceStatus>(0xFFFFFFFFu));
+                    const ErrorCode unknown = to_error_code(static_cast<InterfaceStatus>(0XFFFFFFFFU));
                     expect(static_cast<bool>(unknown.domain == INTERFACE_DOMAIN));
                     expect(static_cast<bool>(unknown.value == -1));
                     expect(static_cast<bool>(!is_success(unknown)));
                     expect(static_cast<bool>(is_canonical(unknown)));
-                    expect(static_cast<bool>(static_cast<uint32_t>(unknown.value) == 0xFFFFFFFFu));
+                    expect(static_cast<bool>(static_cast<uint32_t>(unknown.value) == 0XFFFFFFFFU));
 
-                    const ErrorCode high_bit = to_error_code(static_cast<InterfaceStatus>(0x80000000u));
+                    const ErrorCode high_bit = to_error_code(static_cast<InterfaceStatus>(0X80000000U));
                     expect(static_cast<bool>(high_bit.value == std::numeric_limits<int32_t>::min()));
-                    expect(static_cast<bool>(static_cast<uint32_t>(high_bit.value) == 0x80000000u));
+                    expect(static_cast<bool>(static_cast<uint32_t>(high_bit.value) == 0X80000000U));
                     expect(static_cast<bool>(is_canonical(high_bit)));
                 }};
 

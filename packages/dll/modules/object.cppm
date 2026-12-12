@@ -454,7 +454,7 @@ public:
         }
         // Read diagnostics before publishing: once published, another operation
         // may retire the image and free it.
-        const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
+        const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0U;
         const bool raw = new_img->mode == LoadMode::RAW;
         const bool degraded = new_img->degraded;
         if (!publish_image(new_img, rcu::State::ACTIVE, path, normalized)) {
@@ -528,7 +528,7 @@ public:
         }
         // Read diagnostics before publishing: once published, another operation
         // may retire the image and free it.
-        const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0u;
+        const uint32_t entries = new_img->export_table ? new_img->export_table->count : 0U;
         const bool raw = new_img->mode == LoadMode::RAW;
         const bool degraded = new_img->degraded;
         if (!publish_image(new_img, rcu::State::ACTIVE, path, normalized)) {
@@ -676,7 +676,7 @@ private:
         unsigned polls = 0;
         while (!utils::cas_relaxed(&_c->writer_lock, 0U, 1U)) {
             // Poll the clock rarely: a spin is cheap, an expired() read is not.
-            if ((++polls & 0xFFu) == 0 && deadline.expired()) return false;
+            if ((++polls & 0XFFU) == 0 && deadline.expired()) return false;
         }
         SKL_ABIX_TSAN_ACQUIRE(&_c->writer_lock);
         return true;

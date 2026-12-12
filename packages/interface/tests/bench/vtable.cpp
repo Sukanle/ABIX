@@ -134,8 +134,8 @@ int32_t box_area(const void *self) {
     return box->width * box->height;
 }
 
-constexpr TypeId box_id{0x51, 0x01};
-constexpr TypeId unknown_box_id{0xde, 0xad};
+constexpr TypeId box_id{0X51, 0X01};
+constexpr TypeId unknown_box_id{0XDE, 0XAD};
 
 struct Fixture {
     Box object;

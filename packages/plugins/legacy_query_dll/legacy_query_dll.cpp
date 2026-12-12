@@ -33,12 +33,12 @@ namespace {
 
 const abix_module_manifest g_manifest = {
     ABIX_MANIFEST_VERSION,
-    0u,
-    0u,
-    0u,
+    0U,
+    0U,
+    0U,
     nullptr,
-    0u,
-    0u,
+    0U,
+    0U,
     nullptr,
 };
 

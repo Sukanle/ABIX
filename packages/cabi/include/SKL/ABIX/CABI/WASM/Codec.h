@@ -41,15 +41,15 @@
 
 ABIX_CABI_EXTERN_BEGIN
 static inline void abix_wasm_store_u32le(uint8_t *p, uint32_t value) {
-    p[0] = (uint8_t)(value & 0xFFU);
-    p[1] = (uint8_t)((value >> 8) & 0xFFU);
-    p[2] = (uint8_t)((value >> 16) & 0xFFU);
-    p[3] = (uint8_t)((value >> 24) & 0xFFU);
+    p[0] = (uint8_t)(value & 0XFFU);
+    p[1] = (uint8_t)((value >> 8) & 0XFFU);
+    p[2] = (uint8_t)((value >> 16) & 0XFFU);
+    p[3] = (uint8_t)((value >> 24) & 0XFFU);
 }
 
 static inline void abix_wasm_store_u64le(uint8_t *p, uint64_t value) {
     for (unsigned i = 0; i < 8; ++i)
-        p[i] = (uint8_t)((value >> (i * 8U)) & 0xFFU);
+        p[i] = (uint8_t)((value >> (i * 8U)) & 0XFFU);
 }
 
 static inline uint32_t abix_wasm_load_u32le(const uint8_t *p) {
@@ -69,40 +69,40 @@ static inline int abix_wasm_utf8_valid(const uint8_t *data, uint32_t size) {
     uint32_t i = 0;
     while (i < size) {
         const uint8_t c = data[i++];
-        if (c < 0x80U) continue;
-        if (c >= 0xC2U && c <= 0xDFU) {
-            if (i >= size || (data[i] & 0xC0U) != 0x80U) return 0;
+        if (c < 0X80U) continue;
+        if (c >= 0XC2U && c <= 0XDFU) {
+            if (i >= size || (data[i] & 0XC0U) != 0X80U) return 0;
             ++i;
-        } else if (c == 0xE0U) {
-            if (i + 1U >= size || data[i] < 0xA0U || data[i] > 0xBFU || (data[i + 1U] & 0xC0U) != 0x80U) return 0;
+        } else if (c == 0XE0U) {
+            if (i + 1U >= size || data[i] < 0XA0U || data[i] > 0XBFU || (data[i + 1U] & 0XC0U) != 0X80U) return 0;
             i += 2U;
-        } else if ((c >= 0xE1U && c <= 0xECU) || (c >= 0xEEU && c <= 0xEFU)) {
-            if (i + 1U >= size || (data[i] & 0xC0U) != 0x80U || (data[i + 1U] & 0xC0U) != 0x80U) return 0;
+        } else if ((c >= 0XE1U && c <= 0XECU) || (c >= 0XEEU && c <= 0XEFU)) {
+            if (i + 1U >= size || (data[i] & 0XC0U) != 0X80U || (data[i + 1U] & 0XC0U) != 0X80U) return 0;
             i += 2U;
-        } else if (c == 0xEDU) {
-            if (i + 1U >= size || data[i] < 0x80U || data[i] > 0x9FU || (data[i + 1U] & 0xC0U) != 0x80U) return 0;
+        } else if (c == 0XEDU) {
+            if (i + 1U >= size || data[i] < 0X80U || data[i] > 0X9FU || (data[i + 1U] & 0XC0U) != 0X80U) return 0;
             i += 2U;
-        } else if (c == 0xF0U) {
+        } else if (c == 0XF0U) {
             if (i + 2U >= size
-                || data[i] < 0x90U
-                || data[i] > 0xBFU
-                || (data[i + 1U] & 0xC0U) != 0x80U
-                || (data[i + 2U] & 0xC0U) != 0x80U)
+                || data[i] < 0X90U
+                || data[i] > 0XBFU
+                || (data[i + 1U] & 0XC0U) != 0X80U
+                || (data[i + 2U] & 0XC0U) != 0X80U)
                 return 0;
             i += 3U;
-        } else if (c >= 0xF1U && c <= 0xF3U) {
+        } else if (c >= 0XF1U && c <= 0XF3U) {
             if (i + 2U >= size
-                || (data[i] & 0xC0U) != 0x80U
-                || (data[i + 1U] & 0xC0U) != 0x80U
-                || (data[i + 2U] & 0xC0U) != 0x80U)
+                || (data[i] & 0XC0U) != 0X80U
+                || (data[i + 1U] & 0XC0U) != 0X80U
+                || (data[i + 2U] & 0XC0U) != 0X80U)
                 return 0;
             i += 3U;
-        } else if (c == 0xF4U) {
+        } else if (c == 0XF4U) {
             if (i + 2U >= size
-                || data[i] < 0x80U
-                || data[i] > 0x8FU
-                || (data[i + 1U] & 0xC0U) != 0x80U
-                || (data[i + 2U] & 0xC0U) != 0x80U)
+                || data[i] < 0X80U
+                || data[i] > 0X8FU
+                || (data[i + 1U] & 0XC0U) != 0X80U
+                || (data[i + 2U] & 0XC0U) != 0X80U)
                 return 0;
             i += 3U;
         } else {

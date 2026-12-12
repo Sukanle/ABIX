@@ -160,7 +160,7 @@ void test_fixed_values() {
     expect_hex(error.out, error.size, "02000000000000001d00000000000000", "error");
 
     Writer interface;
-    abix_wasm_interface i{0x0123456789abcdefULL, 0xfedcba9876543210ULL, 1, 3};
+    abix_wasm_interface i{0X0123456789ABCDEFULL, 0XFEDCBA9876543210ULL, 1, 3};
     check(abix_wasm_write_interface(&interface.writer, i), "write interface");
     check(interface.finish(), "finish interface");
     expect_hex(interface.out, interface.size, "efcdab89674523011032547698badcfe0100000003000000", "interface");
@@ -185,7 +185,7 @@ void test_decode() {
     check(abix_wasm_read_string(&reader, &text), "decode tuple string");
     check(text.offset == 20 && text.len == 2 && memcmp(tuple + text.offset, "hi", 2) == 0, "tuple string value");
 
-    const uint8_t bad_utf8[] = {16, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xC0};
+    const uint8_t bad_utf8[] = {16, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0XC0};
     abix_wasm_reader_init(&reader, bad_utf8, sizeof(bad_utf8));
     check(!abix_wasm_read_string(&reader, &text) && reader.status == ABIX_WASM_INVALID_UTF8, "reject bad utf8");
 
@@ -204,7 +204,7 @@ void test_contract() {
     const size_t empty_size = parse_hex("00000000000000000000000000000000", body, sizeof(body));
     const abix_wasm_hash128 empty = abix_wasm_contract_id(ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION,
         ABIX_WASM_FEATURES_COPY_IN_OUT, ABIX_WASM_GUEST_POINTER_BITS, body, empty_size);
-    check(empty.lo == 0x43e082fdee4e3fe3ULL && empty.hi == 0xec4cb122b68ced31ULL, "empty contract id");
+    check(empty.lo == 0X43E082FDEE4E3FE3ULL && empty.hi == 0XEC4CB122B68CED31ULL, "empty contract id");
 
     const size_t function_size = parse_hex(
         "000000000000000100000003616464111111111111111122222222222222220000000200000000000000010000000000000000"
@@ -212,7 +212,7 @@ void test_contract() {
         body, sizeof(body));
     const abix_wasm_hash128 function_id = abix_wasm_contract_id(ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION,
         ABIX_WASM_FEATURES_COPY_IN_OUT, ABIX_WASM_GUEST_POINTER_BITS, body, function_size);
-    check(function_id.lo == 0x028d80c004739011ULL && function_id.hi == 0xe257ee970e10e190ULL, "function contract id");
+    check(function_id.lo == 0X028D80C004739011ULL && function_id.hi == 0XE257EE970E10E190ULL, "function contract id");
 
     abix_wasm_identity expected{ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, ABIX_WASM_FEATURES_COPY_IN_OUT,
         ABIX_WASM_GUEST_POINTER_BITS, empty};
@@ -229,12 +229,12 @@ void test_contract() {
 }
 
 void test_utf8() {
-    const uint8_t two[] = {0xC2, 0xA2};
-    const uint8_t three[] = {0xE2, 0x82, 0xAC};
-    const uint8_t four[] = {0xF0, 0x9F, 0x98, 0x80};
-    const uint8_t overlong[] = {0xC0, 0x80};
-    const uint8_t surrogate[] = {0xED, 0xA0, 0x80};
-    const uint8_t truncated[] = {0xE2, 0x82};
+    const uint8_t two[] = {0XC2, 0XA2};
+    const uint8_t three[] = {0XE2, 0X82, 0XAC};
+    const uint8_t four[] = {0XF0, 0X9F, 0X98, 0X80};
+    const uint8_t overlong[] = {0XC0, 0X80};
+    const uint8_t surrogate[] = {0XED, 0XA0, 0X80};
+    const uint8_t truncated[] = {0XE2, 0X82};
     check(abix_wasm_utf8_valid(two, sizeof(two)), "utf8 two");
     check(abix_wasm_utf8_valid(three, sizeof(three)), "utf8 three");
     check(abix_wasm_utf8_valid(four, sizeof(four)), "utf8 four");
@@ -254,9 +254,9 @@ void test_features() {
         ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, ABIX_WASM_FEATURES_ALL, 32U, body, empty_size);
     const abix_wasm_hash128 all64 = abix_wasm_contract_id(
         ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, ABIX_WASM_FEATURES_ALL, 64U, body, empty_size);
-    check(copy_in_out.lo == 0x43e082fdee4e3fe3ULL && copy_in_out.hi == 0xec4cb122b68ced31ULL, "feature copy-in-out id");
-    check(all32.lo == 0x606aa7b40a130dfdULL && all32.hi == 0x1acba3d54fc53597ULL, "feature all wasm32 id");
-    check(all64.lo == 0x858228a66f0c3f9dULL && all64.hi == 0xd3a0b5299b4a2bb7ULL, "feature all wasm64 id");
+    check(copy_in_out.lo == 0X43E082FDEE4E3FE3ULL && copy_in_out.hi == 0XEC4CB122B68CED31ULL, "feature copy-in-out id");
+    check(all32.lo == 0X606AA7B40A130DFDULL && all32.hi == 0X1ACBA3D54FC53597ULL, "feature all wasm32 id");
+    check(all64.lo == 0X858228A66F0C3F9DULL && all64.hi == 0XD3A0B5299B4A2BB7ULL, "feature all wasm64 id");
 
     check(abix_wasm_check_features(ABIX_WASM_FEATURES_ALL, ABIX_WASM_FEATURES_COPY_IN_OUT) == ABIX_WASM_OK,
         "host supports base features");
@@ -267,7 +267,7 @@ void test_features() {
     const uint32_t guest32_features = ABIX_WASM_FEATURES_ALL & ~ABIX_WASM_FEATURE_WASM64;
     const abix_wasm_hash128 no_wasm64 = abix_wasm_contract_id(
         ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, guest32_features, 32U, body, empty_size);
-    check(no_wasm64.lo == 0x7e7a8129dbfbf88dULL && no_wasm64.hi == 0x29273d46ab274e47ULL, "feature no-wasm64 id");
+    check(no_wasm64.lo == 0X7E7A8129DBFBF88DULL && no_wasm64.hi == 0X29273D46AB274E47ULL, "feature no-wasm64 id");
 
     abix_wasm_identity host{
         ABIX_WASM_PROFILE_VERSION, ABIX_WASM_CONTRACT_VERSION, ABIX_WASM_FEATURES_ALL, 32U, no_wasm64};
@@ -306,7 +306,7 @@ void test_extra_records() {
         "shared span roundtrip");
     Writer bad_span;
     abix_wasm_shared_span invalid_span = span;
-    invalid_span.flags = 0x80U;
+    invalid_span.flags = 0X80U;
     check(!abix_wasm_write_shared_span(&bad_span.writer, invalid_span)
               && bad_span.writer.status == ABIX_WASM_INVALID_FLAGS,
         "reject unknown shared span flags");

@@ -241,7 +241,7 @@ UTest vector_policy{
 
 UTest registry{"Registry unregisters a borrowed runtime descriptor", tag{"[refl][mics]"}, [] {
                    auto &reg = Registry::instance();
-                   const TypeId id{0x1234, 0x5678};
+                   const TypeId id{0X1234, 0X5678};
                    expect(static_cast<bool>(reg.find_by_id(id) == nullptr));
 
                    TypeInfo info{"Temporary", id, Kind::Struct, 0, {}, {}, {}, nullptr};

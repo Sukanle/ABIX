@@ -108,7 +108,7 @@ struct LookupFixture {
             char buf[16];
             format_into(buf, "sym_{:04}", i);
             names.emplace_back(buf);
-            entries.push_back({names.back().c_str(), skl::abix::dll::FnSigV<int(int)>, 0, 0xDEADBEEF,
+            entries.push_back({names.back().c_str(), skl::abix::dll::FnSigV<int(int)>, 0, 0XDEADBEEF,
                 skl::abix::runtime::name_hash(names.back().c_str()), 0});
         }
 

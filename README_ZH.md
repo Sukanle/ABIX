@@ -472,7 +472,6 @@ C ABI 相关的产物是自包含的，仅导出 `abix_*`：
 | `libinterface-capi.so` | `abix_interface_*`、`abix_lease_*`、`abix_module_*`            |
 | `libbinary-capi.so`    | `abix_binary_*`                                                |
 
-
 每个 capi 包还提交一份精确的 `abi/exports.txt`。mcpp 会把它渲染为 ELF version script 或 Mach-O exported-symbols list，因此删除清单中的 C 符号会直接导致构建失败。在 MSVC 上，C ABI 头中的 `__declspec(dllexport)` 才是权威声明；mcpp 会使用这些声明，并报告该行的 `exports` 被忽略。
 
 C++ 层在设计上为无状态结构：

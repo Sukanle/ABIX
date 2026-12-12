@@ -16,7 +16,7 @@ import skl.mics.utils;
 
 namespace interface_plugin {
 
-inline constexpr skl::abix::poly::InterfaceId counter_interface{0x1f2e3d4cULL, 0x5a6b7c8dULL};
+inline constexpr skl::abix::poly::InterfaceId counter_interface{0X1F2E3D4CULL, 0X5A6B7C8DULL};
 inline constexpr uint32_t counter_interface_version = 1;
 
 struct Counter {
@@ -28,7 +28,7 @@ static Counter g_counter{100};
 static int counter_add(const void *self, int value) { return static_cast<const Counter *>(self)->base + value; }
 
 static const skl::abix::poly::InterfaceMethod g_methods[] = {
-    {{0xa1, 0xb2}, skl::abix::poly::interface_entry(&counter_add), 0, 0},
+    {{0XA1, 0XB2}, skl::abix::poly::interface_entry(&counter_add), 0, 0},
 };
 static const skl::abix::poly::InterfaceManifestEntry g_interfaces[] = {
     {counter_interface, counter_interface_version, 0, g_methods, 1, 0},

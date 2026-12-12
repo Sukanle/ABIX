@@ -83,7 +83,7 @@ static void test_empty_canonical_form(void) {
 }
 
 static void test_utf16_tagged_utf8_is_rejected(void) {
-    const uint16_t units[2] = {0x0041, 0x0000};
+    const uint16_t units[2] = {0X0041, 0X0000};
 
     /* A C producer can write encoding = 0 into an abix_text_utf16le.  The
      * type name stops a pointer of the wrong type, not a lying field. */
@@ -96,7 +96,7 @@ static void test_utf16_tagged_utf8_is_rejected(void) {
 
 static void test_gbk_tagged_utf8_is_rejected(void) {
     /* "中" in GBK is D6 D0; the bytes are irrelevant to the tag check. */
-    const char bytes[3] = {(char)0xD6, (char)0xD0, 0};
+    const char bytes[3] = {(char)0XD6, (char)0XD0, 0};
 
     abix_text_gbk lying = {bytes, 2, ABIX_ENCODING_UTF8, 0};
     CHECK(!abix_text_gbk_envelope_valid(lying));
@@ -108,12 +108,12 @@ static void test_gbk_tagged_utf8_is_rejected(void) {
 static void test_unknown_encoding_is_rejected(void) {
     const char text[] = "a";
 
-    abix_str8 unknown = {text, 1, 999u, 0};
+    abix_str8 unknown = {text, 1, 999U, 0};
     CHECK(!abix_str8_is_canonical(unknown));
-    CHECK(!abix_encoding_is_known((abix_encoding)999u));
-    CHECK(abix_encoding_unit_width((abix_encoding)999u) == 0);
+    CHECK(!abix_encoding_is_known((abix_encoding)999U));
+    CHECK(abix_encoding_unit_width((abix_encoding)999U) == 0);
 
-    abix_text_gbk typed_unknown = {text, 1, 999u, 0};
+    abix_text_gbk typed_unknown = {text, 1, 999U, 0};
     CHECK(!abix_text_gbk_envelope_valid(typed_unknown));
 }
 
@@ -142,7 +142,7 @@ static void test_non_empty_with_null_data_is_rejected(void) {
 }
 
 static void test_to_view_preserves_and_to_opaque_erases(void) {
-    const char bytes[3] = {(char)0xD6, (char)0xD0, 0};
+    const char bytes[3] = {(char)0XD6, (char)0XD0, 0};
     abix_text_gbk value = {bytes, 2, ABIX_ENCODING_GBK, 0};
 
     abix_str8 view = abix_text_gbk_to_view(value);
@@ -156,7 +156,7 @@ static void test_to_view_preserves_and_to_opaque_erases(void) {
 }
 
 static void test_from_view_is_checked(void) {
-    const char bytes[3] = {(char)0xD6, (char)0xD0, 0};
+    const char bytes[3] = {(char)0XD6, (char)0XD0, 0};
     abix_text_gbk out;
 
     abix_str8 gbk_view = {bytes, 2, ABIX_ENCODING_GBK, 0};
@@ -183,7 +183,7 @@ static void test_owned_envelope(void) {
     owner.destroy = destroy_noop;
     CHECK(abix_owner_handle_envelope_valid(owner));
 
-    const char bytes[3] = {(char)0xD6, (char)0xD0, 0};
+    const char bytes[3] = {(char)0XD6, (char)0XD0, 0};
     abix_owned_text_gbk good = {
         {bytes, 2, ABIX_ENCODING_GBK, 0},
         owner

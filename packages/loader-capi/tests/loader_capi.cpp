@@ -142,7 +142,7 @@ UTest loader_capi_resolver{
         expect(fatal(add != nullptr));
         expect(static_cast<bool>(add(2, 3) == 5));
 
-        symbol = reinterpret_cast<void *>(0x1);
+        symbol = reinterpret_cast<void *>(0X1);
         expect(static_cast<bool>(
             resolver->resolve(nullptr, reinterpret_cast<abix_loader_image *>(module), "plain_missing", &symbol)
             == ABIX_ERROR_NOT_FOUND));
@@ -170,18 +170,18 @@ UTest loader_capi_options{
         expect(fatal(module != nullptr));
         expect(static_cast<bool>(abix_module_close(module) == ABIX_SUCCESS));
 
-        module = reinterpret_cast<abix_module *>(0x1);
+        module = reinterpret_cast<abix_module *>(0X1);
         options.abi_version = ABIX_LOADER_API_VERSION - 1;
         expect(static_cast<bool>(abix_module_open(path.c_str(), &options, &module) == ABIX_ERROR_LOADER_ABI_MISMATCH));
         expect(static_cast<bool>(module == nullptr));
 
-        module = reinterpret_cast<abix_module *>(0x1);
+        module = reinterpret_cast<abix_module *>(0X1);
         options.abi_version = ABIX_LOADER_API_VERSION;
         options.struct_size = 4;
         expect(static_cast<bool>(abix_module_open(path.c_str(), &options, &module) == ABIX_ERROR_LOADER_ABI_MISMATCH));
         expect(static_cast<bool>(module == nullptr));
 
-        module = reinterpret_cast<abix_module *>(0x1);
+        module = reinterpret_cast<abix_module *>(0X1);
         options.struct_size = sizeof(abix_module_options);
         options.reserved = 1;
         expect(static_cast<bool>(abix_module_open(path.c_str(), &options, &module) == ABIX_ERROR_INVALID));

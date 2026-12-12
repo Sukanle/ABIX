@@ -12,7 +12,11 @@ path = "modules/RCU.cppm"
 [build]
 sources = ["modules/*.cppm", "src/*.cpp"]
 c_standard = "c23"
-defines = ["ABIX_ALLOCATOR_BUILDING=1", "ABIX_RUNTIME_BUILDING=1", "SKL_ABIX_RCU_TEST_HOOKS=1"]
+defines = [
+  "ABIX_ALLOCATOR_BUILDING=1",
+  "ABIX_RUNTIME_BUILDING=1",
+  "SKL_ABIX_RCU_TEST_HOOKS=1",
+]
 
 [dependencies]
 abix.utils-core = { path = "../utils-core" }

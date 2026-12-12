@@ -186,7 +186,7 @@ static void test_version_and_errors(void) {
     CHECK(abix_module_open(missing, &options, &module) == ABIX_ERROR_IMAGE_INVALID);
     CHECK(module == NULL);
 
-    options.abi_version = ABIX_LOADER_API_VERSION - 1u;
+    options.abi_version = ABIX_LOADER_API_VERSION - 1U;
     module = (abix_module *)(uintptr_t)1;
     CHECK(abix_module_open(missing, &options, &module) == ABIX_ERROR_LOADER_ABI_MISMATCH);
     CHECK(module == NULL);
@@ -276,7 +276,7 @@ static void test_registry(void) {
     CHECK(abix_loader_registry_find_backend(registry, 99, &found_backend) == ABIX_ERROR_NOT_FOUND);
 
     abix_loader_backend bad = backend;
-    bad.abi_version = ABIX_LOADER_BACKEND_VERSION - 1u;
+    bad.abi_version = ABIX_LOADER_BACKEND_VERSION - 1U;
     CHECK(abix_loader_registry_register_backend(registry, 8, &bad) == ABIX_ERROR_LOADER_ABI_MISMATCH);
     bad = backend;
     bad.struct_size = 4;

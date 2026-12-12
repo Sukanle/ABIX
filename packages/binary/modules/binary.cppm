@@ -366,12 +366,12 @@ inline bool BinaryImage::read_region(
     return true;
 }
 inline bool is_elf(const uint8_t *data, size_t size) noexcept {
-    return data != nullptr && size >= 4 && data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F';
+    return data != nullptr && size >= 4 && data[0] == 0X7F && data[1] == 'E' && data[2] == 'L' && data[3] == 'F';
 }
 inline bool is_pe(const uint8_t *data, size_t size) noexcept {
-    if (data == nullptr || size < 0x40) return false;
+    if (data == nullptr || size < 0X40) return false;
     if (data[0] != 'M' || data[1] != 'Z') return false;
-    const uint32_t nt = detail::read_u32(data, 0x3C);
+    const uint32_t nt = detail::read_u32(data, 0X3C);
     if (!detail::in_bounds(nt, 4, size)) return false;
     return data[nt] == 'P' && data[nt + 1] == 'E' && data[nt + 2] == 0 && data[nt + 3] == 0;
 }
@@ -379,7 +379,7 @@ inline bool is_pe(const uint8_t *data, size_t size) noexcept {
 inline bool is_macho(const uint8_t *data, size_t size) noexcept {
     if (data == nullptr || size < 4) return false;
     const uint32_t magic = detail::read_u32(data, 0);
-    return magic == 0xFEEDFACFu || magic == 0xFEEDFACEu;
+    return magic == 0XFEEDFACFU || magic == 0XFEEDFACEU;
 }
 
 inline Format detect_format(const uint8_t *data, size_t size) noexcept {

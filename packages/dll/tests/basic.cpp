@@ -56,7 +56,7 @@ UTest case_1{"1.basic_math_linear_scan", tag{"[basic][prompt1]"}, [] {
 
                  auto add = Function<int(int, int)>(lib, "add");
                  expect(fatal(static_cast<bool>(add.valid())));
-                 expect(fatal(static_cast<bool>(add.handle_id() == 0u)));
+                 expect(fatal(static_cast<bool>(add.handle_id() == 0U)));
                  expect(fatal(static_cast<bool>(*add.call(2, 3) == 5)));
                  expect(fatal(static_cast<bool>(*add.call(-5, 5) == 0)));
 

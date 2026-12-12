@@ -69,7 +69,7 @@ UTest case_1{
         expect(fatal(static_cast<bool>(offset_health.valid())));
         expect(fatal(static_cast<bool>(sizeof_fn.valid())));
 
-        constexpr uint64_t EXPECTED_HASH = 0x1234ABCDULL;
+        constexpr uint64_t EXPECTED_HASH = 0X1234ABCDULL;
         expect(fatal(static_cast<bool>(*type_hash_fn.call() == EXPECTED_HASH)));
 
         expect(fatal(static_cast<bool>(*offset_health.call() == (int)offsetof(PlayerPublic, health))));
@@ -94,14 +94,14 @@ UTest case_1{
                 expect(static_cast<bool>(set_health.call(player.get(), 300).ok()));
                 expect(fatal(static_cast<bool>(*get_health.call(player.get()) == 300)));
 
-                pp->x = 10.0f;
-                pp->y = 20.0f;
-                expect(fatal(static_cast<bool>(*get_x.call(player.get()) == 10.0f)));
-                expect(fatal(static_cast<bool>(*get_y.call(player.get()) == 20.0f)));
+                pp->x = 10.0F;
+                pp->y = 20.0F;
+                expect(fatal(static_cast<bool>(*get_x.call(player.get()) == 10.0F)));
+                expect(fatal(static_cast<bool>(*get_y.call(player.get()) == 20.0F)));
 
-                expect(static_cast<bool>(set_pos.call(player.get(), 50.0f, 60.0f).ok()));
-                expect(fatal(static_cast<bool>(pp->x == 50.0f)));
-                expect(fatal(static_cast<bool>(pp->y == 60.0f)));
+                expect(static_cast<bool>(set_pos.call(player.get(), 50.0F, 60.0F).ok()));
+                expect(fatal(static_cast<bool>(pp->x == 50.0F)));
+                expect(fatal(static_cast<bool>(pp->y == 60.0F)));
 
                 expect(fatal(static_cast<bool>(*get_id.call(player.get()) == 42)));
             }
@@ -115,12 +115,12 @@ UTest case_1{
             auto *pp = pub(player.get());
 
             pp->health = 999;
-            pp->x = 3.14f;
-            pp->y = 2.71f;
+            pp->x = 3.14F;
+            pp->y = 2.71F;
 
             expect(fatal(static_cast<bool>(*get_health.call(player.get()) == 999)));
-            expect(fatal(static_cast<bool>(*get_x.call(player.get()) == 3.14f)));
-            expect(fatal(static_cast<bool>(*get_y.call(player.get()) == 2.71f)));
+            expect(fatal(static_cast<bool>(*get_x.call(player.get()) == 3.14F)));
+            expect(fatal(static_cast<bool>(*get_y.call(player.get()) == 2.71F)));
         };
     }};
 
@@ -181,8 +181,8 @@ UTest case_6008{"17.closed_cross_crt", tag{"[closed][prompt17][cross]"}, [] {
 
                         auto *pp = reinterpret_cast<PlayerPublic *>(player.get());
                         pp->health = 500;
-                        pp->x = 1.5f;
-                        pp->y = 2.5f;
+                        pp->x = 1.5F;
+                        pp->y = 2.5F;
                         expect(fatal(static_cast<bool>(*get_health.call(player.get()) == 500)));
                     }
                     expect(fatal(static_cast<bool>(*alive.call() == 0)));

@@ -36,14 +36,14 @@ using mcpplibs::mtest::UTest;
 UTest case_2{
     "bootstrap records are promoted into the single-thread registry", tag{""}, [] {
         const skl::abix::model::TypeDesc desc{
-            {0x11, 0x22},
+            {0X11, 0X22},
             0, 0, 0
         };
         const skl::abix::model::TypeLayout layout{
-            sizeof(uint64_t), alignof(uint64_t), 0, 0, {0x33, 0x44}
+            sizeof(uint64_t), alignof(uint64_t), 0, 0, {0X33, 0X44}
         };
         const skl::abix::metadata::Bootstrap metadata{&desc, &layout};
-        const skl::abix::model::BootRecord record{0x1234, sizeof(desc), alignof(skl::abix::model::TypeDesc), &metadata};
+        const skl::abix::model::BootRecord record{0X1234, sizeof(desc), alignof(skl::abix::model::TypeDesc), &metadata};
         skl::abix::metadata::TypeRegistry<2> registry;
         const skl::abix::model::BootImage image{&record, 1, skl::abix::BOOTSTRAP_FORMAT_VERSION,
             skl::abix::BOOTSTRAP_LITTLE_ENDIAN, skl::abix::metadata::TypeRegistry<2>::consume_bootstrap, &registry};
@@ -53,7 +53,7 @@ UTest case_2{
         const auto *entry = registry.find_by_id(desc.id);
         expect(fatal(static_cast<bool>(entry != nullptr)));
         expect(fatal(static_cast<bool>(entry->layout == &layout)));
-        expect(fatal(static_cast<bool>(entry->bootstrap_hash == 0x1234)));
+        expect(fatal(static_cast<bool>(entry->bootstrap_hash == 0X1234)));
     }};
 
 UTest case_943{"metadata registry validates descriptors and classifies shared types", tag{""}, [] {
@@ -95,14 +95,14 @@ UTest case_1891{
 
 UTest case_2302{
     "runtime registry bridges generated descriptors atomically", tag{""}, [] {
-        constexpr skl::abix::model::TypeId int_id{0x11, 0x22};
-        constexpr skl::abix::model::TypeId foo_id{0x33, 0x44};
+        constexpr skl::abix::model::TypeId int_id{0X11, 0X22};
+        constexpr skl::abix::model::TypeId foo_id{0X33, 0X44};
         static const skl::abix::metadata::FieldDescriptor fields[] = {
             {int_id, 0, 0},
         };
         static const skl::abix::metadata::TypeDescriptor types[] = {
-            {nullptr, int_id, {0x51, 0x61}, 0, 4, 4, 0},
-            { fields, foo_id, {0x71, 0x81}, 0, 4, 4, 1},
+            {nullptr, int_id, {0X51, 0X61}, 0, 4, 4, 0},
+            { fields, foo_id, {0X71, 0X81}, 0, 4, 4, 1},
         };
         // Canonical TypeDesc/TypeLayout — the one ABI truth.
         // Must be consistent with the runtime projection above.
@@ -111,8 +111,8 @@ UTest case_2302{
             {foo_id, 0, 0, 1},
         };
         static const skl::abix::model::TypeLayout canonical_layouts[] = {
-            {4, 4, 0, 0, {0x51, 0x61}},
-            {4, 4, 0, 1, {0x71, 0x81}},
+            {4, 4, 0, 0, {0X51, 0X61}},
+            {4, 4, 0, 1, {0X71, 0X81}},
         };
         static const skl::abix::metadata::ModuleDescriptor module{
             "bridge", "1", types, canonical_types, canonical_layouts, 2, 0, nullptr, nullptr, 0};
@@ -124,7 +124,7 @@ UTest case_2302{
         // Verify the canonical TypeLayout is used directly (not reconstructed).
         expect(fatal(static_cast<bool>(registry.find_by_id(foo_id)->layout == &canonical_layouts[1])));
         expect(fatal(static_cast<bool>(
-            registry.find_by_id(foo_id)->layout->layout_hash == skl::abix::utils::Hash128{0x71, 0x81})));
+            registry.find_by_id(foo_id)->layout->layout_hash == skl::abix::utils::Hash128{0X71, 0X81})));
         expect(fatal(static_cast<bool>(registry.canonical().find_by_id(foo_id) != nullptr)));
         // Verify the canonical TypeDesc is imported directly.
         expect(fatal(static_cast<bool>(registry.find_by_id(foo_id)->canonical == &canonical_types[1])));
@@ -138,42 +138,42 @@ UTest case_2302{
 
 UTest case_4240{
     "runtime registry validates shared type ids across modules", tag{""}, [] {
-        constexpr skl::abix::model::TypeId shared_id{0x10, 0x20};
+        constexpr skl::abix::model::TypeId shared_id{0X10, 0X20};
 
         static const skl::abix::metadata::TypeDescriptor a_types[] = {
-            {nullptr, shared_id, {0xA1, 0xA2}, 0, 4, 4, 0},
+            {nullptr, shared_id, {0XA1, 0XA2}, 0, 4, 4, 0},
         };
         static const skl::abix::model::TypeDesc a_canonical[] = {
             {shared_id, 0, 0, 0}
         };
         static const skl::abix::model::TypeLayout a_layouts[] = {
-            {4, 4, 0, 0, {0xA1, 0xA2}}
+            {4, 4, 0, 0, {0XA1, 0XA2}}
         };
         static const skl::abix::metadata::ModuleDescriptor module_a{
             "a", "1", a_types, a_canonical, a_layouts, 1, 0, nullptr, nullptr, 0};
 
         // Module B shares the exact same type identity and layout.
         static const skl::abix::metadata::TypeDescriptor b_types[] = {
-            {nullptr, shared_id, {0xA1, 0xA2}, 0, 4, 4, 0},
+            {nullptr, shared_id, {0XA1, 0XA2}, 0, 4, 4, 0},
         };
         static const skl::abix::model::TypeDesc b_canonical[] = {
             {shared_id, 0, 0, 0}
         };
         static const skl::abix::model::TypeLayout b_layouts[] = {
-            {4, 4, 0, 0, {0xA1, 0xA2}}
+            {4, 4, 0, 0, {0XA1, 0XA2}}
         };
         static const skl::abix::metadata::ModuleDescriptor module_b{
             "b", "1", b_types, b_canonical, b_layouts, 1, 0, nullptr, nullptr, 0};
 
         // Module C claims the same TypeID with a different LayoutHash.
         static const skl::abix::metadata::TypeDescriptor c_types[] = {
-            {nullptr, shared_id, {0xB1, 0xB2}, 0, 8, 8, 0},
+            {nullptr, shared_id, {0XB1, 0XB2}, 0, 8, 8, 0},
         };
         static const skl::abix::model::TypeDesc c_canonical[] = {
             {shared_id, 0, 0, 0}
         };
         static const skl::abix::model::TypeLayout c_layouts[] = {
-            {8, 8, 0, 0, {0xB1, 0xB2}}
+            {8, 8, 0, 0, {0XB1, 0XB2}}
         };
         static const skl::abix::metadata::ModuleDescriptor module_c{
             "c", "1", c_types, c_canonical, c_layouts, 1, 0, nullptr, nullptr, 0};
@@ -198,42 +198,42 @@ UTest case_4240{
 
 UTest case_6638{
     "runtime registry dispatches a TypeID across module versions", tag{""}, [] {
-        constexpr skl::abix::model::TypeId shared_id{0x0A, 0x0B};
+        constexpr skl::abix::model::TypeId shared_id{0X0A, 0X0B};
 
         // Version 1: a 4-byte type. Version 2: the same TypeID grew to 8 bytes.
         static const skl::abix::metadata::TypeDescriptor v1_types[] = {
-            {nullptr, shared_id, {0xC1, 0xC2}, 0, 4, 4, 0},
+            {nullptr, shared_id, {0XC1, 0XC2}, 0, 4, 4, 0},
         };
         static const skl::abix::model::TypeDesc v1_canonical[] = {
             {shared_id, 0, 0, 0}
         };
         static const skl::abix::model::TypeLayout v1_layouts[] = {
-            {4, 4, 0, 0, {0xC1, 0xC2}}
+            {4, 4, 0, 0, {0XC1, 0XC2}}
         };
         static const skl::abix::metadata::ModuleDescriptor module_v1{
             "pkg", "1", v1_types, v1_canonical, v1_layouts, 1, 0, nullptr, nullptr, 0};
 
         static const skl::abix::metadata::TypeDescriptor v2_types[] = {
-            {nullptr, shared_id, {0xD1, 0xD2}, 0, 8, 8, 0},
+            {nullptr, shared_id, {0XD1, 0XD2}, 0, 8, 8, 0},
         };
         static const skl::abix::model::TypeDesc v2_canonical[] = {
             {shared_id, 0, 0, 0}
         };
         static const skl::abix::model::TypeLayout v2_layouts[] = {
-            {8, 8, 0, 0, {0xD1, 0xD2}}
+            {8, 8, 0, 0, {0XD1, 0XD2}}
         };
         static const skl::abix::metadata::ModuleDescriptor module_v2{
             "pkg", "2", v2_types, v2_canonical, v2_layouts, 1, 0, nullptr, nullptr, 0};
 
         // A second claim on version 2 with a different layout stays a conflict.
         static const skl::abix::metadata::TypeDescriptor v2b_types[] = {
-            {nullptr, shared_id, {0xE1, 0xE2}, 0, 16, 16, 0},
+            {nullptr, shared_id, {0XE1, 0XE2}, 0, 16, 16, 0},
         };
         static const skl::abix::model::TypeDesc v2b_canonical[] = {
             {shared_id, 0, 0, 0}
         };
         static const skl::abix::model::TypeLayout v2b_layouts[] = {
-            {16, 16, 0, 0, {0xE1, 0xE2}}
+            {16, 16, 0, 0, {0XE1, 0XE2}}
         };
         static const skl::abix::metadata::ModuleDescriptor module_v2b{
             "pkg", "2", v2b_types, v2b_canonical, v2b_layouts, 1, 0, nullptr, nullptr, 0};
@@ -268,20 +268,20 @@ UTest case_6638{
     }};
 
 UTest case_9720{"runtime registry rejects unknown references without partial registration", tag{""}, [] {
-                    constexpr skl::abix::model::TypeId foo_id{0x33, 0x44};
-                    constexpr skl::abix::model::TypeId missing_id{0x55, 0x66};
+                    constexpr skl::abix::model::TypeId foo_id{0X33, 0X44};
+                    constexpr skl::abix::model::TypeId missing_id{0X55, 0X66};
                     static const skl::abix::metadata::FieldDescriptor fields[] = {
                         {missing_id, 0, 0},
                     };
                     static const skl::abix::metadata::TypeDescriptor type{
-                        fields, foo_id, {0x71, 0x81},
+                        fields, foo_id, {0X71, 0X81},
                           0, 4, 4, 1
                     };
                     static const skl::abix::model::TypeDesc canonical_types[] = {
                         {foo_id, 0, 0, 0},
                     };
                     static const skl::abix::model::TypeLayout canonical_layouts[] = {
-                        {4, 4, 0, 1, {0x71, 0x81}},
+                        {4, 4, 0, 1, {0X71, 0X81}},
                     };
                     static const skl::abix::metadata::ModuleDescriptor module{
                         "invalid", "1", &type, canonical_types, canonical_layouts, 1, 0, nullptr, nullptr, 0};

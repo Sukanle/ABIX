@@ -184,7 +184,7 @@ constexpr bool RCU_ENABLE_STATS = SKL_ABIX_RCU_ENABLE_STATS;
 // PRIME64_2 as its multiplier.
 constexpr uint64_t FNV1A_OFFSET_BASIS = 14'695'981'039'346'656'037ULL;
 constexpr uint64_t FNV1A_PRIME = 1'099'511'628'211ULL;
-constexpr uint64_t FNV1A_MIX = 0x9e3779b97f4a7c15ULL;
+constexpr uint64_t FNV1A_MIX = 0X9E3779B97F4A7C15ULL;
 constexpr uint64_t CANONICAL_HI_PRIME = 0XC2B2AE3D27D4EB4;
 
 }   // namespace skl::abix

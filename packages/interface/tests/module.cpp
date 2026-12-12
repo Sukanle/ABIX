@@ -79,9 +79,9 @@ struct Adder {
     InterfaceMethod methods[1];
     ModuleManifest manifest;
 
-    explicit Adder(uint32_t interface_version = 1, InterfaceId id = InterfaceId{0x11, 0x12}) {
+    explicit Adder(uint32_t interface_version = 1, InterfaceId id = InterfaceId{0X11, 0X12}) {
         methods[0] = {
-            {0xa1, 0x0},
+            {0XA1, 0X0},
             interface_entry(&obj_add), 0, 0
         };
         manifest.manifest_version = skl::abix::MANIFEST_VERSION;
@@ -100,18 +100,18 @@ private:
 };
 
 struct AdderContract {
-    static constexpr InterfaceId id{0x11, 0x12};
+    static constexpr InterfaceId id{0X11, 0X12};
     static constexpr uint32_t version = 1;
     static constexpr skl::mics::utils::array signatures = {
-        skl::abix::poly::InterfaceMethodHash{0xa1, 0x0}
+        skl::abix::poly::InterfaceMethodHash{0XA1, 0X0}
     };
 };
 
 struct WrongAdderContract {
-    static constexpr InterfaceId id{0x11, 0x12};
+    static constexpr InterfaceId id{0X11, 0X12};
     static constexpr uint32_t version = 1;
     static constexpr skl::mics::utils::array signatures = {
-        skl::abix::poly::InterfaceMethodHash{0xb2, 0x0}
+        skl::abix::poly::InterfaceMethodHash{0XB2, 0X0}
     };
 };
 
@@ -177,7 +177,7 @@ UTest case_4384{
         expect(fatal(static_cast<bool>(control.id != 0)));
         expect(fatal(static_cast<bool>(module_state(control) == ModuleState::ACTIVE)));
 
-        const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
+        const auto *binding = registry.find_first(InterfaceId{0X11, 0X12}, 1);
         expect(fatal(static_cast<bool>(binding != nullptr)));
         expect(fatal(static_cast<bool>(binding->module == control.id)));
         expect(fatal(static_cast<bool>(binding->method_count == 1)));
@@ -194,7 +194,7 @@ UTest case_4384{
 
         // Unload with no leases: bindings are gone and the instance is retired.
         expect(fatal(static_cast<bool>(registry.unregister_module(control.id) == ModuleStatus::OK)));
-        expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0x11, 0x12}) == nullptr)));
+        expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0X11, 0X12}) == nullptr)));
         expect(fatal(static_cast<bool>(!(registry.registered(control.id)))));
         expect(fatal(static_cast<bool>(module_state(control) == ModuleState::UNLOADED)));
         expect(fatal(static_cast<bool>(registry.unregister_module(control.id) == ModuleStatus::NOT_REGISTERED)));
@@ -216,7 +216,7 @@ UTest case_5796{"several modules may implement the same interface", tag{""}, [] 
 
                     const skl::abix::poly::ModuleInterface *found[4];
                     expect(
-                        fatal(static_cast<bool>(registry.find_interface(InterfaceId{0x11, 0x12}, 1, found, 4) == 2)));
+                        fatal(static_cast<bool>(registry.find_interface(InterfaceId{0X11, 0X12}, 1, found, 4) == 2)));
                     expect(static_cast<bool>(found[0]->module != found[1]->module));
                 }};
 
@@ -255,11 +255,11 @@ UTest case_7357{"interface versions coexist and resolve by version", tag{""}, []
                     expect(fatal(static_cast<bool>(add_module(registry, a, v1.manifest) == ModuleStatus::OK)));
                     expect(fatal(static_cast<bool>(add_module(registry, b, v2.manifest) == ModuleStatus::OK)));
 
-                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0x11, 0x12}, 1)->version == 1)));
-                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0x11, 0x12}, 2)->version == 2)));
+                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0X11, 0X12}, 1)->version == 1)));
+                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0X11, 0X12}, 2)->version == 2)));
                     // Version 0 selects the newest registered revision.
-                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0x11, 0x12}, 0)->version == 2)));
-                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0x11, 0x12}, 3) == nullptr)));
+                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0X11, 0X12}, 0)->version == 2)));
+                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0X11, 0X12}, 3) == nullptr)));
                 }};
 
 UTest case_8070{"unload is refused while a lease is held, then completes", tag{""}, [] {
@@ -268,7 +268,7 @@ UTest case_8070{"unload is refused while a lease is held, then completes", tag{"
                     ModuleControl control;
                     control.name = "leased";
                     expect(fatal(static_cast<bool>(add_module(registry, control, adder.manifest) == ModuleStatus::OK)));
-                    const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
+                    const auto *binding = registry.find_first(InterfaceId{0X11, 0X12}, 1);
                     expect(fatal(static_cast<bool>(binding != nullptr)));
 
                     auto bound = bind_interface_raw(*binding, &adder.object);
@@ -282,7 +282,7 @@ UTest case_8070{"unload is refused while a lease is held, then completes", tag{"
 
                     bound.lease.release();
                     expect(fatal(static_cast<bool>(registry.unregister_module(control.id) == ModuleStatus::OK)));
-                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0x11, 0x12}) == nullptr)));
+                    expect(fatal(static_cast<bool>(registry.find_first(InterfaceId{0X11, 0X12}) == nullptr)));
                 }};
 
 UTest case_9070{"error codes stay valid across module unload", tag{""}, [] {
@@ -291,7 +291,7 @@ UTest case_9070{"error codes stay valid across module unload", tag{""}, [] {
                     ModuleControl control;
                     control.name = "error-lifecycle";
                     expect(fatal(static_cast<bool>(add_module(registry, control, adder.manifest) == ModuleStatus::OK)));
-                    const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
+                    const auto *binding = registry.find_first(InterfaceId{0X11, 0X12}, 1);
                     expect(fatal(static_cast<bool>(binding != nullptr)));
 
                     auto bound = bind_interface_raw(*binding, &adder.object);
@@ -359,7 +359,7 @@ UTest case_11753{"multithreaded register, dispatch and unregister stress", tag{"
                      adders.reserve(kWorkers);   // Adder's manifest points at its own members
                      std::vector<InterfaceId> ids;
                      for (int w = 0; w < kWorkers; ++w) {
-                         ids.push_back(InterfaceId{0x11, static_cast<uint64_t>(0x100 + w)});
+                         ids.push_back(InterfaceId{0X11, static_cast<uint64_t>(0X100 + w)});
                          adders.emplace_back(1, ids.back());
                      }
                      std::atomic<uint64_t> dispatched{0};
@@ -443,7 +443,7 @@ UTest case_15160{
         ModuleInterface binding{};
         {
             std::lock_guard<std::mutex> lock(registry_mutex);
-            const auto *b = registry.find_first(InterfaceId{0x11, 0x12});
+            const auto *b = registry.find_first(InterfaceId{0X11, 0X12});
             expect(fatal(static_cast<bool>(b != nullptr)));
             binding = *b;
         }
@@ -497,7 +497,7 @@ UTest case_17467{"checked binding rejects a signature mismatch", tag{""}, [] {
                      control.name = "checked-binding";
                      expect(
                          fatal(static_cast<bool>(add_module(registry, control, adder.manifest) == ModuleStatus::OK)));
-                     const auto *binding = registry.find_first(InterfaceId{0x11, 0x12}, 1);
+                     const auto *binding = registry.find_first(InterfaceId{0X11, 0X12}, 1);
                      expect(fatal(static_cast<bool>(binding != nullptr)));
 
                      auto good = skl::abix::poly::bind_interface<AdderContract>(*binding, &adder.object);

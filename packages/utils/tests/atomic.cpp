@@ -72,8 +72,8 @@ static_assert(is_always_lock_free<void *>, "pointers must be lock-free");
 
 UTest case_1934{"36.atomic load/store", tag{"[atomic]"}, [] {
                     uint64_t value = 0;
-                    store_release(&value, uint64_t{0x1122334455667788ULL});
-                    expect(fatal(static_cast<bool>(load_acquire(&value) == 0x1122334455667788ULL)));
+                    store_release(&value, uint64_t{0X1122334455667788ULL});
+                    expect(fatal(static_cast<bool>(load_acquire(&value) == 0X1122334455667788ULL)));
                     store_relaxed(&value, uint64_t{1});
                     expect(fatal(static_cast<bool>(load_relaxed(&value) == 1ULL)));
 
@@ -85,15 +85,15 @@ UTest case_1934{"36.atomic load/store", tag{"[atomic]"}, [] {
 
 UTest case_2338{"37.atomic read-modify-write returns the new value", tag{"[atomic]"}, [] {
                     uint32_t counter = 0;
-                    expect(fatal(static_cast<bool>(inc_relaxed(&counter) == 1u)));
-                    expect(fatal(static_cast<bool>(inc_acq_rel(&counter) == 2u)));
-                    expect(fatal(static_cast<bool>(dec_relaxed(&counter) == 1u)));
-                    expect(fatal(static_cast<bool>(dec_acq_rel(&counter) == 0u)));
+                    expect(fatal(static_cast<bool>(inc_relaxed(&counter) == 1U)));
+                    expect(fatal(static_cast<bool>(inc_acq_rel(&counter) == 2U)));
+                    expect(fatal(static_cast<bool>(dec_relaxed(&counter) == 1U)));
+                    expect(fatal(static_cast<bool>(dec_acq_rel(&counter) == 0U)));
                     expect(fatal(static_cast<bool>(dec_seq_cst(&counter) == std::numeric_limits<uint32_t>::max())));
 
                     uint32_t slot = 7;
-                    expect(fatal(static_cast<bool>(exchange_acq_rel(&slot, uint32_t{9}) == 7u)));
-                    expect(fatal(static_cast<bool>(slot == 9u)));
+                    expect(fatal(static_cast<bool>(exchange_acq_rel(&slot, uint32_t{9}) == 7U)));
+                    expect(fatal(static_cast<bool>(slot == 9U)));
 
                     int target = 1;
                     int *ptr = nullptr;
@@ -105,13 +105,13 @@ UTest case_2899{"38.atomic compare-exchange updates expected on failure", tag{"[
                     uint32_t value = 5;
                     uint32_t expected = 0;   // stale
                     expect(fatal(static_cast<bool>(!(compare_exchange(&value, expected, uint32_t{9})))));
-                    expect(fatal(static_cast<bool>(expected == 5u)));   // observed value written back for a retry
-                    expect(fatal(static_cast<bool>(value == 5u)));
+                    expect(fatal(static_cast<bool>(expected == 5U)));   // observed value written back for a retry
+                    expect(fatal(static_cast<bool>(value == 5U)));
 
                     expect(fatal(static_cast<bool>(compare_exchange(&value, expected, uint32_t{9}))));
-                    expect(fatal(static_cast<bool>(value == 9u)));
+                    expect(fatal(static_cast<bool>(value == 9U)));
 
                     expect(fatal(static_cast<bool>(!(cas_relaxed(&value, uint32_t{1}, uint32_t{2})))));
                     expect(fatal(static_cast<bool>(cas_relaxed(&value, uint32_t{9}, uint32_t{2}))));
-                    expect(fatal(static_cast<bool>(value == 2u)));
+                    expect(fatal(static_cast<bool>(value == 2U)));
                 }};

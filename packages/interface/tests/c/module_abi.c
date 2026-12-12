@@ -49,8 +49,8 @@ int main(void) {
     manifest.module_abi_version = 1;
 
     if (manifest.manifest_version != ABIX_MANIFEST_VERSION) return 1;
-    if (manifest.module_abi_version != 1u) return 2;
-    if (manifest.interface_count != 0u) return 3;
+    if (manifest.module_abi_version != 1U) return 2;
+    if (manifest.interface_count != 0U) return 3;
 
     printf("module ABI C header: ok\n");
     return 0;

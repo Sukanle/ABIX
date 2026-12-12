@@ -81,12 +81,12 @@ UTest case_1214{"layout and ABI signature digests react to their own inputs", ta
                         !same_hash(canonical_layout_hash(context, layout), canonical_layout_hash(context, wider)))));
 
                     // Integer vs floating point of the same width/alignment must not collapse.
-                    constexpr auto integer = layout_of(0, 4, 4, 0, 0, 0x0004010C);
-                    constexpr auto floating = layout_of(0, 4, 4, 0, 0, 0x0004010E);
+                    constexpr auto integer = layout_of(0, 4, 4, 0, 0, 0X0004010C);
+                    constexpr auto floating = layout_of(0, 4, 4, 0, 0, 0X0004010E);
                     expect(fatal(static_cast<bool>(!same_hash(
                         canonical_layout_hash(context, integer), canonical_layout_hash(context, floating)))));
 
-                    constexpr TypeId parameter{0x11, 0x22};
+                    constexpr TypeId parameter{0X11, 0X22};
                     constexpr auto cdecl_sig = abi_signature_hash(type, &parameter, 1, 1);
                     constexpr auto stdcall_sig = abi_signature_hash(type, &parameter, 1, 2);
                     expect(fatal(static_cast<bool>(!same_hash(cdecl_sig, stdcall_sig))));
@@ -97,16 +97,16 @@ UTest case_2401{
         constexpr LayoutContext context{1, 1, 1, 1};
         constexpr auto layout = layout_of(2, 8, 4, 2);
         constexpr StructuralField fields[] = {
-            {{0x33, 0x44}, 0, 0},
-            {{0x55, 0x66}, 4, 0},
+            {{0X33, 0X44}, 0, 0},
+            {{0X55, 0X66}, 4, 0},
         };
         constexpr auto baseline = canonical_layout_hash(context, layout, fields);
         expect(fatal(static_cast<bool>(same_hash(baseline, canonical_layout_hash(context, layout, fields)))));
 
         // Field names are not part of StructuralField; visibility is masked out.
         constexpr StructuralField other_visibility[] = {
-            {{0x33, 0x44}, 0,       0},
-            {{0x55, 0x66}, 4, 2u << 8},
+            {{0X33, 0X44}, 0,       0},
+            {{0X55, 0X66}, 4, 2U << 8},
         };
         expect(fatal(static_cast<bool>(same_hash(baseline, canonical_layout_hash(context, layout, other_visibility)))));
 
@@ -122,8 +122,8 @@ UTest case_2401{
         expect(fatal(static_cast<bool>(!same_hash(baseline, canonical_layout_hash(other_target, layout, fields)))));
 
         constexpr StructuralField moved[] = {
-            {{0x33, 0x44}, 0, 0},
-            {{0x55, 0x66}, 8, 0},
+            {{0X33, 0X44}, 0, 0},
+            {{0X55, 0X66}, 8, 0},
         };
         expect(fatal(static_cast<bool>(!same_hash(baseline, canonical_layout_hash(context, layout, moved)))));
     }};
@@ -134,9 +134,9 @@ UTest case_4028{
         constexpr LayoutContext target_b{2, 2, 2, 2};
         constexpr uint32_t record_kind = 2;
         constexpr uint32_t array_kind = 4;
-        constexpr uint32_t bitfield = 1u << 0;
-        constexpr uint32_t base_flag = 1u << 1;
-        constexpr uint32_t visibility_private = 2u << 8;
+        constexpr uint32_t bitfield = 1U << 0;
+        constexpr uint32_t base_flag = 1U << 1;
+        constexpr uint32_t visibility_private = 2U << 8;
 
         // Equal layout, different names: CLE v2 does not carry the TypeID.
         constexpr auto empty = layout_of(record_kind, 1, 1, 0);
@@ -147,10 +147,10 @@ UTest case_4028{
         // Nested record: the field carries its own structural layout hash.
         constexpr StructuralLayout nested_layout = layout_of(record_kind, 8, 8, 1);
         constexpr StructuralField nested_field[] = {
-            {{0x30, 0x40}, 0, 0}
+            {{0X30, 0X40}, 0, 0}
         };
         constexpr StructuralField other_nested[] = {
-            {{0x70, 0x80}, 0, 0}
+            {{0X70, 0X80}, 0, 0}
         };
         constexpr auto nested_hash = canonical_layout_hash(target_a, nested_layout, nested_field);
         expect(fatal(
@@ -161,13 +161,13 @@ UTest case_4028{
         // Bitfields: the packed bit width is layout; visibility is not.
         constexpr auto bit_layout = layout_of(record_kind, 4, 4, 1);
         constexpr StructuralField bit4[] = {
-            {{0x70, 0x80}, 0, bitfield | (4u << 24)}
+            {{0X70, 0X80}, 0, bitfield | (4U << 24)}
         };
         constexpr StructuralField bit8[] = {
-            {{0x70, 0x80}, 0, bitfield | (8u << 24)}
+            {{0X70, 0X80}, 0, bitfield | (8U << 24)}
         };
         constexpr StructuralField bit8_private[] = {
-            {{0x70, 0x80}, 0, bitfield | (8u << 24) | visibility_private}
+            {{0X70, 0X80}, 0, bitfield | (8U << 24) | visibility_private}
         };
         constexpr auto bit4_hash = canonical_layout_hash(target_a, bit_layout, bit4);
         constexpr auto bit8_hash = canonical_layout_hash(target_a, bit_layout, bit8);
@@ -178,10 +178,10 @@ UTest case_4028{
         // Inheritance: a base entry is marked and its offset is layout.
         constexpr auto derived = layout_of(record_kind, 16, 8, 1);
         constexpr StructuralField base_at_0[] = {
-            {{0x50, 0x60}, 0, base_flag}
+            {{0X50, 0X60}, 0, base_flag}
         };
         constexpr StructuralField base_at_8[] = {
-            {{0x50, 0x60}, 8, base_flag}
+            {{0X50, 0X60}, 8, base_flag}
         };
         expect(fatal(static_cast<bool>(!same_hash(canonical_layout_hash(target_a, derived, base_at_0),
             canonical_layout_hash(target_a, derived, base_at_8)))));
@@ -189,12 +189,12 @@ UTest case_4028{
         // Union: two members sharing offset 0; moving one member is a different layout.
         constexpr auto union_layout = layout_of(record_kind, 8, 8, 2);
         constexpr StructuralField union_fields[] = {
-            {{0x70, 0x80}, 0, 0},
-            {{0x90, 0xA0}, 0, 0}
+            {{0X70, 0X80}, 0, 0},
+            {{0X90, 0XA0}, 0, 0}
         };
         constexpr StructuralField struct_fields[] = {
-            {{0x70, 0x80}, 0, 0},
-            {{0x90, 0xA0}, 4, 0}
+            {{0X70, 0X80}, 0, 0},
+            {{0X90, 0XA0}, 4, 0}
         };
         expect(fatal(static_cast<bool>(!same_hash(canonical_layout_hash(target_a, union_layout, union_fields),
             canonical_layout_hash(target_a, union_layout, struct_fields)))));

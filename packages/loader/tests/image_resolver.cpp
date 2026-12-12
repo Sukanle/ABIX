@@ -149,8 +149,8 @@ Bytes make_macho() {
     put32(bytes, 0X6C, 24);
     put32(bytes, 0X70, 0X200);   // symoff
     put32(bytes, 0X74, 2);       // nsyms
-    put32(bytes, 0x78, 0X300);   // stroff
-    put32(bytes, 0x7C, 0X20);    // strsize
+    put32(bytes, 0X78, 0X300);   // stroff
+    put32(bytes, 0X7C, 0X20);    // strsize
 
     put32(bytes, 0X200 + 16, 1);    // n_strx of symbol 1
     bytes[0X200 + 16 + 4] = 0X0F;   // N_SECT | N_EXT

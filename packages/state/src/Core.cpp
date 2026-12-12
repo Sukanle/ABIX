@@ -163,14 +163,14 @@ bool Domain::synchronize_until_impl(Deadline deadline) noexcept {
         unsigned polls = 0;
         bool proven = true;
         while (!readers_passed(old_epoch)) {
-            if ((++polls & 0xFFu) == 0 && deadline.expired()) {
+            if ((++polls & 0XFFU) == 0 && deadline.expired()) {
                 proven = false;
                 break;
             }
             // A bounded wait must not monopolize a CPU: on a single-core or
             // oversubscribed host the reader needs CPU time to leave its
             // section, otherwise the writer only ever sees its own deadline.
-            if ((polls & 0x3FFu) == 0) std::this_thread::yield();
+            if ((polls & 0X3FFU) == 0) std::this_thread::yield();
         }
 
         if constexpr (stats_enabled()) {

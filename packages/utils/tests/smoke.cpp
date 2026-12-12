@@ -23,6 +23,6 @@ using mcpplibs::mtest::UTest;
 
 UTest hash{"hash is stable", [] {
                constexpr auto state = skl::abix::utils::canonical_hash_begin(0);
-               constexpr auto next = skl::abix::utils::canonical_hash_byte(state, 0x41);
+               constexpr auto next = skl::abix::utils::canonical_hash_byte(state, 0X41);
                expect(next.lo != state.lo);
            }};

@@ -18,7 +18,7 @@
 #include <SKL/ABIX/CABI/Binary.h>
 
 int main(void) {
-    const uint8_t elf[] = {0x7F, 'E', 'L', 'F'};
+    const uint8_t elf[] = {0X7F, 'E', 'L', 'F'};
 
     if (abix_binary_abi_version() == 0) return 1;
     if (!abix_binary_is_elf(elf, sizeof(elf))) return 2;

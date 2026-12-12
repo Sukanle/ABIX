@@ -106,7 +106,7 @@ typedef struct abix_str32 {
     uint32_t flags;
 } abix_str32;
 
-#define ABIX_STR_FLAG_NUL_TERMINATED 1u
+#define ABIX_STR_FLAG_NUL_TERMINATED 1U
 
 /* `CABI/Config.h` includes <assert.h>, so C11 spells this `static_assert` too. */
 #define ABIX_STR_STATIC_ASSERT(condition, message) static_assert(condition, message)
@@ -118,7 +118,7 @@ typedef struct abix_str32 {
 #  define ABIX_STR_NODISCARD
 #endif
 
-#define ABIX_STR_ALIGN_UP(value, alignment) (((value) + (alignment) - 1u) / (alignment) * (alignment))
+#define ABIX_STR_ALIGN_UP(value, alignment) (((value) + (alignment) - 1U) / (alignment) * (alignment))
 
 // Typed C views.  `bytes` is intentionally absent: an opaque byte view has no
 // text encoding and uses abix_str8 with encoding = bytes.

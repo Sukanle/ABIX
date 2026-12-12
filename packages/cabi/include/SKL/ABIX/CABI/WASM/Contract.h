@@ -36,9 +36,9 @@
 #include "SKL/ABIX/CABI/WASM/ABI.h"
 
 ABIX_CABI_EXTERN_BEGIN
-#define ABIX_WASM_HASH_LO_OFFSET UINT64_C(0xCBF29CE484222325)
-#define ABIX_WASM_HASH_LO_PRIME UINT64_C(0x100000001B3)
-#define ABIX_WASM_HASH_HI_PRIME UINT64_C(0xC2B2AE3D27D4EB4F)
+#define ABIX_WASM_HASH_LO_OFFSET UINT64_C(0XCBF29CE484222325)
+#define ABIX_WASM_HASH_LO_PRIME UINT64_C(0X100000001B3)
+#define ABIX_WASM_HASH_HI_PRIME UINT64_C(0XC2B2AE3D27D4EB4F)
 
 typedef struct abix_wasm_hash_state {
     uint64_t lo;
@@ -67,13 +67,13 @@ static inline abix_wasm_hash_state abix_wasm_hash_bytes(abix_wasm_hash_state sta
 
 static inline abix_wasm_hash_state abix_wasm_hash_u32_be(abix_wasm_hash_state state, uint32_t value) {
     for (int shift = 24; shift >= 0; shift -= 8)
-        state = abix_wasm_hash_byte(state, (uint8_t)((value >> (unsigned)shift) & 0xFFU));
+        state = abix_wasm_hash_byte(state, (uint8_t)((value >> (unsigned)shift) & 0XFFU));
     return state;
 }
 
 static inline abix_wasm_hash_state abix_wasm_hash_u64_be(abix_wasm_hash_state state, uint64_t value) {
     for (int shift = 56; shift >= 0; shift -= 8)
-        state = abix_wasm_hash_byte(state, (uint8_t)((value >> (unsigned)shift) & 0xFFU));
+        state = abix_wasm_hash_byte(state, (uint8_t)((value >> (unsigned)shift) & 0XFFU));
     return state;
 }
 

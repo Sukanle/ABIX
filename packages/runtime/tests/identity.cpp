@@ -39,6 +39,5 @@ UTest runtime_identity{
         expect(abix_runtime_domain_handle(runtime) == skl::abix::rcu::DomainProxy::process().native_domain());
 
         expect(abix_runtime_slot_pool(runtime) == abix_runtime_slot_pool(abix_runtime_process()));
-        expect(abix_runtime_domain_handle(runtime)
-               == abix_runtime_domain_handle(abix_runtime_process()));
+        expect(abix_runtime_domain_handle(runtime) == abix_runtime_domain_handle(abix_runtime_process()));
     }};

@@ -94,7 +94,7 @@ inline uint64_t va_to_offset(uint64_t value, uint64_t image_base) noexcept {
 // ---- ELF -----------------------------------------------------------------
 
 inline bool elf_lookup(const ImageBytes &bytes, const char *name, void **out) noexcept {
-    if (!bytes.in(0, 0x34) || bytes.u32(0) != 0X464C457FU) return false;
+    if (!bytes.in(0, 0X34) || bytes.u32(0) != 0X464C457FU) return false;
     const uint8_t elf_class = bytes.data[4];
     const uint8_t elf_data = bytes.data[5];
     if (elf_class != 1 && elf_class != 2) return false;

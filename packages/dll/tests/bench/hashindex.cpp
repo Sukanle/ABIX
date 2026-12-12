@@ -58,7 +58,7 @@ struct Fixture {
         , entries(count) {
         for (uint32_t i = 0; i < count; ++i) {
             names[i] = "sym_" + std::to_string(i);
-            entries[i] = {names[i].c_str(), kSig, 0, 0xDEADBEEF, name_hash(names[i].c_str()), 0};
+            entries[i] = {names[i].c_str(), kSig, 0, 0XDEADBEEF, name_hash(names[i].c_str()), 0};
         }
         table = {count, skl::abix::TABLE_MAGIC, skl::abix::TABLE_FORMAT_VERSION, 0, entries.data()};
     }

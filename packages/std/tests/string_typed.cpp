@@ -64,7 +64,7 @@ int main() {
     expect(static_cast<bool>(empty.valid()));
     expect(static_cast<bool>(empty.to_abi().encoding == ABIX_ENCODING_GBK));
 
-    const char bytes[3] = {(char)0xD6, (char)0xD0, 0};
+    const char bytes[3] = {(char)0XD6, (char)0XD0, 0};
 
     abix_str8 utf8_view{bytes, 2, ABIX_ENCODING_UTF8, 0};
     text_gbk out;
@@ -80,7 +80,7 @@ int main() {
 
     /* Hole 3: unknown encoding is rejected by try_from, not treated as 8-bit
      * text. */
-    abix_str8 unknown{bytes, 2, 999u, 0};
+    abix_str8 unknown{bytes, 2, 999U, 0};
     expect(static_cast<bool>(!text_gbk::try_from(unknown, out)));
 
     /* Non-canonical empty is rejected by try_from; normalise first. */

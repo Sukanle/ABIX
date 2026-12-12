@@ -109,7 +109,7 @@ UTest case_2187{
 
 UTest case_2915{"contract::View null and malformed tables are explicit", tag{"[contract]"}, [] {
                     static const Entry entries[] = {
-                        {"add", 0x1234U, 0, 0, name_hash("add"), 0},
+                        {"add", 0X1234U, 0, 0, name_hash("add"), 0},
                     };
                     static const Table malformed{1U, 0U, TABLE_FORMAT_VERSION, 0U, entries};
 

@@ -75,7 +75,7 @@ template<skl::abix::cc::tag C, typename Ret, typename... Args>
 struct FnSigImpl {
     static constexpr runtime::Sig value = [] {
         auto h = static_cast<runtime::Sig>(skl::abix::utils::compute_fn_hash<type_sig<Ret>(), type_sig<Args>()...>());
-        h = skl::abix::utils::mix(h, static_cast<runtime::Sig>(static_cast<uint8_t>(C)) * 0x10001ULL);
+        h = skl::abix::utils::mix(h, static_cast<runtime::Sig>(static_cast<uint8_t>(C)) * 0X10001ULL);
         return h;
     }();
 };

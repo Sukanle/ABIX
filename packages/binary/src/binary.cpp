@@ -49,16 +49,16 @@ bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, Text &erro
         error = "unsupported ELF endianness (only little-endian is supported)";
         return false;
     }
-    if (size < 0x40) {
+    if (size < 0X40) {
         error = "truncated ELF header";
         return false;
     }
 
     constexpr size_t SECTION_HEADER_SIZE = 64;
-    const uint64_t shoff = read_u64(data, 0x28);
-    const uint16_t shentsize = read_u16(data, 0x3A);
-    const uint16_t shnum = read_u16(data, 0x3C);
-    const uint16_t shstrndx = read_u16(data, 0x3E);
+    const uint64_t shoff = read_u64(data, 0X28);
+    const uint16_t shentsize = read_u16(data, 0X3A);
+    const uint16_t shnum = read_u16(data, 0X3C);
+    const uint16_t shstrndx = read_u16(data, 0X3E);
 
     if (shentsize != SECTION_HEADER_SIZE) {
         error = "unexpected ELF64 section header size";
@@ -103,7 +103,7 @@ bool parse_elf(const uint8_t *data, size_t size, ParseResult &result, Text &erro
     result.target.pointer_size = 8;
     result.target.image_base = 0;
     result.target.os = data[7] == 9 ? OperatingSystem::FREEBSD : OperatingSystem::GNULINUX;
-    switch (read_u16(data, 0x12)) {   // e_machine
+    switch (read_u16(data, 0X12)) {   // e_machine
         case 3:   result.target.architecture = Architecture::X86; break;
         case 62:  result.target.architecture = Architecture::X86_64; break;
         case 40:  result.target.architecture = Architecture::ARM32; break;
@@ -327,9 +327,9 @@ bool parse_macho(const uint8_t *data, size_t size, ParseResult &result, Text &er
     result.sections = std::move(sections).build();
 
     // Exported symbols: external, defined-in-a-section entries of LC_SYMTAB.
-    constexpr uint8_t NEXT = 0x01;
-    constexpr uint8_t NTYPE = 0x0e;
-    constexpr uint8_t NSECT = 0x0e;
+    constexpr uint8_t NEXT = 0X01;
+    constexpr uint8_t NTYPE = 0X0E;
+    constexpr uint8_t NSECT = 0X0E;
     skl::mics::utils::vector_builder<Export> exports;
     if (has_symtab
         && in_bounds(symtab_symoff, static_cast<uint64_t>(symtab_nsyms) * (is64 ? 16 : 12), size)
@@ -384,7 +384,7 @@ bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, Text &error
     constexpr size_t FILE_HEADER_SIZE = 20;
     constexpr size_t SECTION_HEADER_SIZE = 40;
 
-    const uint32_t nt = read_u32(data, 0x3C);
+    const uint32_t nt = read_u32(data, 0X3C);
     const size_t coff = static_cast<size_t>(nt) + 4;
     if (!in_bounds(coff, FILE_HEADER_SIZE, size)) {
         error = "truncated PE header";
@@ -404,8 +404,8 @@ bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, Text &error
     }
 
     const uint16_t optional_magic = read_u16(data, optional);
-    const bool pe32plus = optional_magic == 0x20B;
-    if (!pe32plus && optional_magic != 0x10B) {
+    const bool pe32plus = optional_magic == 0X20B;
+    if (!pe32plus && optional_magic != 0X10B) {
         error = "unsupported PE optional header magic";
         return false;
     }
@@ -434,11 +434,11 @@ bool parse_pe(const uint8_t *data, size_t size, ParseResult &result, Text &error
     result.target.pointer_size = pe32plus ? 8 : 4;
     result.target.image_base = image_base;
     switch (machine) {
-        case 0x014c: result.target.architecture = Architecture::X86; break;
-        case 0x8664: result.target.architecture = Architecture::X86_64; break;
-        case 0x01c0:
-        case 0x01c4: result.target.architecture = Architecture::ARM32; break;
-        case 0xaa64: result.target.architecture = Architecture::ARM64; break;
+        case 0X014C: result.target.architecture = Architecture::X86; break;
+        case 0X8664: result.target.architecture = Architecture::X86_64; break;
+        case 0X01C0:
+        case 0X01C4: result.target.architecture = Architecture::ARM32; break;
+        case 0XAA64: result.target.architecture = Architecture::ARM64; break;
         default:     result.target.architecture = Architecture::UNKNOWN; break;
     }
 

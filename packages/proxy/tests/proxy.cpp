@@ -38,7 +38,7 @@ using skl::abix::runtime::Table;
 
 namespace {
 
-constexpr skl::abix::runtime::Sig kSig = 0x1234U;
+constexpr skl::abix::runtime::Sig kSig = 0X1234U;
 constexpr const Entry kEntries[] = {
     {"add", kSig, 0, 0, skl::abix::runtime::name_hash("add"), 0},
 };

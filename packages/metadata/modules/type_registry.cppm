@@ -85,21 +85,21 @@ public:
     // It is initialization-time only and remains single-threaded.
     model::BootStatus bootstrap_self() noexcept {
         static const model::TypeDesc entry_desc{
-            {0X524547454E545259ULL, 0x1},
+            {0X524547454E545259ULL, 0X1},
             0, 0, 0
         };
         static const model::TypeLayout entry_layout{
             static_cast<uint32_t>(sizeof(RegistryEntry)), static_cast<uint32_t>(alignof(RegistryEntry)), 0, 0,
-            {0x1, 0x1}
+            {0X1, 0X1}
         };
         static const Bootstrap entry_metadata{&entry_desc, &entry_layout};
 
         static const model::TypeDesc metadata_desc{
-            {0X424F4F5453545241ULL, 0x1},
+            {0X424F4F5453545241ULL, 0X1},
             0, 0, 0
         };
         static const model::TypeLayout metadata_layout{
-            static_cast<uint32_t>(sizeof(Bootstrap)), static_cast<uint32_t>(alignof(Bootstrap)), 0, 0, {0x2, 0x1}
+            static_cast<uint32_t>(sizeof(Bootstrap)), static_cast<uint32_t>(alignof(Bootstrap)), 0, 0, {0X2, 0X1}
         };
         static const Bootstrap metadata_metadata{&metadata_desc, &metadata_layout};
 

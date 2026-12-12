@@ -69,7 +69,7 @@ struct ResolveFixture {
             char *name = new char[16];
             format_into(name, 16, "sym_{:04}", i);
             entries.push_back(
-                {name, skl::abix::dll::FnSigV<int(int)>, 0, 0xDEADBEEF, skl::abix::runtime::name_hash(name), 0});
+                {name, skl::abix::dll::FnSigV<int(int)>, 0, 0XDEADBEEF, skl::abix::runtime::name_hash(name), 0});
         }
         table = {count, skl::abix::TABLE_MAGIC, skl::abix::TABLE_FORMAT_VERSION, 0, entries.data()};
         if (count >= skl::abix::HASH_THRESHOLD) index.build(table);

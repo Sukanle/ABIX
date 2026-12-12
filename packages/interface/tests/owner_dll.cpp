@@ -46,12 +46,12 @@ using skl::abix::poly::ModuleControl;
 using skl::abix::poly::ModuleStatus;
 
 namespace interface_plugin {
-inline constexpr skl::abix::poly::InterfaceId counter_interface{0x1f2e3d4cULL, 0x5a6b7c8dULL};
+inline constexpr skl::abix::poly::InterfaceId counter_interface{0X1F2E3D4CULL, 0X5A6B7C8DULL};
 inline constexpr uint32_t counter_interface_version = 1;
 }   // namespace interface_plugin
 
 namespace owner_plugin {
-inline constexpr skl::abix::poly::InterfaceId counter_interface{0x2a3b4c5dULL, 0x6e7f8091ULL};
+inline constexpr skl::abix::poly::InterfaceId counter_interface{0X2A3B4C5DULL, 0X6E7F8091ULL};
 inline constexpr uint32_t counter_interface_version = 1;
 using CreateFn = skl::abix::owner::Handle (*)(int base);
 }   // namespace owner_plugin

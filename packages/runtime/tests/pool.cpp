@@ -48,7 +48,7 @@ using mcpplibs::mtest::UTest;
 
 namespace {
 
-constexpr skl::abix::runtime::Sig kProbeSig = 0x5A5A1234U;
+constexpr skl::abix::runtime::Sig kProbeSig = 0X5A5A1234U;
 
 using skl::abix::runtime::Entry;
 using skl::abix::runtime::HashIndex;

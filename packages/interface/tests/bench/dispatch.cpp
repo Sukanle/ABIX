@@ -141,7 +141,7 @@ int32_t box_resize(void *self, int32_t width, int32_t height) {
     return box->width * box->height;
 }
 
-constexpr TypeId box_id{0x51, 0x01};
+constexpr TypeId box_id{0X51, 0X01};
 
 // ------------------------------------------------------------
 // Fixture: one provider object, two providers of the same binding shape

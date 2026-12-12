@@ -30,10 +30,10 @@
 static int dummy_entry(void) { return 0; }
 
 static const abix_interface_method methods[] = {
-    {{0x1122334455667788ULL, 0x99aabbccddeeff00ULL}, (uintptr_t)&dummy_entry, 0U, 0U},
+    {{0X1122334455667788ULL, 0X99AABBCCDDEEFF00ULL}, (uintptr_t)&dummy_entry, 0U, 0U},
 };
 static const abix_interface_manifest_entry interfaces[] = {
-    {{0x1f2e3d4cULL, 0x5a6b7c8dULL}, 1U, 0U, methods, 1U, 0U},
+    {{0X1F2E3D4CULL, 0X5A6B7C8DULL}, 1U, 0U, methods, 1U, 0U},
 };
 static const abix_module_manifest manifest = {
     ABIX_MANIFEST_VERSION,
@@ -58,7 +58,7 @@ int main(void) {
     CHECK(abix_interface_catalog_module_count(catalog) == 1U);
     CHECK(abix_interface_catalog_interface_count(catalog) == 1U);
 
-    const abix_interface_id id = {0x1f2e3d4cULL, 0x5a6b7c8dULL};
+    const abix_interface_id id = {0X1F2E3D4CULL, 0X5A6B7C8DULL};
     abix_interface_binding binding;
     CHECK(abix_interface_find(catalog, id, 1U, &binding) == ABIX_SUCCESS);
     CHECK(binding.method_count == 1U);
