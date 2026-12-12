@@ -1,0 +1,34 @@
+[package]
+namespace = "abix"
+name = "plugin"
+version = "0.7.0"
+description = "ABIX plugin manifest, dependency graph, static registry and transactional reload"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/plugin.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+include_dirs = ["include"]
+c_standard = "c23"
+
+[dependencies]
+abix.cabi = { path = "../cabi" }
+abix.error = { path = "../error" }
+abix.loader = { path = "../loader" }
+abix.dll = { path = "../dll" }
+abix.utils = { path = "../utils" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+abix.test.plugin.plugin_leaf = { path = "../plugins/plugin_leaf" }
+abix.test.plugin.plugin_app = { path = "../plugins/plugin_app" }
+mcpplibs.mtest = "0.11.3"
+
+[test]
+discover = ["tests/**/*.cpp"]
+
+[targets.plugin]
+kind = "lib"

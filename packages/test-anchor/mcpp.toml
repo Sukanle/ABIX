@@ -27,6 +27,8 @@ abix.test.plugin.legacy_query_dll = { path = "../plugins/legacy_query_dll" }
 abix.test.plugin.math_dll = { path = "../plugins/math_dll" }
 abix.test.plugin.owner_dll = { path = "../plugins/owner_dll" }
 abix.test.plugin.plain_c_dll = { path = "../plugins/plain_c_dll" }
+abix.test.plugin.plugin_leaf = { path = "../plugins/plugin_leaf" }
+abix.test.plugin.plugin_app = { path = "../plugins/plugin_app" }
 abix.test.plugin.raw_bad_table_dll = { path = "../plugins/raw_bad_table_dll" }
 abix.test.plugin.raw_dll = { path = "../plugins/raw_dll" }
 abix.test.plugin.reload_dll_a = { path = "../plugins/reload_dll_a" }

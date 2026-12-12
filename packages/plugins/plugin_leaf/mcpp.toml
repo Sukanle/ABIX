@@ -1,0 +1,14 @@
+[package]
+namespace = "abix.test.plugin"
+name = "plugin_leaf"
+version = "0.7.0"
+description = "ABIX test plugin: manifest leaf"
+license = "Apache-2.0"
+
+[build]
+sources = ["plugin_leaf.c"]
+include_dirs = ["../../plugin/include"]
+c_standard = "c23"
+
+[targets.plugin_leaf]
+kind = "shared"
