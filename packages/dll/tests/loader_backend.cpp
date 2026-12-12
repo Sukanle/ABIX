@@ -747,3 +747,117 @@ UTest memory_backend_image_view{
         expect(fatal(static_cast<bool>(lib.unload())));
         expect(static_cast<bool>(g_memory_unmap == 1));
     }};
+
+// ---------------------------------------------------------------------------
+// V7-14: detached signature verification before open/decrypt.
+// ---------------------------------------------------------------------------
+namespace {
+
+std::atomic<int> g_integrity_digest = 0;
+std::atomic<int> g_integrity_verify = 0;
+std::atomic<bool> g_integrity_digest_fail = false;
+std::atomic<bool> g_integrity_verify_fail = false;
+constexpr uint8_t kGoodSignature[] = {0XAA, 0XBB, 0XCC, 0XDD};
+
+extern "C" abix_status integrity_digest(void *, const char *, uint8_t out[32]) {
+    ++g_integrity_digest;
+    if (out != nullptr) memset(out, 0X11, 32);
+    return g_integrity_digest_fail ? ABIX_ERROR_INTEGRITY_FAILED : ABIX_SUCCESS;
+}
+
+extern "C" abix_status integrity_verify(void *, const uint8_t digest[32], const uint8_t *signature, size_t length) {
+    ++g_integrity_verify;
+    if (g_integrity_verify_fail || digest == nullptr || signature == nullptr) return ABIX_ERROR_INTEGRITY_FAILED;
+    if (length != sizeof(kGoodSignature)) return ABIX_ERROR_INTEGRITY_FAILED;
+    return memcmp(signature, kGoodSignature, sizeof(kGoodSignature)) == 0 ? ABIX_SUCCESS : ABIX_ERROR_INTEGRITY_FAILED;
+}
+
+abix_integrity_provider make_verifier() {
+    abix_integrity_provider provider{};
+    provider.abi_version = ABIX_INTEGRITY_PROVIDER_VERSION;
+    provider.struct_size = sizeof(abix_integrity_provider);
+    provider.artifact_digest = integrity_digest;
+    provider.verify = integrity_verify;
+    return provider;
+}
+
+void reset_integrity() {
+    g_integrity_digest = 0;
+    g_integrity_verify = 0;
+    g_integrity_digest_fail = false;
+    g_integrity_verify_fail = false;
+}
+
+}   // namespace
+
+UTest integrity_before_open{"integrity verifies the artifact before the backend opens it", tag{"[dll][integrity]"}, [] {
+                                expect(fatal(ensure_encrypted_backend()));
+                                reset_encrypted();
+                                reset_integrity();
+
+                                auto provider = make_verifier();
+                                LoadOptions options;
+                                options.mode = LoadMode::RAW;
+                                options.loader_id = kEncryptedBackendId;
+                                options.integrity = reinterpret_cast<uintptr_t>(&provider);
+                                options.signature = kGoodSignature;
+                                options.signature_size = sizeof(kGoodSignature);
+
+                                Object lib;
+                                expect(fatal(static_cast<bool>(lib.load("encrypted-image", options))));
+                                expect(static_cast<bool>(g_integrity_digest == 1));
+                                expect(static_cast<bool>(g_integrity_verify == 1));
+                                expect(static_cast<bool>(g_enc_open == 1));
+
+                                lib.set_reclaim_timeout_ms(5'000);
+                                expect(fatal(static_cast<bool>(lib.unload())));
+                            }};
+
+UTest integrity_failure_skips_open{
+    "a bad signature never reaches the backend open", tag{"[dll][integrity][failure]"}, [] {
+        expect(fatal(ensure_encrypted_backend()));
+        reset_encrypted();
+        reset_integrity();
+
+        auto provider = make_verifier();
+        const uint8_t bad_signature[] = {0X00, 0X00, 0X00, 0X00};
+        LoadOptions options;
+        options.mode = LoadMode::RAW;
+        options.loader_id = kEncryptedBackendId;
+        options.integrity = reinterpret_cast<uintptr_t>(&provider);
+        options.signature = bad_signature;
+        options.signature_size = sizeof(bad_signature);
+
+        Object lib;
+        expect(static_cast<bool>(lib.load("encrypted-image", options) == CallError::INTEGRITY_FAILED));
+        expect(static_cast<bool>(!lib.is_loaded()));
+        expect(static_cast<bool>(g_integrity_digest == 1));
+        expect(static_cast<bool>(g_integrity_verify == 1));
+        expect(static_cast<bool>(g_enc_open == 0));
+
+        reset_encrypted();
+        reset_integrity();
+        g_integrity_digest_fail = true;
+        Object digest_failure;
+        expect(static_cast<bool>(digest_failure.load("encrypted-image", options) == CallError::INTEGRITY_FAILED));
+        expect(static_cast<bool>(g_integrity_verify == 0));
+        expect(static_cast<bool>(g_enc_open == 0));
+    }};
+
+UTest integrity_os_loader{"the built-in OS loader can use an integrity provider", tag{"[dll][integrity]"}, [] {
+                              reset_integrity();
+                              auto provider = make_verifier();
+                              LoadOptions options;
+                              options.mode = LoadMode::RAW;
+                              options.integrity = reinterpret_cast<uintptr_t>(&provider);
+                              options.signature = kGoodSignature;
+                              options.signature_size = sizeof(kGoodSignature);
+
+                              Object lib;
+                              expect(fatal(static_cast<bool>(lib.load(dll_path("plain_c_dll").c_str(), options))));
+                              expect(static_cast<bool>(g_integrity_digest == 1));
+                              expect(static_cast<bool>(g_integrity_verify == 1));
+
+                              lib.set_reclaim_timeout_ms(5'000);
+                              expect(fatal(static_cast<bool>(lib.unload())));
+                          }};

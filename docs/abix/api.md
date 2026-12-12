@@ -450,8 +450,10 @@ struct LoadOptions {
     uint32_t loader_id = 0;  // 0 = built-in OS loader; otherwise a registry id
     uint32_t reserved0 = 0;
     uintptr_t resolver = 0;  // optional abix_symbol_resolver* for a custom backend
-    uintptr_t integrity = 0; // optional abix_integrity_provider* for a custom backend
+    uintptr_t integrity = 0; // optional abix_integrity_provider*
     uint64_t reserved1 = 0;
+    const uint8_t *signature = nullptr; // detached signature envelope
+    size_t signature_size = 0;
 };
 ```
 
@@ -462,7 +464,8 @@ struct LoadOptions {
 - An unknown `abi_version`, a `struct_size` smaller than this library's layout, or an out-of-range `mode` fails closed with `CallError::invalid`; nothing is published.
 - `loader_id == 0` selects the built-in OS loader. A non-zero id is looked up in the process loader registry; an unknown id fails with `loader_missing` and never falls back to `dlopen`.
 - For a custom backend, `resolver` / `integrity` are optional direct pointers to `abix_symbol_resolver` / `abix_integrity_provider`. The resolver wins over the backend's optional `symbol`; both records must match their `abi_version`/`struct_size` or the load fails with `loader_abi_mismatch`.
-- Setting `resolver` or `integrity` with `loader_id == 0` is a configuration error (`invalid`): the built-in OS loader already uses `DlResolver` and has no injected signature envelope.
+- `integrity` may also be used with the built-in OS loader. When set, `load`/`reload` call `artifact_digest(path, digest)` and then `verify(digest, signature, signature_size)` **before** any backend `open` or OS load. A failed digest or signature returns `integrity_failed` and the loader never sees the path.
+- Setting `resolver` with `loader_id == 0` is a configuration error (`invalid`): the built-in OS loader already uses `DlResolver`.
 - `nodelete` means "release the reference, keep the image mapped". It is not a leak: `unload()` succeeds, but the OS image is pinned for process lifetime.
 
 **Raw mode.** `resolve_raw<Sig>(name)` is the typed, lifetime-checked counterpart of `dll::Function` for modules without an ABIX table. `dlsym`/`GetProcAddress` only guarantee the name; the caller owns the signature, version and layout. The handle holds `SharedPtr<Control>` like a `Function`, so `unload()` is refused while it is alive, and an old handle fails with `table_changed` after a reload. `Function::raw()` returns `RawPointer<Fn>`, a non-callable pointer-plus-image snapshot; `RawFunction` is the callable handle.

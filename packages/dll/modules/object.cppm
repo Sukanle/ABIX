@@ -74,6 +74,11 @@ struct LoadOptions {
     uintptr_t integrity = 0;
     uint64_t reserved1 = 0;
 
+    // Detached signature envelope handed to abix_integrity_provider::verify.
+    // Borrowed for the duration of load()/reload(); null means "no signature".
+    const uint8_t *signature = nullptr;
+    size_t signature_size = 0;
+
     // Optional domain injection. Null selects the process default; a handle from
     // abix_runtime_create() binds this Object and every Function resolved from
     // it to that runtime. Memory and metadata caches remain process-wide.
@@ -208,9 +213,15 @@ struct LoaderBinding {
 inline bool bind_loader(const LoadOptions &options, LoaderBinding &binding, CallError &error) noexcept {
     binding = {};
     if (options.loader_id == 0) {
-        if (options.resolver != 0 || options.integrity != 0) {
+        // The built-in OS loader can still be integrity-checked; a direct
+        // resolver override remains a custom-backend-only setting.
+        if (options.resolver != 0) {
             error = CallError::INVALID;
             return false;
+        }
+        if (options.integrity != 0) {
+            binding.integrity = reinterpret_cast<const abix_integrity_provider *>(options.integrity);
+            if (!valid_integrity(binding.integrity, error)) return false;
         }
         return true;
     }
@@ -255,6 +266,22 @@ inline bool bind_loader(const LoadOptions &options, LoaderBinding &binding, Call
         return false;
     }
     return true;
+}
+
+// Verify the distributed bytes before any decrypt/open/map. The provider owns
+// the signature format and keys; ABIX only supplies the artifact path, the
+// digest output and the detached envelope bytes from LoadOptions.
+inline CallError verify_artifact(const LoadOptions &options, const LoaderBinding &binding, const char *path) noexcept {
+    if (binding.integrity == nullptr) return CallError::NONE;
+    uint8_t digest[32]{};
+    if (binding.integrity->artifact_digest(binding.integrity->ctx, path, digest) != ABIX_SUCCESS) {
+        return CallError::INTEGRITY_FAILED;
+    }
+    if (binding.integrity->verify(binding.integrity->ctx, digest, options.signature, options.signature_size)
+        != ABIX_SUCCESS) {
+        return CallError::INTEGRITY_FAILED;
+    }
+    return CallError::NONE;
 }
 
 inline void close_image(Image *img) noexcept {
@@ -703,6 +730,15 @@ private:
             utils::log(utils::LogLevel::ERROR, "Object::load: loader selection failed (loader_id=%u, error=%s)",
                 static_cast<unsigned>(options.loader_id), to_string(bind_error));
             if (error != nullptr) *error = bind_error;
+            return nullptr;
+        }
+
+        // Verify before any backend open/decrypt or OS load. A failure never
+        // reaches the loader, so an untrusted artifact gets no execution.
+        if (const CallError integrity_error = detail::verify_artifact(options, binding, path);
+            integrity_error != CallError::NONE) {
+            utils::log(utils::LogLevel::ERROR, "Object::load: artifact integrity check failed for '%s'", path);
+            if (error != nullptr) *error = integrity_error;
             return nullptr;
         }
 

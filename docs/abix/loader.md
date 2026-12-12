@@ -109,7 +109,7 @@ A missing region is not silently accepted as a valid contract: a contract gate t
 
 - The loader backend is **trusted host code**. It can read plaintext and modify memory. It must not be shipped inside the module it loads: a malicious module must not gain execution before verification.
 - ABIX holds no keys and implements no KMS, certificate chain or revocation.
-- Hash is not a MAC and not a signature. `artifact_digest` / `image_digest` identify bytes; authenticity requires `verify(artifact_digest, signature)`. Verification must happen before `open`.
+- Hash is not a MAC and not a signature. `artifact_digest` / `image_digest` identify bytes; authenticity requires `verify(artifact_digest, signature)`. Verification must happen before `open`: `dll::LoadOptions` carries the detached envelope as `signature` / `signature_size`, and `Object::load` calls `artifact_digest` then `verify` before the backend or OS loader sees the path. A failed digest or signature returns `INTEGRITY_FAILED` and never reaches `open`.
 - Full-package encryption cannot verify contract identity before mapping. The two supported orders are:
   - plaintext signature header: verify -> decrypt -> metadata -> map;
   - no plaintext header: decrypt -> metadata -> map, with security delegated to the trusted backend.
