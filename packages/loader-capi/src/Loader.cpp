@@ -27,11 +27,13 @@ module;
 #include <cstdlib>
 #include <new>
 
+module skl.abix.loader.capi;
+
 import std.compat;
 import skl.abix.loader;
 
-struct abix_module {
-    explicit abix_module(skl::abix::loader::Module &&loaded) noexcept
+struct ModuleHandle {
+    explicit ModuleHandle(skl::abix::loader::Module &&loaded) noexcept
         : module(static_cast<skl::abix::loader::Module &&>(loaded)) {}
 
     skl::abix::loader::Module module;
@@ -139,22 +141,23 @@ ABIX_LOADER_API abix_status abix_module_open(const char *path, const abix_module
     auto loaded = skl::abix::loader::Module::open(path, os_options);
     if (!loaded) return ABIX_ERROR_IMAGE_INVALID;
 
-    void *raw = std::malloc(sizeof(abix_module));
+    void *raw = std::malloc(sizeof(ModuleHandle));
     if (raw == nullptr) return ABIX_ERROR_OUT_OF_MEMORY;
-    *out = new (raw) abix_module(static_cast<skl::abix::loader::Module &&>(*loaded));
+    *out = reinterpret_cast<abix_module *>(new (raw) ModuleHandle(static_cast<skl::abix::loader::Module &&>(*loaded)));
     return ABIX_SUCCESS;
 }
 
 ABIX_LOADER_API void *abix_module_symbol(abix_module *module, const char *name) {
     if (module == nullptr || name == nullptr) return nullptr;
-    return module->module.symbol(name);
+    return reinterpret_cast<ModuleHandle *>(module)->module.symbol(name);
 }
 
 ABIX_LOADER_API abix_status abix_module_close(abix_module *module) {
     if (module == nullptr) return ABIX_ERROR_INVALID;
-    const auto status = module->module.close();
-    module->~abix_module();
-    std::free(module);
+    auto *handle = reinterpret_cast<ModuleHandle *>(module);
+    const auto status = handle->module.close();
+    handle->~ModuleHandle();
+    std::free(handle);
     return status.ok() ? ABIX_SUCCESS : ABIX_ERROR_INVALID;
 }
 

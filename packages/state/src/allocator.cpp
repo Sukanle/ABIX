@@ -18,6 +18,8 @@ module;
 
 #include "SKL/ABIX/CABI/Allocator.h"
 
+module skl.abix.rcu.core;
+
 import std.compat;
 import skl.mics.utils;
 

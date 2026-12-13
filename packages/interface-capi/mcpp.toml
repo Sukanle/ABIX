@@ -7,7 +7,7 @@ license = "Apache-2.0"
 standard = "c++23"
 
 [build]
-sources = ["src/*.cpp"]
+sources = ["src/*.cppm", "src/*.cpp"]
 c_standard = "c23"
 defines = ["ABIX_INTERFACE_BUILDING=1"]
 

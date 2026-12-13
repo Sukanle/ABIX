@@ -19,6 +19,8 @@ module;
 
 #include "SKL/ABIX/CABI/InterfaceLifecycle.h"
 
+module skl.abix.interface.capi;
+
 import skl.abix.interface;
 import skl.abix.error;
 import skl.abix.loader;
@@ -69,24 +71,42 @@ void assign_instance(::skl::abix::poly::ModuleControl &control) noexcept {
 
 }   // namespace
 
-struct abix_interface_catalog {
+struct InterfaceCatalogHandle {
     Catalog registry;
     mutable ::skl::abix::utils::Mutex mutex;
 };
 
-struct abix_module_control {
+struct ModuleControlHandle {
     ::skl::abix::poly::ModuleControl control;
 };
+
+inline InterfaceCatalogHandle &catalog_of(abix_interface_catalog *handle) noexcept {
+    return *reinterpret_cast<InterfaceCatalogHandle *>(handle);
+}
+
+inline const InterfaceCatalogHandle &catalog_of(const abix_interface_catalog *handle) noexcept {
+    return *reinterpret_cast<const InterfaceCatalogHandle *>(handle);
+}
+
+inline ModuleControlHandle &control_of(abix_module_control *handle) noexcept {
+    return *reinterpret_cast<ModuleControlHandle *>(handle);
+}
+
+inline const ModuleControlHandle &control_of(const abix_module_control *handle) noexcept {
+    return *reinterpret_cast<const ModuleControlHandle *>(handle);
+}
 
 extern "C" {
 
 uint32_t abix_interface_lifecycle_version(void) { return ABIX_INTERFACE_LIFECYCLE_VERSION; }
 
 abix_interface_catalog *abix_interface_catalog_create(void) {
-    return ::skl::abix::mem::create<abix_interface_catalog>();
+    return reinterpret_cast<abix_interface_catalog *>(::skl::abix::mem::create<InterfaceCatalogHandle>());
 }
 
-void abix_interface_catalog_destroy(abix_interface_catalog *catalog) { ::skl::abix::mem::destroy(catalog); }
+void abix_interface_catalog_destroy(abix_interface_catalog *catalog) {
+    if (catalog != nullptr) ::skl::abix::mem::destroy(&catalog_of(catalog));
+}
 
 uint32_t abix_interface_catalog_module_capacity(void) { return static_cast<uint32_t>(Catalog::module_capacity()); }
 
@@ -96,52 +116,55 @@ uint32_t abix_interface_catalog_interface_capacity(void) {
 
 uint32_t abix_interface_catalog_module_count(const abix_interface_catalog *catalog) {
     if (catalog == nullptr) return 0;
-    ::skl::abix::utils::LockGuard lock(catalog->mutex);
-    return static_cast<uint32_t>(catalog->registry.module_count());
+    ::skl::abix::utils::LockGuard lock(catalog_of(catalog).mutex);
+    return static_cast<uint32_t>(catalog_of(catalog).registry.module_count());
 }
 
 uint32_t abix_interface_catalog_interface_count(const abix_interface_catalog *catalog) {
     if (catalog == nullptr) return 0;
-    ::skl::abix::utils::LockGuard lock(catalog->mutex);
-    return static_cast<uint32_t>(catalog->registry.interface_count());
+    ::skl::abix::utils::LockGuard lock(catalog_of(catalog).mutex);
+    return static_cast<uint32_t>(catalog_of(catalog).registry.interface_count());
 }
 
 abix_module_control *abix_module_control_create(void) {
-    auto *control = ::skl::abix::mem::create<abix_module_control>();
-    if (control != nullptr && control->control.wait_state() == nullptr) {
-        ::skl::abix::mem::destroy(control);
+    auto *handle = ::skl::abix::mem::create<ModuleControlHandle>();
+    if (handle != nullptr && handle->control.wait_state() == nullptr) {
+        ::skl::abix::mem::destroy(handle);
         return nullptr;
     }
-    return control;
+    return reinterpret_cast<abix_module_control *>(handle);
 }
 
-void abix_module_control_destroy(abix_module_control *control) { ::skl::abix::mem::destroy(control); }
+void abix_module_control_destroy(abix_module_control *control) {
+    if (control != nullptr) ::skl::abix::mem::destroy(&control_of(control));
+}
 
 uint64_t abix_module_control_instance(const abix_module_control *control) {
-    return control != nullptr ? static_cast<uint64_t>(control->control.id) : 0;
+    return control != nullptr ? static_cast<uint64_t>(control_of(control).control.id) : 0;
 }
 
 void abix_module_control_set_name(abix_module_control *control, const char *name) {
-    if (control != nullptr) control->control.name = name;
+    if (control != nullptr) control_of(control).control.name = name;
 }
 
 abix_status abix_lease_acquire(abix_module_control *control) {
     if (control == nullptr) return ABIX_ERROR_INVALID;
-    return ::skl::abix::poly::try_acquire_lease(control->control) ? ABIX_SUCCESS : ABIX_ERROR_BUSY;
+    return ::skl::abix::poly::try_acquire_lease(control_of(control).control) ? ABIX_SUCCESS : ABIX_ERROR_BUSY;
 }
 
 abix_status abix_lease_release(abix_module_control *control) {
     if (control == nullptr) return ABIX_ERROR_INVALID;
-    return ::skl::abix::poly::release_lease(control->control) ? ABIX_SUCCESS : ABIX_ERROR_STALE_HANDLE;
+    return ::skl::abix::poly::release_lease(control_of(control).control) ? ABIX_SUCCESS : ABIX_ERROR_STALE_HANDLE;
 }
 
 uint32_t abix_lease_count(const abix_module_control *control) {
-    return control != nullptr ? ::skl::abix::poly::module_lease_count(control->control) : 0;
+    return control != nullptr ? ::skl::abix::poly::module_lease_count(control_of(control).control) : 0;
 }
 
 abix_status abix_wait_idle(abix_module_control *control, uint32_t timeout_ms) {
-    if (control == nullptr || control->control.wait_state() == nullptr) return ABIX_ERROR_INVALID;
-    return ::skl::abix::poly::wait_for_idle_ms(control->control, timeout_ms) ? ABIX_SUCCESS : ABIX_ERROR_BUSY;
+    if (control == nullptr || control_of(control).control.wait_state() == nullptr) return ABIX_ERROR_INVALID;
+    return ::skl::abix::poly::wait_for_idle_ms(control_of(control).control, timeout_ms) ? ABIX_SUCCESS
+                                                                                        : ABIX_ERROR_BUSY;
 }
 
 abix_status abix_interface_register(
@@ -149,22 +172,22 @@ abix_status abix_interface_register(
     if (catalog == nullptr || control == nullptr || manifest == nullptr) return ABIX_ERROR_INVALID;
     // Interface/Module.h asserts that the C and C++ manifest layouts match.
     const auto *typed = reinterpret_cast<const ::skl::abix::poly::ModuleManifest *>(manifest);
-    ::skl::abix::utils::LockGuard lock(catalog->mutex);
-    assign_instance(control->control);
-    return map_module_status(catalog->registry.register_module(control->control, *typed));
+    ::skl::abix::utils::LockGuard lock(catalog_of(catalog).mutex);
+    assign_instance(control_of(control).control);
+    return map_module_status(catalog_of(catalog).registry.register_module(control_of(control).control, *typed));
 }
 
 abix_status abix_interface_unregister(abix_interface_catalog *catalog, uint64_t module_instance) {
     if (catalog == nullptr) return ABIX_ERROR_INVALID;
-    ::skl::abix::utils::LockGuard lock(catalog->mutex);
-    return map_module_status(catalog->registry.unregister_module(module_instance));
+    ::skl::abix::utils::LockGuard lock(catalog_of(catalog).mutex);
+    return map_module_status(catalog_of(catalog).registry.unregister_module(module_instance));
 }
 
 abix_status abix_interface_find(
     const abix_interface_catalog *catalog, abix_interface_id id, uint32_t version, abix_interface_binding *out) {
     if (catalog == nullptr || out == nullptr) return ABIX_ERROR_INVALID;
-    ::skl::abix::utils::LockGuard lock(catalog->mutex);
-    const auto *binding = catalog->registry.find_first(to_interface_id(id), version);
+    ::skl::abix::utils::LockGuard lock(catalog_of(catalog).mutex);
+    const auto *binding = catalog_of(catalog).registry.find_first(to_interface_id(id), version);
     if (binding == nullptr) return ABIX_ERROR_NOT_FOUND;
     copy_binding(*binding, *out);
     return ABIX_SUCCESS;
@@ -176,8 +199,8 @@ uint32_t abix_interface_find_all(const abix_interface_catalog *catalog, abix_int
     constexpr size_t kBatch = 64;
     const ::skl::abix::poly::ModuleInterface *batch[kBatch];
     const uint32_t want = max < kBatch ? max : static_cast<uint32_t>(kBatch);
-    ::skl::abix::utils::LockGuard lock(catalog->mutex);
-    const size_t written = catalog->registry.find_interface(to_interface_id(id), version, batch, want);
+    ::skl::abix::utils::LockGuard lock(catalog_of(catalog).mutex);
+    const size_t written = catalog_of(catalog).registry.find_interface(to_interface_id(id), version, batch, want);
     for (size_t i = 0; i < written; ++i)
         copy_binding(*batch[i], out[i]);
     return static_cast<uint32_t>(written);
@@ -208,14 +231,14 @@ abix_status abix_module_discover(
 
     // From here the loader owns the platform binding: a lease must be able to
     // take a second OS reference and block FreeLibrary/dlclose.
-    control->control.module_handle = module_handle;
-    control->control.module_path = module_path;
-    control->control.pin = &::skl::abix::poly::detail::pin_module;
-    control->control.unpin = &::skl::abix::poly::detail::unpin_module;
+    control_of(control).control.module_handle = module_handle;
+    control_of(control).control.module_path = module_path;
+    control_of(control).control.pin = &::skl::abix::poly::detail::pin_module;
+    control_of(control).control.unpin = &::skl::abix::poly::detail::unpin_module;
 
-    ::skl::abix::utils::LockGuard lock(catalog->mutex);
-    assign_instance(control->control);
-    return map_module_status(catalog->registry.register_module(control->control, *manifest));
+    ::skl::abix::utils::LockGuard lock(catalog_of(catalog).mutex);
+    assign_instance(control_of(control).control);
+    return map_module_status(catalog_of(catalog).registry.register_module(control_of(control).control, *manifest));
 }
 
 }   // extern "C"

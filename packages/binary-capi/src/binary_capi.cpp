@@ -23,14 +23,17 @@ module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Binary.h"
 
-struct abix_binary_image {
-    void *record;
-};
+module skl.abix.binary.capi;
 
 import std.compat;
 import skl.abix.binary;
 import skl.mics.utils;
 
+// The C header keeps `abix_binary_image` opaque; this module-private record is
+// the real handle behind it.
+struct BinaryImageHandle {
+    void *record = nullptr;
+};
 
 namespace {
 
@@ -159,7 +162,7 @@ ABIX_BINARY_API abix_binary_parse_result abix_binary_parse(const uint8_t *data, 
         return result;
     }
 
-    auto *image = new (std::nothrow) abix_binary_image();
+    auto *image = new (std::nothrow) BinaryImageHandle();
     auto *record = new (std::nothrow) BinaryImageRecord();
     if (image == nullptr || record == nullptr) {
         delete record;
@@ -180,19 +183,22 @@ ABIX_BINARY_API abix_binary_parse_result abix_binary_parse(const uint8_t *data, 
         return result;
     }
 
-    result.image = image;
+    result.image = reinterpret_cast<abix_binary_image *>(image);
     result.error = abix_binary_error{nullptr, 0};
     return result;
 }
 
 ABIX_BINARY_API void abix_binary_free(abix_binary_image *image) {
     if (image == nullptr) return;
-    delete static_cast<BinaryImageRecord *>(image->record);
-    delete image;
+    auto *handle = reinterpret_cast<BinaryImageHandle *>(image);
+    delete static_cast<BinaryImageRecord *>(handle->record);
+    delete handle;
 }
 
 ABIX_BINARY_API const abix_binary_image_info *abix_binary_info(const abix_binary_image *image) {
-    return image != nullptr ? &static_cast<const BinaryImageRecord *>(image->record)->info : nullptr;
+    return image != nullptr
+             ? &static_cast<const BinaryImageRecord *>(reinterpret_cast<const BinaryImageHandle *>(image)->record)->info
+             : nullptr;
 }
 
 ABIX_BINARY_API int abix_binary_read_region(const abix_binary_image *image, const char *canonical, const uint8_t **data,
@@ -206,7 +212,8 @@ ABIX_BINARY_API int abix_binary_read_region(const abix_binary_image *image, cons
         return 0;
     }
 
-    const auto &record = *static_cast<const BinaryImageRecord *>(image->record);
+    const auto &record =
+        *static_cast<const BinaryImageRecord *>(reinterpret_cast<const BinaryImageHandle *>(image)->record);
     const Target &target = record.parsed.target;
     const Text native =
         native_section_name(target.format, ::skl::mics::utils::string_view(canonical, strlen(canonical)));

@@ -2,7 +2,8 @@ module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Search.h"
 
-import skl.abix.runtime.capi.types;
+module skl.abix.runtime.capi.types;
+
 import skl.abix.utils;
 import skl.abix.conf;
 import std.compat;
