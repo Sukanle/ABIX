@@ -26,3 +26,7 @@ export import :owner.lease;
 export import :module.id;
 export import :module.table;
 export import :discovery;
+
+export namespace skl::abix::poly {
+void abix_interface_anchor() noexcept {}
+}   // namespace skl::abix::poly

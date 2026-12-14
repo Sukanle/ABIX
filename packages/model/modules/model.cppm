@@ -20,3 +20,7 @@ export import :abi;
 export import :bootstrap;
 export import :compat;
 export import :map;
+
+export namespace skl::abix::model {
+void abix_model_anchor() noexcept {}
+}   // namespace skl::abix::model

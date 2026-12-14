@@ -24,3 +24,7 @@ export import :atomic;
 export import :hash;
 export import :log;
 export import :sync;
+
+export namespace skl::abix::utils {
+void abix_utils_core_anchor() noexcept {}
+}   // namespace skl::abix::utils

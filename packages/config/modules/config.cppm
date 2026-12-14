@@ -188,3 +188,7 @@ inline constexpr uint64_t FNV1A_MIX = 0X9E3779B97F4A7C15ULL;
 inline constexpr uint64_t CANONICAL_HI_PRIME = 0XC2B2AE3D27D4EB4;
 
 }   // namespace skl::abix
+
+export namespace skl::abix {
+void abix_config_anchor() noexcept {}
+}   // namespace skl::abix
