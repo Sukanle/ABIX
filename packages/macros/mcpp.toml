@@ -12,4 +12,5 @@ c_standard = "c23"
 
 [targets.macros]
 kind = "shared"
+exports = ["abix_*"]
 windows_auto_export = true

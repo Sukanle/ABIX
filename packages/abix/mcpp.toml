@@ -39,4 +39,5 @@ mcpplibs.mtest = "0.11.3"
 
 [targets.abix]
 kind = "shared"
+exports = ["*skl*"]
 windows_auto_export = true

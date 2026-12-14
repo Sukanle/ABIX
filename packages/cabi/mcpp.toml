@@ -12,6 +12,7 @@ c_standard = "c23"
 
 [targets.cabi]
 kind = "shared"
+exports = ["abix_*"]
 windows_auto_export = true
 
 [test]
