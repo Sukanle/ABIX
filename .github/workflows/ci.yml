@@ -126,7 +126,14 @@ jobs:
 
             - name: Test
               shell: pwsh
-              run: mcpp test --workspace
+              run: |
+                  $binDirs = Get-ChildItem target\x86_64-windows-msvc -Directory |
+                      ForEach-Object { Join-Path $_.FullName 'bin' } |
+                      Where-Object { Test-Path $_ }
+                  if ($binDirs) {
+                    $env:PATH = ($binDirs -join ';') + ';' + $env:PATH
+                  }
+                  mcpp test --workspace
 
             - name: Diagnose Windows test failures
               if: failure()

@@ -41,10 +41,15 @@ inline void * volatile *atomic_pointer_slot(T *p) noexcept {
 }
 
 template<typename T>
+inline void *atomic_pointer_value(T value) noexcept {
+    return const_cast<void *>(static_cast<const void *>(value));
+}
+
+template<typename T>
 inline T compare_exchange_value(T *p, T exchange, T comparand) noexcept {
     if constexpr (std::is_pointer<T>::value) {
         void *previous = _InterlockedCompareExchangePointer(
-            atomic_pointer_slot(p), reinterpret_cast<void *>(exchange), reinterpret_cast<void *>(comparand));
+            atomic_pointer_slot(p), atomic_pointer_value(exchange), atomic_pointer_value(comparand));
         return reinterpret_cast<T>(previous);
     } else if constexpr (sizeof(T) == 1) {
         return static_cast<T>(_InterlockedCompareExchange8(
@@ -66,8 +71,7 @@ inline T compare_exchange_value(T *p, T exchange, T comparand) noexcept {
 template<typename T>
 inline T exchange_value(T *p, T value) noexcept {
     if constexpr (std::is_pointer<T>::value) {
-        return reinterpret_cast<T>(
-            _InterlockedExchangePointer(atomic_pointer_slot(p), reinterpret_cast<void *>(value)));
+        return reinterpret_cast<T>(_InterlockedExchangePointer(atomic_pointer_slot(p), atomic_pointer_value(value)));
     } else if constexpr (sizeof(T) == 1) {
         return static_cast<T>(_InterlockedExchange8(reinterpret_cast<volatile char *>(p), static_cast<char>(value)));
     } else if constexpr (sizeof(T) == 2) {
