@@ -2,8 +2,18 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Platforms to run"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - linux
+          - windows
 
-run-name: "ABIX mcpp CI on ${{ github.ref_name }}"
+run-name: "ABIX mcpp CI (${{ inputs.platforms }}) on ${{ github.ref_name }}"
 
 permissions:
   contents: read
@@ -12,9 +22,14 @@ concurrency:
   group: abix-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # openkal 0.27.x requires mcpp >= 2026.12.13.1; xlings' unversioned mcpp is older.
+  MCPP_VERSION: "2026.12.13.1"
+
 jobs:
   linux:
     name: Linux (Ubuntu 24.04, mcpp)
+    if: ${{ inputs.platforms == 'all' || inputs.platforms == 'linux' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -35,7 +50,7 @@ jobs:
           echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
 
       - name: Install mcpp
-        run: xlings install mcpp -y
+        run: xlings install "mcpp@${MCPP_VERSION}" -y
 
       - name: Build
         run: mcpp build --workspace
@@ -51,6 +66,7 @@ jobs:
 
   windows:
     name: Windows (build and test)
+    if: ${{ inputs.platforms == 'all' || inputs.platforms == 'windows' }}
     runs-on: windows-latest
     timeout-minutes: 60
 
@@ -86,7 +102,7 @@ jobs:
 
       - name: Install mcpp
         shell: pwsh
-        run: xlings install mcpp -y
+        run: xlings install "mcpp@$env:MCPP_VERSION" -y
 
       # On a runner with Visual Studio installed mcpp picks clang for the
       # MSVC ABI, so this is a native Windows build, not a cross-compile.
@@ -108,7 +124,11 @@ jobs:
     needs: [linux, windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every job to pass
+      - name: Require every selected job to pass
         run: |
-          test "${{ needs.linux.result }}" = "success"
-          test "${{ needs.windows.result }}" = "success"
+          for result in "${{ needs.linux.result }}" "${{ needs.windows.result }}"; do
+            case "$result" in
+              success|skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
