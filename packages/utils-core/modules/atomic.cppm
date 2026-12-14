@@ -33,7 +33,7 @@ import std.compat;
 #endif
 
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-namespace {
+export namespace skl::abix::utils::detail {
 template<typename T>
 inline T compare_exchange_value(T *p, T exchange, T comparand) noexcept {
     if constexpr (std::is_pointer<T>::value) {
@@ -97,14 +97,7 @@ inline T add_fetch(T *p, T delta) noexcept {
     }
 }
 
-template<typename T>
-inline T inc_seq_cst(T *p) noexcept {}
-
-template<typename T, typename V>
-inline T exchange_acq_rel(T *p, V v) noexcept {}
-
-
-}   // namespace
+}   // namespace skl::abix::utils::detail
 #endif
 
 // ABIX's atomic primitives: stateless free functions over caller-owned storage,
@@ -189,7 +182,7 @@ inline constexpr bool is_always_lock_free =
 template<atomic_scalar T>
 inline T load_acquire(const T *p) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return compare_exchange_value(const_cast<T *>(p), T{}, T{});
+    return detail::compare_exchange_value(const_cast<T *>(p), T{}, T{});
 #else
     return __atomic_load_n(p, __ATOMIC_ACQUIRE);
 #endif
@@ -230,7 +223,7 @@ inline void store_seq_cst(T *p, V v) noexcept {
 template<atomic_scalar T, std::convertible_to<T> V>
 inline void store_release(T *p, V v) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    (void)exchange_value(p, static_cast<T>(v));
+    (void)detail::exchange_value(p, static_cast<T>(v));
 #else
     __atomic_store_n(p, static_cast<T>(v), __ATOMIC_RELEASE);
 #endif
@@ -255,7 +248,7 @@ inline void store_relaxed(T *p, V v) noexcept {
 template<atomic_integer T>
 inline T inc_relaxed(T *p) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return add_fetch(p, T{1});
+    return detail::add_fetch(p, T{1});
 #else
     // Return the value *after* the update (`__atomic_add_fetch`/`sub_fetch`).
     return __atomic_add_fetch(p, T{1}, __ATOMIC_RELAXED);
@@ -265,7 +258,7 @@ inline T inc_relaxed(T *p) noexcept {
 template<atomic_integer T>
 inline T dec_relaxed(T *p) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return add_fetch(p, static_cast<T>(-1));
+    return detail::add_fetch(p, static_cast<T>(-1));
 #else
     return __atomic_sub_fetch(p, T{1}, __ATOMIC_RELAXED);
 #endif
@@ -274,7 +267,7 @@ inline T dec_relaxed(T *p) noexcept {
 template<atomic_integer T>
 inline T dec_acq_rel(T *p) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return add_fetch(p, static_cast<T>(-1));
+    return detail::add_fetch(p, static_cast<T>(-1));
 #else
     return __atomic_sub_fetch(p, T{1}, __ATOMIC_ACQ_REL);
 #endif
@@ -283,7 +276,7 @@ inline T dec_acq_rel(T *p) noexcept {
 template<atomic_integer T>
 inline T dec_seq_cst(T *p) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return add_fetch(p, static_cast<T>(-1));
+    return detail::add_fetch(p, static_cast<T>(-1));
 #else
     return __atomic_sub_fetch(p, T{1}, __ATOMIC_SEQ_CST);
 #endif
@@ -292,7 +285,7 @@ inline T dec_seq_cst(T *p) noexcept {
 template<atomic_integer T>
 inline T inc_acq_rel(T *p) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return add_fetch(p, T{1});
+    return detail::add_fetch(p, T{1});
 #else
     return __atomic_add_fetch(p, T{1}, __ATOMIC_ACQ_REL);
 #endif
@@ -301,7 +294,7 @@ inline T inc_acq_rel(T *p) noexcept {
 template<atomic_integer T>
 inline T inc_seq_cst(T *p) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return add_fetch(p, T{1});
+    return detail::add_fetch(p, T{1});
 #else
     return __atomic_add_fetch(p, T{1}, __ATOMIC_SEQ_CST);
 #endif
@@ -310,7 +303,7 @@ inline T inc_seq_cst(T *p) noexcept {
 template<atomic_scalar T, std::convertible_to<T> V>
 inline T exchange_acq_rel(T *p, V v) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    return exchange_value(p, static_cast<T>(v));
+    return detail::exchange_value(p, static_cast<T>(v));
 #else
     return __atomic_exchange_n(p, static_cast<T>(v), __ATOMIC_ACQ_REL);
 #endif
@@ -324,7 +317,7 @@ inline T exchange_seq_cst(T *p, V v) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     // The MSVC exchange is a full-barrier interlocked operation already; the split
     // names keep the caller's requested ordering visible and portable.
-    return exchange_value(p, static_cast<T>(v));
+    return detail::exchange_value(p, static_cast<T>(v));
 #else
     return __atomic_exchange_n(p, static_cast<T>(v), __ATOMIC_SEQ_CST);
 #endif
@@ -340,7 +333,7 @@ inline T exchange_seq_cst(T *p, V v) noexcept {
 template<atomic_cas T>
 inline bool compare_exchange(T *p, T &expected, T desired) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    const T previous = compare_exchange_value(p, desired, expected);
+    const T previous = detail::compare_exchange_value(p, desired, expected);
     if (previous == expected) return true;
     expected = previous;
     return false;
