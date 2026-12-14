@@ -29,27 +29,79 @@ jobs:
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --recursive
 
-      - name: Install mcpp
+      - name: Install xlings
         run: |
           curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
-          export PATH="$HOME/.xlings/bin:$PATH"
-          xlings install mcpp -y
-          echo "$HOME/.xlings/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
 
-      - name: Build and test the workspace
-        # `mcpp test --workspace` builds every member and fixture before running
-        # the mtest programs; it is the single source of truth for the gate.
+      - name: Install mcpp
+        run: xlings install mcpp -y
+
+      - name: Build
+        run: mcpp build --workspace
+
+      - name: Test
         run: mcpp test --workspace
 
       - name: ABI surfaces and shared-library closure
         run: python3 scripts/check_abi_surfaces.py
 
+  windows:
+    name: Windows (build and test)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    env:
+      XLINGS_NON_INTERACTIVE: "1"
+      XLINGS_RELEASE_MIRROR: GLOBAL
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+
+      - name: Fetch submodules over HTTPS
+        shell: pwsh
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Install xlings
+        shell: pwsh
+        run: |
+          $script = "$env:TEMP\xlings-quick-install.ps1"
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 `
+            -Uri https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 `
+            -OutFile $script
+          & $script
+          if (-not (Test-Path "$env:USERPROFILE\.xlings\bin\xlings.exe")) {
+            throw "xlings was not installed"
+          }
+          "$env:USERPROFILE\.xlings\subos\current\bin" >> $env:GITHUB_PATH
+          "$env:USERPROFILE\.xlings\bin" >> $env:GITHUB_PATH
+
+      - name: Install mcpp
+        shell: pwsh
+        run: xlings install mcpp -y
+
+      # On a runner with Visual Studio installed mcpp picks clang for the
+      # MSVC ABI, so this is a native Windows build, not a cross-compile.
+      - name: Build
+        shell: pwsh
+        run: mcpp build --workspace
+
+      - name: Test
+        shell: pwsh
+        run: mcpp test --workspace
+
   status:
     name: CI status
     if: always()
-    needs: [linux]
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to pass
         run: |
           test "${{ needs.linux.result }}" = "success"
+          test "${{ needs.windows.result }}" = "success"

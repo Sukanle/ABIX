@@ -30,3 +30,6 @@ mcpplibs.mtest = "0.11.3"
 kind = "shared"
 exports = ["*skl*"]
 windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "!tests/bench/**"]

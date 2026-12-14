@@ -27,4 +27,4 @@ mcpplibs.mtest = "0.11.3"
 kind = "shared"
 
 [test]
-discover = ["tests/**/*.cpp", "tests/**/*.c"]
+discover = ["tests/**/*.cpp", "tests/**/*.c", "!tests/bench/**"]

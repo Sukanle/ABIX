@@ -39,4 +39,4 @@ exports = ["*skl*"]
 windows_auto_export = true
 
 [test]
-discover = ["tests/**/*.cpp", "tests/**/*.c"]
+discover = ["tests/**/*.cpp", "tests/**/*.c", "!tests/bench/**"]
