@@ -24,7 +24,7 @@ abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 
 [targets.std]
-kind = "lib"
+kind = "shared"
 
 [test]
 discover = ["tests/**/*.cpp", "tests/**/*.c"]

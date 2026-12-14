@@ -13,21 +13,21 @@ hash    = "fnv1a:60f551084cf2dc23"
 
 [package."openkal"]
 namespace = "mcpplibs"
-version = "0.26.2"
-source  = "index+mcpplibs@0.26.2"
-hash    = "fnv1a:5ff41d07721509b3"
+version = "0.27.1"
+source  = "index+mcpplibs@0.27.1"
+hash    = "fnv1a:57587d076d390985"
 
 [package."openkal-linux"]
 namespace = "mcpplibs"
-version = "0.27.4"
-source  = "index+mcpplibs@0.27.4"
-hash    = "fnv1a:4694743324a8feb3"
+version = "0.28.1"
+source  = "index+mcpplibs@0.28.1"
+hash    = "fnv1a:93cb7c33502f4a3d"
 
 [package."os"]
 namespace = "mcpplibs"
-version = "0.4.10"
-source  = "index+mcpplibs@0.4.10"
-hash    = "fnv1a:ef81410e6e277b1c"
+version = "0.4.14"
+source  = "index+mcpplibs@0.4.14"
+hash    = "fnv1a:ef813d0e6e277450"
 
 [package."nlohmann.json"]
 namespace = "nlohmann"

@@ -10,6 +10,7 @@ standard = "c++23"
 path = "modules/types.cppm"
 
 [build]
+cxx_runtime = { shared = "self-contained" }
 sources = ["modules/*.cppm", "src/*.cpp"]
 c_standard = "c23"
 defines = ["ABIX_RUNTIME_BUILDING=1"]

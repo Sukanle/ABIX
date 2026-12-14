@@ -11,7 +11,7 @@ include_dirs = ["include", "../macros/include"]
 c_standard = "c23"
 
 [targets.cabi]
-kind = "lib"
+kind = "shared"
 
 [test]
 discover = ["tests/**/*.c", "tests/**/*.cpp"]

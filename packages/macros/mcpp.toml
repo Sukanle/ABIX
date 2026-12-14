@@ -11,4 +11,4 @@ include_dirs = ["include"]
 c_standard = "c23"
 
 [targets.macros]
-kind = "lib"
+kind = "shared"

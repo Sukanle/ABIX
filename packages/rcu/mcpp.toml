@@ -15,14 +15,14 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
+abix.state = { path = "../state" }
 abix.cabi = { path = "../cabi" }
 abix.config = { path = "../config" }
 
 [dev-dependencies]
-abix.state = { path = "../state" }
 abix.utils = { path = "../utils" }
 abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 
 [targets.rcu]
-kind = "lib"
+kind = "shared"

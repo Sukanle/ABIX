@@ -10,6 +10,7 @@ standard = "c++23"
 path = "modules/runtime.cppm"
 
 [build]
+cxx_runtime = { shared = "self-contained" }
 include_dirs = ["../test-support/include"]
 sources = ["modules/*.cppm"]
 c_standard = "c23"

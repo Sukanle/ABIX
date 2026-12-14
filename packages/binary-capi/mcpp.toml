@@ -7,6 +7,7 @@ license = "Apache-2.0"
 standard = "c++23"
 
 [build]
+cxx_runtime = { shared = "self-contained" }
 sources = ["src/*.cppm", "src/*.cpp"]
 c_standard = "c23"
 defines = ["ABIX_BINARY_BUILDING=1"]

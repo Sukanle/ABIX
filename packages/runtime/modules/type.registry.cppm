@@ -19,6 +19,7 @@ import std.compat;
 import skl.abix.metadata;
 import skl.abix.model;
 import skl.abix.conf;
+import skl.abix.utils;
 
 export namespace skl::abix::runtime {
 

@@ -23,6 +23,7 @@ import std.compat;
 import skl.abix.error;
 import skl.abix.proxy;
 import skl.abix.conf;
+import skl.abix.utils;
 
 // ABIX Interface layer — dynamic discovery.
 //

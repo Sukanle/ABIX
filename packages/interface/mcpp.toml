@@ -10,7 +10,8 @@ standard = "c++23"
 path = "modules/interface.cppm"
 
 [build]
-ldflags = ["-Wl,--copy-dt-needed-entries", "-rdynamic"]
+cxx_runtime = { shared = "self-contained" }
+ldflags = ["-rdynamic"]
 include_dirs = ["../test-support/include"]
 sources = ["modules/*.cppm"]
 c_standard = "c23"
