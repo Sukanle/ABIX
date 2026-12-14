@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-module;
 #include <stdint.h>
 #include <string.h>
 #include <string>
@@ -35,9 +34,6 @@ module;
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.binary_tests_binary_image;
-
 import std.compat;
 
 import skl.abix.binary;

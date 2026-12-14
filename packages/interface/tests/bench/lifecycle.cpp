@@ -14,12 +14,8 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
-
-export module skl.abix.test.interface_tests_bench_lifecycle;
-
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;
@@ -52,8 +48,6 @@ import skl.mics.utils;
 // resolves a registration, the methods path uses a discovered manifest
 // directly. Both verify the contract's signatures before the proxy is valid.
 // ============================================================
-
-
 
 namespace bench_interface_lifecycle {
 

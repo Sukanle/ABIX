@@ -14,11 +14,7 @@
  * limitations under the License.
  */
 
-module;
 #include <cstddef>
-
-export module skl.abix.test.bridge_tests_mics;
-
 import std.compat;
 
 import skl.abix.bridge;

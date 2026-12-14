@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-module;
 #include <atomic>
 #include <string.h>
 #include <string>
@@ -25,9 +24,6 @@ module;
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.utils_tests_logging;
-
 import std.compat;
 
 import skl.abix.utils;

@@ -14,12 +14,10 @@
  * limitations under the License.
  */
 
-module;
-#include <dlfcn.h>
-#include <unistd.h>
-
-export module skl.abix.test.interface_tests_lease_pin;
-
+#if defined(__linux__)
+#  include <dlfcn.h>
+#  include <unistd.h>
+#endif
 import std.compat;
 
 import skl.abix.interface;

@@ -14,15 +14,11 @@
  * limitations under the License.
  */
 
-module;
 #include <type_traits>
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.utils_tests_logging_single_thread;
-
 import std.compat;
 
 import skl.abix.utils;

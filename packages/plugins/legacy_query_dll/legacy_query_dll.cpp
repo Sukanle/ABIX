@@ -1,10 +1,6 @@
-module;
 #define SKL_ABIX_ALLOW_REMOVED_V1 1
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Module.h"
-
-export module skl.abix.test.plugins_legacy_query_dll_legacy_query_dll;
-
 import skl.abix;
 import skl.mics.utils;
 

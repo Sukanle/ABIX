@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-module;
 #include <cstdlib>
 #include <cstdint>
 #include <type_traits>
@@ -22,9 +21,6 @@ module;
 #include "SKL/ABIX/CABI/STD/String.h"
 #include <cstddef>
 #include <cstdio>
-
-export module skl.abix.test.std_tests_string_typed;
-
 import std.compat;
 
 import skl.abix.std;
@@ -36,7 +32,6 @@ import skl.abix.std;
  *   2. there must be no constructor from an untrusted view;
  *   3. an unknown encoding must be rejected by try_from.
  */
-
 
 #define expect(condition)               \
     do {                                \

@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.runtime_tests_type_registry;
-
 import skl.abix.runtime;
 import skl.abix.conf;
 import skl.abix.utils;

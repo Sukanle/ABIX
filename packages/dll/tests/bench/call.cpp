@@ -14,13 +14,9 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
 #include "SKL/ABIX/CABI/Allocator.h"
-
-export module skl.abix.test.dll_tests_bench_call;
-
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;

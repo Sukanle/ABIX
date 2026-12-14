@@ -1,8 +1,4 @@
-module;
 #include "SKL/ABIX/Macros.h"
-
-export module skl.abix.test.plugins_raw_bad_table_dll_raw_bad_table_dll;
-
 import skl.abix;
 import skl.mics.utils;
 import skl.abix.runtime;
@@ -16,7 +12,6 @@ import skl.abix.runtime;
 // A module that exports an ABIX table getter returning malformed metadata. It
 // exists to prove that `automatic` fails closed instead of treating a broken
 // contract as "no contract" and falling back to raw.
-
 
 extern "C" SKL_ABIX_DLL_EXPORT int raw_bad_value() { return 7; }
 

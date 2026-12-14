@@ -14,12 +14,8 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
-
-export module skl.abix.test.dll_tests_bench_resolve;
-
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;
@@ -46,8 +42,6 @@ using abix::test::bench::format_into;
 //   RCU overhead ≈ constant ~4 ns
 //   Lookup cost  ≈ O(table_size)  (linear scan)
 // ============================================================
-
-
 
 // A named namespace keeps internal helpers distinct if this file is ever
 // compiled into a unity target again.

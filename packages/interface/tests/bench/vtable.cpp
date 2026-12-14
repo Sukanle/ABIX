@@ -14,12 +14,8 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
-
-export module skl.abix.test.interface_tests_bench_vtable;
-
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;
@@ -53,7 +49,6 @@ import abix.test.bench;
 // signatures come from `interface_id` and `method_signature`, never from a
 // vtable address.
 // ============================================================
-
 
 #include "bench_common.hpp"
 

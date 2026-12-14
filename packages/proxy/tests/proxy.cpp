@@ -14,11 +14,7 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/CABI/Runtime.h"
-
-export module skl.abix.test.proxy_tests_proxy;
-
 import std.compat;
 
 import skl.abix.conf;

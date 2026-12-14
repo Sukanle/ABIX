@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.lifetime_tests_link_only;
-
 import skl.abix.lifetime;
 import std.compat;
 

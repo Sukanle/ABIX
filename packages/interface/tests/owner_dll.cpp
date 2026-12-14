@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.interface_tests_owner_dll;
-
 import std.compat;
 
 import skl.abix.interface;

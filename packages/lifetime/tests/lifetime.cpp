@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-module;
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -23,9 +22,6 @@ module;
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.lifetime_tests_lifetime;
-
 import skl.abix.lifetime;
 import std.compat;
 import mcpplibs.mtest;

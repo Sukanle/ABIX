@@ -1,4 +1,3 @@
-module;
 #include "SKL/ABIX/Macros.h"
 #include <string.h>
 #if defined(_WIN32)
@@ -15,9 +14,6 @@ module;
 #  include <fcntl.h>
 #  include <errno.h>
 #endif
-
-export module skl.abix.test.plugins_resource_dll_resource_dll;
-
 import skl.abix;
 import skl.mics.utils;
 

@@ -1,4 +1,3 @@
-module;
 #include <atomic>
 #include <thread>
 #include <vector>
@@ -6,9 +5,6 @@ module;
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.rcu_stats_tests_stats;
-
 import abix.test.support;
 import skl.abix.conf;
 import skl.abix.rcu;
@@ -30,7 +26,6 @@ using mcpplibs::mtest::UTest;
 // actually starve on the advancement right, and can the two failure modes be told
 // apart - never got the advancement (`advance_timeouts`) versus got it but a
 // reader did not leave (`grace_period_timeouts`)?
-
 
 namespace {
 
@@ -153,8 +148,6 @@ UTest case_661{
             expect(fatal(static_cast<bool>(s.advance_retries >= 1)));
             expect(fatal(static_cast<bool>(s.advance_max_wait_ns > 0)));
             expect(fatal(static_cast<bool>(s.advance_attempts >= s.advance_contentions)));
-
-
 
             reader.release();
             holder.join();

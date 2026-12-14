@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-module;
 #if defined(__APPLE__)
 #  include <mach/mach.h>
 #  include <mach/thread_policy.h>
@@ -30,9 +29,6 @@ module;
 #  endif
 #  include <windows.h>
 #endif
-
-export module skl.abix.test.utils_tests_bench_false_sharing;
-
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;

@@ -14,11 +14,7 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
-
-export module skl.abix.test.rcu_tests_bench_allocator;
-
 import std.compat;
 import mcpplibs.mtest.bench;
 import abix.test.bench;

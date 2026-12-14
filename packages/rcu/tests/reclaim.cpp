@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.rcu_tests_reclaim;
-
 import skl.abix.conf;
 import skl.abix.rcu;
 import std.compat;

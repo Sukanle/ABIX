@@ -1,8 +1,4 @@
-module;
 #include "SKL/ABIX/Macros.h"
-
-export module skl.abix.test.plugins_math_dll_math_dll;
-
 import skl.abix;
 import skl.mics.utils;
 

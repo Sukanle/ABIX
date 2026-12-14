@@ -14,11 +14,7 @@
  * limitations under the License.
  */
 
-module;
 #include <stddef.h>
-
-export module skl.abix.test.dll_tests_version;
-
 import std.compat;
 
 import skl.abix.dll;

@@ -35,10 +35,16 @@ import std.compat;
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
 export namespace skl::abix::utils::detail {
 template<typename T>
+inline void * volatile *atomic_pointer_slot(T *p) noexcept {
+    void *raw = const_cast<void *>(static_cast<const void *>(p));
+    return reinterpret_cast<void * volatile *>(raw);
+}
+
+template<typename T>
 inline T compare_exchange_value(T *p, T exchange, T comparand) noexcept {
     if constexpr (std::is_pointer<T>::value) {
-        void *previous = _InterlockedCompareExchangePointer(reinterpret_cast<void * volatile *>(p),
-            reinterpret_cast<void *>(exchange), reinterpret_cast<void *>(comparand));
+        void *previous = _InterlockedCompareExchangePointer(
+            atomic_pointer_slot(p), reinterpret_cast<void *>(exchange), reinterpret_cast<void *>(comparand));
         return reinterpret_cast<T>(previous);
     } else if constexpr (sizeof(T) == 1) {
         return static_cast<T>(_InterlockedCompareExchange8(
@@ -61,7 +67,7 @@ template<typename T>
 inline T exchange_value(T *p, T value) noexcept {
     if constexpr (std::is_pointer<T>::value) {
         return reinterpret_cast<T>(
-            _InterlockedExchangePointer(reinterpret_cast<void * volatile *>(p), reinterpret_cast<void *>(value)));
+            _InterlockedExchangePointer(atomic_pointer_slot(p), reinterpret_cast<void *>(value)));
     } else if constexpr (sizeof(T) == 1) {
         return static_cast<T>(_InterlockedExchange8(reinterpret_cast<volatile char *>(p), static_cast<char>(value)));
     } else if constexpr (sizeof(T) == 2) {

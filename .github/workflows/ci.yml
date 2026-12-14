@@ -128,6 +128,32 @@ jobs:
               shell: pwsh
               run: mcpp test --workspace
 
+            - name: Diagnose Windows test failures
+              if: failure()
+              shell: pwsh
+              run: |
+                  $objdump = Get-ChildItem "$env:USERPROFILE\.mcpp\registry\data\xpkgs\xim-x-llvm\*\bin\llvm-objdump.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+                  $mem = Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter mem.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+                  if ($mem) {
+                    Write-Host "MEM: $($mem.FullName)"
+                    Get-ChildItem $mem.DirectoryName -Name
+                    if ($objdump) {
+                      $seen = @{}
+                      function Check-Imports($file) {
+                        if ($seen[$file.FullName]) { return }
+                        $seen[$file.FullName] = $true
+                        $deps = & $objdump.FullName -p $file.FullName | Select-String 'DLL Name: (.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
+                        Write-Host "== $($file.Name): $($deps -join ', ')"
+                        foreach ($d in $deps) {
+                          $p = Join-Path $file.DirectoryName $d
+                          if (Test-Path $p) { Check-Imports (Get-Item $p) } else { Write-Host "  MISSING beside $($file.Name): $d" }
+                        }
+                      }
+                      Check-Imports $mem
+                    }
+                  }
+                  Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter '*.dll' -ErrorAction SilentlyContinue | Select-Object -First 80 -ExpandProperty FullName
+
     status:
         name: CI status
         if: always()

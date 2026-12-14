@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-module;
 #include <atomic>
 #include <mutex>
 #include <thread>
@@ -23,9 +22,6 @@ module;
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
-
-export module skl.abix.test.interface_tests_module;
-
 import std.compat;
 
 import skl.abix.interface;
@@ -116,7 +112,6 @@ struct WrongAdderContract {
         skl::abix::poly::InterfaceMethodHash{0XB2, 0X0}
     };
 };
-
 
 // The catalog never invents identity: a test load assigns an instance id the
 // same way a real loader does before registering.

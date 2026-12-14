@@ -1,8 +1,4 @@
-module;
 #include "SKL/ABIX/Macros.h"
-
-export module skl.abix.test.plugins_reload_dll_b_reload_dll_b;
-
 import skl.abix;
 import skl.mics.utils;
 

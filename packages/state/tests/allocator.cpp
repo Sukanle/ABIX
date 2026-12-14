@@ -14,12 +14,7 @@
  * limitations under the License.
  */
 
-module;
-
 #include "SKL/ABIX/CABI/Allocator.h"
-
-export module skl.abix.test.state_tests_allocator;
-
 import std.compat;
 
 import mcpplibs.mtest;

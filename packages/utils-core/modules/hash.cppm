@@ -32,10 +32,11 @@ namespace utils {
 struct Hash128 {
     uint64_t lo;
     uint64_t hi;
-};
 
-constexpr bool operator==(Hash128 lhs, Hash128 rhs) noexcept { return lhs.lo == rhs.lo && lhs.hi == rhs.hi; }
-constexpr bool operator!=(Hash128 lhs, Hash128 rhs) noexcept { return !(lhs == rhs); }
+    // Member comparisons stay reachable through any module that exports the
+    // type, even when the importer does not import this partition directly.
+    constexpr bool operator==(const Hash128 &other) const noexcept = default;
+};
 
 static_assert(sizeof(Hash128) == 16, "Hash128 must have a fixed wire size");
 

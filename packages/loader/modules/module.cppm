@@ -84,7 +84,10 @@ inline NativeHandle os_open(const char *path, const skl::abix::loader::Options &
             static_cast<unsigned long>(error));
         return nullptr;
     }
-    HMODULE module = LoadLibraryW(wide);
+    // Search the loaded DLL's own directory for its dependencies. ABIX builds
+    // plugins and their shared modules beside each other in the output tree,
+    // and the standard search only looks at the executable's directory.
+    HMODULE module = LoadLibraryExW(wide, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (temporary) allocator.free(wide, allocator.ctx);
     if (module == nullptr) {
         skl::abix::utils::log(skl::abix::utils::LogLevel::ERROR, "LoadLibraryW('%s') failed (GetLastError()=%lu)", path,

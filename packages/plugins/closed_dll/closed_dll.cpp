@@ -1,9 +1,5 @@
-module;
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
-
-export module skl.abix.test.plugins_closed_dll_closed_dll;
-
 import skl.abix;
 import skl.mics.utils;
 
@@ -22,7 +18,6 @@ import skl.mics.utils;
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 
 using namespace skl::abix;
 

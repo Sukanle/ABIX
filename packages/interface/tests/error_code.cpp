@@ -14,12 +14,8 @@
  * limitations under the License.
  */
 
-module;
 #include <stddef.h>
 #include "SKL/ABIX/Macros.h"
-
-export module skl.abix.test.interface_tests_error_code;
-
 import std.compat;
 
 import skl.abix.error;

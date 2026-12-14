@@ -1,9 +1,5 @@
-module;
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
-
-export module skl.abix.test.plugins_closed_dll_v2_closed_dll_v2;
-
 import skl.abix;
 import skl.mics.utils;
 
@@ -23,7 +19,6 @@ import skl.mics.utils;
  * limitations under the License.
  */
 
-
 using namespace skl::abix;
 
 struct Player {
@@ -38,7 +33,6 @@ static_assert(offsetof(Player, health) == 24, "Player::health offset must be 24 
 static_assert(offsetof(Player, x) == 28, "Player::x offset must be 28 in v2");
 static_assert(offsetof(Player, y) == 32, "Player::y offset must be 32 in v2");
 static_assert(sizeof(Player) == 40, "Player size must be 40 in v2");
-
 
 // v2 new type hash: 0x5678EF90 (diff from v1)
 static constexpr uint64_t PLAYER_TYPE_HASH_V2 = 0X5678EF90ULL;

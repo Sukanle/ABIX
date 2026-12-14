@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/CABI/Allocator.h"
 #include "SKL/ABIX/Macros.h"
 #include <atomic>
@@ -26,9 +25,6 @@ module;
 #if defined(_WIN32)
 #  include <malloc.h>
 #endif
-
-export module skl.abix.test.bridge_tests_allocator;
-
 import abix.test.support;
 import skl.abix.bridge;
 import skl.abix.dll;

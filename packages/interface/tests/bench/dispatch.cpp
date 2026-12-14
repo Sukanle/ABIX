@@ -14,12 +14,8 @@
  * limitations under the License.
  */
 
-module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
-
-export module skl.abix.test.interface_tests_bench_dispatch;
-
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;
@@ -54,8 +50,6 @@ import skl.mics.utils;
 // A proxy is a handle, not a runtime dispatch loop: `bind()` is the only place
 // that inspects the registry or the signatures.
 // ============================================================
-
-
 
 namespace bench_interface_dispatch {
 

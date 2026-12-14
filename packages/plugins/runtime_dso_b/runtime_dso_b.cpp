@@ -1,9 +1,5 @@
-module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
-
-export module skl.abix.test.plugins_runtime_dso_b_runtime_dso_b;
-
 import skl.abix;
 import skl.mics.utils;
 import skl.abix.runtime;
@@ -16,7 +12,6 @@ import skl.abix.interface;
  */
 
 // Runtime probe DSO B: same probes as A, built from a separate translation unit.
-
 
 extern "C" SKL_ABIX_DLL_EXPORT void *abix_test_runtime_domain_b(void) {
     return ::abix_runtime_domain_handle(::abix_runtime_process());
