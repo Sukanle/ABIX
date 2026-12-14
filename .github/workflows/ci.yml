@@ -28,6 +28,8 @@ concurrency:
     cancel-in-progress: true
 
 env:
+    # Pin xlings so the installer skips the GitHub/GitCode release API probe.
+    XLINGS_VERSION: "2026.12.5.3"
     # openkal 0.27.x requires mcpp >= 2026.12.13.1; xlings' unversioned mcpp is older.
     MCPP_VERSION: "2026.12.13.1"
     CONCURRENT_COMPILES: ${{ inputs.concurrent_compiles }}
