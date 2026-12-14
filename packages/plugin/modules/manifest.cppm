@@ -61,7 +61,7 @@ enum class PluginError : uint32_t {
 inline constexpr DomainId plugin_domain = make_skl_domain(ABIX_MODULE_ID, 7);
 
 [[nodiscard]] constexpr ErrorCode to_error_code(PluginError error) noexcept {
-    return error == PluginError::OK ? success() : ErrorCode{plugin_domain, static_cast<uint32_t>(error), 0};
+    return error == PluginError::OK ? success() : ErrorCode{plugin_domain, static_cast<int32_t>(error), 0};
 }
 
 [[nodiscard]] constexpr Status to_status(PluginError error) noexcept { return Status{to_error_code(error)}; }
