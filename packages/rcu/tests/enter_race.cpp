@@ -23,6 +23,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.rcu_tests_enter_race;
+
 import skl.abix.rcu;
 import std.compat;
 import mcpplibs.mtest;

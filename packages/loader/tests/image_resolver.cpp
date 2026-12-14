@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/Loader.h"
 
+export module skl.abix.test.loader_tests_image_resolver;
+
 import std.compat;
 import skl.abix.loader;
 import mcpplibs.mtest;

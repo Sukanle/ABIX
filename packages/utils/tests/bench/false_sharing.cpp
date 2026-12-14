@@ -31,6 +31,8 @@ module;
 #  include <windows.h>
 #endif
 
+export module skl.abix.test.utils_tests_bench_false_sharing;
+
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;

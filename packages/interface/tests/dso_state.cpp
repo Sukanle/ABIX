@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/Runtime.h"
 
+export module skl.abix.test.interface_tests_dso_state;
+
 import std.compat;
 
 import skl.abix.interface;

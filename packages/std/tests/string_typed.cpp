@@ -23,6 +23,8 @@ module;
 #include <cstddef>
 #include <cstdio>
 
+export module skl.abix.test.std_tests_string_typed;
+
 import std.compat;
 
 import skl.abix.std;

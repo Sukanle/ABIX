@@ -21,6 +21,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.utils_tests_atomic;
+
 import std.compat;
 
 import skl.abix.utils;

@@ -3,6 +3,8 @@ module;
 #include <stdio.h>
 #include <string.h>
 
+export module skl.abix.test.plugins_version_dll_version_dll;
+
 import skl.abix;
 import skl.mics.utils;
 

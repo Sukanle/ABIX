@@ -2,6 +2,8 @@ module;
 #include "SKL/ABIX/Macros.h"
 #include <cstddef>
 
+export module skl.abix.test.plugins_closed_dll_v2_closed_dll_v2;
+
 import skl.abix;
 import skl.mics.utils;
 

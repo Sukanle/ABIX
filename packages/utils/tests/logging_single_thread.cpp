@@ -21,6 +21,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.utils_tests_logging_single_thread;
+
 import std.compat;
 
 import skl.abix.utils;

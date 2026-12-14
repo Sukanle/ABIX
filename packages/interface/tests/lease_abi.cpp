@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/OwnerLease.h"
 
+export module skl.abix.test.interface_tests_lease_abi;
+
 import std.compat;
 
 import skl.abix.interface;

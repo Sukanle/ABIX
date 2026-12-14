@@ -13,6 +13,8 @@ module;
 #  include <errno.h>
 #endif
 
+export module skl.abix.test.plugins_resource_dll_resource_dll;
+
 import skl.abix;
 import skl.mics.utils;
 

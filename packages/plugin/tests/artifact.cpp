@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/Macros.h"
 
+export module skl.abix.test.plugin_tests_artifact;
+
 import std.compat;
 import skl.abix.loader;
 import skl.abix.plugin;

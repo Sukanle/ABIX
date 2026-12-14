@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/Macros.h"
 
+export module skl.abix.test.dll_tests_edge;
+
 import std.compat;
 
 import skl.abix.dll;

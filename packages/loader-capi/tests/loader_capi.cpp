@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/Loader.h"
 
+export module skl.abix.test.loader_capi_tests_loader_capi;
+
 import std.compat;
 import abix.test.support;
 import mcpplibs.mtest;

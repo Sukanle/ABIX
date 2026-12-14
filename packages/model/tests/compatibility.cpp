@@ -20,6 +20,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.model_tests_compatibility;
+
 import std.compat;
 
 import skl.abix.model;

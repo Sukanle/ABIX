@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/InterfaceLifecycle.h"
 
+export module skl.abix.test.interface_capi_tests_interface_abi;
+
 import std.compat;
 
 import skl.abix.interface;

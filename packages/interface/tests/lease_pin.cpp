@@ -18,6 +18,8 @@ module;
 #include <dlfcn.h>
 #include <unistd.h>
 
+export module skl.abix.test.interface_tests_lease_pin;
+
 import std.compat;
 
 import skl.abix.interface;

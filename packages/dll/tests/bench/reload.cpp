@@ -19,6 +19,8 @@ module;
 #include "SKL/ABIX/CABI/Runtime.h"
 #include "SKL/ABIX/CABI/Allocator.h"
 
+export module skl.abix.test.dll_tests_bench_reload;
+
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;

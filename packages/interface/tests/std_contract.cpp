@@ -25,6 +25,8 @@ module;
 #include "SKL/ABIX/Macros.h"
 #include <cstdio>
 
+export module skl.abix.test.interface_tests_std_contract;
+
 import std.compat;
 
 import skl.abix.interface;

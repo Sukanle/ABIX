@@ -20,6 +20,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.interface_tests_legacy_query;
+
 import std.compat;
 
 import skl.abix.interface;

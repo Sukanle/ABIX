@@ -1,6 +1,8 @@
 module;
 #include "SKL/ABIX/Macros.h"
 
+export module skl.abix.test.plugins_raw_bad_table_dll_raw_bad_table_dll;
+
 import skl.abix;
 import skl.mics.utils;
 import skl.abix.runtime;

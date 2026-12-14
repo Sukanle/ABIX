@@ -23,6 +23,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.model_tests_builtin_types;
+
 import std.compat;
 
 import skl.abix.model;

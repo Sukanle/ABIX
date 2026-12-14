@@ -1,6 +1,8 @@
 module;
 #include "SKL/ABIX/Macros.h"
 
+export module skl.abix.test.plugins_edge_stdcall_dll_edge_stdcall_dll;
+
 import skl.abix;
 import skl.mics.utils;
 

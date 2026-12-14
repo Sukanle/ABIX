@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/Runtime.h"
 
+export module skl.abix.test.dll_tests_domain_injection;
+
 import std.compat;
 import skl.abix.dll;
 import skl.abix.rcu;

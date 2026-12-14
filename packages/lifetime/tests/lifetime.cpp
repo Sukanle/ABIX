@@ -24,6 +24,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.lifetime_tests_lifetime;
+
 import skl.abix.lifetime;
 import std.compat;
 import mcpplibs.mtest;

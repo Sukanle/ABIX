@@ -2,6 +2,8 @@ module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
 
+export module skl.abix.test.plugins_runtime_dso_b_runtime_dso_b;
+
 import skl.abix;
 import skl.mics.utils;
 import skl.abix.runtime;

@@ -2,6 +2,8 @@ module;
 #include "SKL/ABIX/Macros.h"
 #include <utility>
 
+export module skl.abix.test.plugins_callback_dll_callback_dll;
+
 import skl.abix;
 import skl.mics.utils;
 

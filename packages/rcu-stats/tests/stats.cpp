@@ -7,6 +7,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.rcu_stats_tests_stats;
+
 import abix.test.support;
 import skl.abix.conf;
 import skl.abix.rcu;

@@ -27,6 +27,8 @@ module;
 #  include <malloc.h>
 #endif
 
+export module skl.abix.test.bridge_tests_allocator;
+
 import abix.test.support;
 import skl.abix.bridge;
 import skl.abix.dll;

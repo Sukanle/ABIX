@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/Loader.h"
 
+export module skl.abix.test.dll_tests_loader_backend;
+
 import std.compat;
 import skl.abix.dll;
 import skl.abix.error;

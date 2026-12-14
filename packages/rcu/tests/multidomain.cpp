@@ -17,6 +17,8 @@
 module;
 #include "SKL/ABIX/CABI/Runtime.h"
 
+export module skl.abix.test.rcu_tests_multidomain;
+
 import std.compat;
 import skl.abix.rcu;
 import mcpplibs.mtest;

@@ -18,6 +18,8 @@ module;
 
 #include "SKL/ABIX/CABI/Runtime.h"
 
+export module skl.abix.test.runtime_tests_identity;
+
 import std.compat;
 
 import skl.abix.rcu;

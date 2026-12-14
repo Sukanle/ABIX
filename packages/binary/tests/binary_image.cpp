@@ -36,6 +36,8 @@ module;
 #include <cstdio>
 #include <cstdint>
 
+export module skl.abix.test.binary_tests_binary_image;
+
 import std.compat;
 
 import skl.abix.binary;

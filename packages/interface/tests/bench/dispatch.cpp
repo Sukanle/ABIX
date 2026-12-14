@@ -18,6 +18,8 @@ module;
 #include "SKL/ABIX/Macros.h"
 #include "SKL/ABIX/CABI/Runtime.h"
 
+export module skl.abix.test.interface_tests_bench_dispatch;
+
 import std.compat;
 import mcpplibs.mtest;
 import mcpplibs.mtest.bench;
