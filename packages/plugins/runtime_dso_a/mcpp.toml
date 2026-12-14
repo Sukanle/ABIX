@@ -7,6 +7,7 @@ license = "Apache-2.0"
 standard = "c++23"
 
 [build]
+cxx_runtime = { shared = "self-contained" }
 ldflags = ["-Wl,-Bsymbolic"]
 sources = ["runtime_dso_a.cpp"]
 
