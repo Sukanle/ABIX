@@ -19,3 +19,7 @@ export module skl.abix.bridge;
 export import :adapter;
 export import :mics;
 export import :reflect;
+
+export namespace skl::abix::bridge {
+void abix_bridge_anchor() noexcept {}
+}   // namespace skl::abix::bridge

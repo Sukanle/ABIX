@@ -19,3 +19,7 @@ export module skl.abix.metadata;
 export import :descriptor;
 export import :view;
 export import :type.registry;
+
+export namespace skl::abix::metadata {
+void abix_metadata_anchor() noexcept {}
+}   // namespace skl::abix::metadata

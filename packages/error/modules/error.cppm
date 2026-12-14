@@ -23,3 +23,7 @@ export import :mapping;
 export import :loader.mapping;
 export import :status;
 export import :status_or;
+
+export namespace skl::abix {
+void abix_error_anchor() noexcept {}
+}   // namespace skl::abix

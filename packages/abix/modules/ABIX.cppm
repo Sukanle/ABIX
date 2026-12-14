@@ -31,3 +31,7 @@ export import skl.abix.dll;
 export import skl.abix.interface;
 export import skl.abix.bridge;
 export import skl.abix.binary;
+
+export namespace skl::abix {
+void abix_umbrella_anchor() noexcept {}
+}   // namespace skl::abix

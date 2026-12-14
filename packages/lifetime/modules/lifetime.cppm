@@ -21,3 +21,7 @@ export import :none;
 export import :refcount;
 export import :rwlock;
 export import :rcu;
+
+export namespace skl::abix::lifetime {
+void abix_lifetime_anchor() noexcept {}
+}   // namespace skl::abix::lifetime

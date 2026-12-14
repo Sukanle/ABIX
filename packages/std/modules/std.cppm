@@ -22,3 +22,7 @@ export import :span;
 export import :owned.span;
 export import :result;
 export import :string;
+
+export namespace skl::abix::std {
+void abix_std_anchor() noexcept {}
+}   // namespace skl::abix::std
