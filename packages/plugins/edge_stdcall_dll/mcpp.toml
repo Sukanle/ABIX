@@ -17,4 +17,5 @@ cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
 
 [dependencies]
 abix.abix = { path = "../../abix" }
+abix.state = { path = "../../state" }
 mics.utils = { path = "../../../MICS/packages/utils" }
