@@ -53,7 +53,7 @@ jobs:
         run: xlings install "mcpp@${MCPP_VERSION}" -y
 
       - name: Build
-        run: mcpp build --workspace
+        run: mcpp build --workspace -j
 
       - name: Exclude benchmark programs from CI tests
         run: python3 scripts/ci_skip_bench.py
@@ -108,7 +108,7 @@ jobs:
       # MSVC ABI, so this is a native Windows build, not a cross-compile.
       - name: Build
         shell: pwsh
-        run: mcpp build --workspace
+        run: mcpp build --workspace -j
 
       - name: Exclude benchmark programs from CI tests
         shell: pwsh

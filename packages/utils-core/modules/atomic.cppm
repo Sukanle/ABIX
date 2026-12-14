@@ -16,8 +16,11 @@
 
 module;
 
-#if defined(_MSC_VER) && !defined(__clang__)
+// MSVC and clang-cl (the MSVC ABI) use the Windows interlocked intrinsics.
+// MinGW / llvm-mingw clang keeps the GCC __atomic builtins instead.
+#if defined(_MSC_VER) && !defined(__MINGW32__)
 #  include <intrin.h>
+#  define ABIX_ATOMIC_MSVC_INTRINSICS 1
 #endif
 
 export module skl.abix.utils.core:atomic;
@@ -29,7 +32,7 @@ import std.compat;
 #  error "ABIX has no atomic backend for this compiler (expected GCC/Clang __atomic or MSVC intrinsics)"
 #endif
 
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
 namespace {
 template<typename T>
 inline T compare_exchange_value(T *p, T exchange, T comparand) noexcept {
@@ -111,11 +114,12 @@ inline T exchange_acq_rel(T *p, V v) noexcept {}
 // This header defines the public contract (type constraints, names, memory
 // order) and delegates the implementation to a per-compiler backend:
 //
-//   * AtomicGCCClang.h - the `__atomic` builtins (GCC, Clang, clang-cl)
-//   * AtomicMSVC.h     - the `_Interlocked` intrinsics (native MSVC)
+//   * GCC / Clang (including MinGW and llvm-mingw) - the `__atomic` builtins
+//   * MSVC / clang-cl (MSVC ABI)                  - the Windows `_Interlocked` intrinsics
 //
-// Backend selection is by compiler capability, not by the target OS: clang-cl
-// defines both `__clang__` and `_MSC_VER` and uses the `__atomic` backend.
+// Backend selection is by target ABI, not merely by compiler family: clang-cl
+// defines both `__clang__` and `_MSC_VER` and must use the Windows intrinsics,
+// while MinGW clang defines `__MINGW32__` and keeps the `__atomic` builtins.
 
 export namespace skl::abix::utils {
 
@@ -168,7 +172,7 @@ inline constexpr bool is_atomic_cas_v = atomic_cas<T>;
 // it to a runtime-library call on this target.
 template<atomic_scalar T>
 inline constexpr bool is_always_lock_free =
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     // On the MSVC targets the `_Interlocked*` widths map to native instructions, so
     // integer (<= 8 bytes) and pointer operations are always lock-free.
     std::is_pointer<T>::value
@@ -184,7 +188,7 @@ inline constexpr bool is_always_lock_free =
 
 template<atomic_scalar T>
 inline T load_acquire(const T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return compare_exchange_value(const_cast<T *>(p), T{}, T{});
 #else
     return __atomic_load_n(p, __ATOMIC_ACQUIRE);
@@ -193,7 +197,7 @@ inline T load_acquire(const T *p) noexcept {
 
 template<atomic_scalar T>
 inline T load_relaxed(const T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return load_acquire(p);
 #else
     return __atomic_load_n(p, __ATOMIC_RELAXED);
@@ -207,7 +211,7 @@ inline T load_relaxed(const T *p) noexcept {
 // dependent on a real-time ordering; seq_cst makes it a single total order.
 template<atomic_scalar T>
 inline T load_seq_cst(const T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return load_acquire(p);
 #else
     return __atomic_load_n(p, __ATOMIC_SEQ_CST);
@@ -216,7 +220,7 @@ inline T load_seq_cst(const T *p) noexcept {
 
 template<atomic_scalar T, std::convertible_to<T> V>
 inline void store_seq_cst(T *p, V v) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     store_release(p, v);
 #else
     __atomic_store_n(p, static_cast<T>(v), __ATOMIC_SEQ_CST);
@@ -225,7 +229,7 @@ inline void store_seq_cst(T *p, V v) noexcept {
 
 template<atomic_scalar T, std::convertible_to<T> V>
 inline void store_release(T *p, V v) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     (void)exchange_value(p, static_cast<T>(v));
 #else
     __atomic_store_n(p, static_cast<T>(v), __ATOMIC_RELEASE);
@@ -234,7 +238,7 @@ inline void store_release(T *p, V v) noexcept {
 
 template<atomic_scalar T, std::convertible_to<T> V>
 inline void store_relaxed(T *p, V v) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     store_release(p, v);
 #else
     __atomic_store_n(p, static_cast<T>(v), __ATOMIC_RELAXED);
@@ -250,7 +254,7 @@ inline void store_relaxed(T *p, V v) noexcept {
 
 template<atomic_integer T>
 inline T inc_relaxed(T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return add_fetch(p, T{1});
 #else
     // Return the value *after* the update (`__atomic_add_fetch`/`sub_fetch`).
@@ -260,7 +264,7 @@ inline T inc_relaxed(T *p) noexcept {
 
 template<atomic_integer T>
 inline T dec_relaxed(T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return add_fetch(p, static_cast<T>(-1));
 #else
     return __atomic_sub_fetch(p, T{1}, __ATOMIC_RELAXED);
@@ -269,7 +273,7 @@ inline T dec_relaxed(T *p) noexcept {
 
 template<atomic_integer T>
 inline T dec_acq_rel(T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return add_fetch(p, static_cast<T>(-1));
 #else
     return __atomic_sub_fetch(p, T{1}, __ATOMIC_ACQ_REL);
@@ -278,7 +282,7 @@ inline T dec_acq_rel(T *p) noexcept {
 
 template<atomic_integer T>
 inline T dec_seq_cst(T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return add_fetch(p, static_cast<T>(-1));
 #else
     return __atomic_sub_fetch(p, T{1}, __ATOMIC_SEQ_CST);
@@ -287,7 +291,7 @@ inline T dec_seq_cst(T *p) noexcept {
 
 template<atomic_integer T>
 inline T inc_acq_rel(T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return add_fetch(p, T{1});
 #else
     return __atomic_add_fetch(p, T{1}, __ATOMIC_ACQ_REL);
@@ -296,7 +300,7 @@ inline T inc_acq_rel(T *p) noexcept {
 
 template<atomic_integer T>
 inline T inc_seq_cst(T *p) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return add_fetch(p, T{1});
 #else
     return __atomic_add_fetch(p, T{1}, __ATOMIC_SEQ_CST);
@@ -305,7 +309,7 @@ inline T inc_seq_cst(T *p) noexcept {
 
 template<atomic_scalar T, std::convertible_to<T> V>
 inline T exchange_acq_rel(T *p, V v) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return exchange_value(p, static_cast<T>(v));
 #else
     return __atomic_exchange_n(p, static_cast<T>(v), __ATOMIC_ACQ_REL);
@@ -317,7 +321,7 @@ inline T exchange_acq_rel(T *p, V v) noexcept {
 // in one total order with the opposite loads (see Lifetime/RefCount.h).
 template<atomic_scalar T, std::convertible_to<T> V>
 inline T exchange_seq_cst(T *p, V v) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     // The MSVC exchange is a full-barrier interlocked operation already; the split
     // names keep the caller's requested ordering visible and portable.
     return exchange_value(p, static_cast<T>(v));
@@ -335,7 +339,7 @@ inline T exchange_seq_cst(T *p, V v) noexcept {
 // so a retry loop can reuse it without a second load.
 template<atomic_cas T>
 inline bool compare_exchange(T *p, T &expected, T desired) noexcept {
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     const T previous = compare_exchange_value(p, desired, expected);
     if (previous == expected) return true;
     expected = previous;
@@ -360,7 +364,7 @@ template<atomic_cas T>
 inline bool compare_exchange_acq_rel(T *p, T &expected, T desired) noexcept {
     // The MSVC interlocked primitives are full barriers; the acq_rel spelling maps
     // to the same operation as compare_exchange above.
-#ifdef _MSC_VER
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     return compare_exchange(p, expected, desired);
 #else
     return __atomic_compare_exchange_n(p, &expected, desired, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
