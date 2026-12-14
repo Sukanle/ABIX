@@ -19,6 +19,7 @@ module;
 #if defined(SKL_ABIX_PROFILE_C)
 #  if defined(_WIN32)
 #    include <windows.h>
+#    undef ERROR
 #  else
 #    include <pthread.h>
 #    include <sched.h>

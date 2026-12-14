@@ -23,6 +23,7 @@ module;
 #    define NOMINMAX
 #  endif
 #  include <windows.h>
+#  undef ERROR
 // windows.h defines `interface` as an object-like macro; the module name below
 // is a C++ module partition component, not COM.
 #  undef interface

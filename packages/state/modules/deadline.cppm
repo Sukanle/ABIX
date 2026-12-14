@@ -27,6 +27,7 @@ module;
 
 #ifdef _WIN32
 #  include <windows.h>
+#  undef ERROR
 #else
 #  include <time.h>
 #endif
@@ -39,16 +40,14 @@ export namespace skl::abix::rcu::core {
 namespace detail {
 
 #ifdef _WIN32
-// QPC ticks per second. Fixed for the lifetime of the process, so it is queried
-// once; a zero frequency is documented not to happen, but is mapped to 1 so a
-// caller can never divide by zero.
+// QPC ticks per second. Fixed for the lifetime of the process; a zero frequency
+// is documented not to happen, but is mapped to 1 so a caller can never divide
+// by zero. Query it directly instead of a function-local static: module
+// implementation units can emit duplicate guards for inline local statics.
 inline uint64_t qpc_frequency() noexcept {
-    static const uint64_t frequency = []() noexcept -> uint64_t {
-        LARGE_INTEGER f;
-        QueryPerformanceFrequency(&f);
-        return (f.QuadPart > 0) ? static_cast<uint64_t>(f.QuadPart) : 1ULL;
-    }();
-    return frequency;
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    return (f.QuadPart > 0) ? static_cast<uint64_t>(f.QuadPart) : 1ULL;
 }
 #endif
 
