@@ -12,3 +12,4 @@ c_standard = "c23"
 
 [targets.macros]
 kind = "shared"
+windows_auto_export = true

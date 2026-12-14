@@ -12,6 +12,7 @@ c_standard = "c23"
 
 [targets.cabi]
 kind = "shared"
+windows_auto_export = true
 
 [test]
 discover = ["tests/**/*.c", "tests/**/*.cpp"]

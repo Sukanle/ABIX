@@ -22,3 +22,4 @@ mcpplibs.mtest = "0.11.3"
 
 [targets.error]
 kind = "shared"
+windows_auto_export = true

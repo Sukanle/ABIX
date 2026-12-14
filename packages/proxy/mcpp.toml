@@ -30,6 +30,7 @@ mcpplibs.mtest = "0.11.3"
 
 [targets.proxy]
 kind = "shared"
+windows_auto_export = true
 
 [test]
 discover = ["tests/**/*.cpp"]
