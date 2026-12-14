@@ -1,15 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - devel
-      - main
-      - mcpp
-  pull_request:
-    branches:
-      - devel
-      - main
   workflow_dispatch:
 
 run-name: "ABIX mcpp CI on ${{ github.ref_name }}"
