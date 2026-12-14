@@ -136,9 +136,9 @@ jobs:
                     $root = Join-Path $_.FullName 'bin'
                     if (-not (Test-Path $root)) { return }
                     $dlls = Get-ChildItem $root -Filter *.dll
-                    if (-not $dlls) { return }
                     $exeDirs = Get-ChildItem $root -Recurse -Filter *.exe |
                       Select-Object -ExpandProperty DirectoryName -Unique
+                    Write-Host "STAGE $root: $($dlls.Count) dlls -> $($exeDirs.Count) exe dirs"
                     foreach ($dir in $exeDirs) {
                       foreach ($dll in $dlls) {
                         $dest = Join-Path $dir $dll.Name
@@ -156,9 +156,13 @@ jobs:
               run: |
                   $objdump = Get-ChildItem "$env:USERPROFILE\.mcpp\registry\data\xpkgs\xim-x-llvm\*\bin\llvm-objdump.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
                   $mem = Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter mem.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-                  if ($mem) {
-                    Write-Host "MEM: $($mem.FullName)"
-                    Get-ChildItem $mem.DirectoryName -Name
+                  $targets = @()
+                  if ($mem) { $targets += $mem }
+                  $alloc = Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter allocator.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+                  if ($alloc) { $targets += $alloc }
+                  foreach ($t in $targets) {
+                    Write-Host "TESTEXE: $($t.FullName)"
+                    Get-ChildItem $t.DirectoryName -Name
                     if ($objdump) {
                       $seen = @{}
                       function Check-Imports($file) {
@@ -168,10 +172,10 @@ jobs:
                         Write-Host "== $($file.Name): $($deps -join ', ')"
                         foreach ($d in $deps) {
                           $p = Join-Path $file.DirectoryName $d
-                          if (Test-Path $p) { Check-Imports (Get-Item $p) } else { Write-Host "  MISSING beside $($file.Name): $d" }
+                          if (Test-Path $p) { Check-Imports (Get-Item $p) } elseif ($d -match '^(?!api-ms-|ntdll|kernel32|shell32|user32|advapi32|bcrypt|msvcp|vcruntime|concrt|ucrt)' -or $d.StartsWith('abix')) { Write-Host "  MISSING beside $($file.Name): $d" }
                         }
                       }
-                      Check-Imports $mem
+                      Check-Imports $t
                     }
                   }
                   Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter '*.dll' -ErrorAction SilentlyContinue | Select-Object -First 80 -ExpandProperty FullName
