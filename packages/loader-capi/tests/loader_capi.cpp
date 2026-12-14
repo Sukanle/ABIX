@@ -82,6 +82,17 @@ abix_integrity_provider make_integrity() {
 UTest loader_capi_version{"loader C ABI reports its version", tag{"[loader][capi]"},
     [] { expect(static_cast<bool>(abix_loader_api_version() == ABIX_LOADER_API_VERSION)); }};
 
+UTest loader_capi_id_name{"backend names map to stable loader ids", tag{"[loader][capi]"}, [] {
+                              expect(static_cast<bool>(abix_loader_id_from_name(nullptr) == 0));
+                              expect(static_cast<bool>(abix_loader_id_from_name("") == 0));
+                              expect(static_cast<bool>(abix_loader_id_from_name("builtin") == 0));
+                              expect(static_cast<bool>(abix_loader_id_from_name("os") == 0));
+                              const uint32_t first = abix_loader_id_from_name("vendor-aes");
+                              expect(static_cast<bool>(first != 0));
+                              expect(static_cast<bool>(abix_loader_id_from_name("vendor-aes") == first));
+                              expect(static_cast<bool>(abix_loader_id_from_name("vendor-other") != first));
+                          }};
+
 UTest loader_capi_status_mapping{
     "C and C++ loader diagnostics share one ErrorCode", tag{"[loader][capi]"}, [] {
         using skl::abix::LOADER_DOMAIN;

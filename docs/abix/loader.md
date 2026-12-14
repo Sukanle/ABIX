@@ -105,6 +105,16 @@ Failure paths:
 
 A missing region is not silently accepted as a valid contract: a contract gate that needs `metadata_id` must report `ABIX_ERROR_METADATA_UNAVAILABLE`.
 
+### 5.1 Plugin policy (V7-15)
+
+`amc build` writes the optional `PLUGIN_POLICY` section (section id 36, record size 60, encoding version 1) into `.abix` and mirrors it in `.abix.meta`. `abix.plugin` reads it before loading:
+
+- `read_plugin_policy` / `read_plugin_policy_file` validate the `.abix` container directory and decode `tier`, `host`, `loader`, `metadata_transport`, `image_layout` and the optional `host_build_id`.
+- `read_plugin_policy_text` / `read_plugin_policy_meta_file` provide the narrow `[plugin]` `.abix.meta` fallback with the same fail-closed rules.
+- A leaf artifact without the section is valid (`present == false`). Malformed directories, duplicate sections, unknown required sections, unknown policy versions/enums and out-of-range names fail closed.
+- `loader` names map to the host registry's `uint32_t` id through `abix_loader_id_from_name` / `loader::id_from_name` (FNV-1a 32; empty, `builtin`, `os`, `dlopen` map to 0; a zero digest is remapped to 1).
+- The policy is distribution metadata, not an ABI fact: it never enters the `ABIHash`.
+
 ## 6. Threat model
 
 - The loader backend is **trusted host code**. It can read plaintext and modify memory. It must not be shipped inside the module it loads: a malicious module must not gain execution before verification.

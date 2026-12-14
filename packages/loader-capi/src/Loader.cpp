@@ -121,6 +121,8 @@ extern "C" {
 
 ABIX_LOADER_API uint32_t abix_loader_api_version(void) { return ABIX_LOADER_API_VERSION; }
 
+ABIX_LOADER_API uint32_t abix_loader_id_from_name(const char *name) { return skl::abix::loader::id_from_name(name); }
+
 ABIX_LOADER_API abix_status abix_module_open(const char *path, const abix_module_options *options, abix_module **out) {
     if (out == nullptr) return ABIX_ERROR_INVALID;
     *out = nullptr;

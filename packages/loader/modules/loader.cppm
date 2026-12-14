@@ -16,8 +16,36 @@
 
 export module skl.abix.loader;
 
+import std.compat;
+
 export import :allocator;
 export import :options;
 export import :module;
 export import :resolver;
 export import :image.resolver;
+
+export namespace skl::abix::loader {
+
+// Stable `loader_id` for a backend name from a plugin policy. Empty names and
+// the historical built-in spellings map to 0 (the OS loader). Everything else
+// uses FNV-1a 32 over the UTF-8 bytes; a zero digest is remapped to 1 so it can
+// never alias the built-in id. Registration still rejects collisions with BUSY.
+[[nodiscard]] inline uint32_t id_from_name(const char *name) noexcept {
+    if (name == nullptr || name[0] == '\0') return 0U;
+    const auto equals = [](const char *lhs, const char *rhs) noexcept {
+        while (*lhs != '\0' && *lhs == *rhs) {
+            ++lhs;
+            ++rhs;
+        }
+        return *lhs == *rhs;
+    };
+    if (equals(name, "builtin") || equals(name, "os") || equals(name, "dlopen")) return 0U;
+    uint32_t hash = 0X811C9DC5U;
+    for (const auto *p = reinterpret_cast<const unsigned char *>(name); *p != 0; ++p) {
+        hash ^= static_cast<uint32_t>(*p);
+        hash *= 0X01000193U;
+    }
+    return hash == 0U ? 1U : hash;
+}
+
+}   // namespace skl::abix::loader

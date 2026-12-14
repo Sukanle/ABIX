@@ -139,6 +139,11 @@ typedef struct abix_module_options {
  * the returned value is not the version it was compiled against. */
 ABIX_LOADER_API uint32_t abix_loader_api_version(void);
 
+/* Stable loader id for a backend name from a plugin policy. Empty and the
+ * built-in spellings ("builtin", "os", "dlopen") map to 0; other names use
+ * FNV-1a 32 with zero remapped to 1. Registering the same id twice is BUSY. */
+ABIX_LOADER_API uint32_t abix_loader_id_from_name(const char *name);
+
 /* Open a standard OS module. `options` may be null for the defaults.
  * On failure `*out` is left null. The module owns its diagnostic path copy. */
 ABIX_LOADER_API abix_status abix_module_open(const char *path, const abix_module_options *options, abix_module **out);
