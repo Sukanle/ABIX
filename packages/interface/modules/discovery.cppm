@@ -16,7 +16,16 @@
 
 module;
 #ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
 #  include <windows.h>
+// windows.h defines `interface` as an object-like macro; the module name below
+// is a C++ module partition component, not COM.
+#  undef interface
 #else
 #  include <dlfcn.h>
 #  include <link.h>
