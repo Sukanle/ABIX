@@ -45,16 +45,16 @@ export namespace skl::abix::poly {
 // unloaded and reloaded, gets a new id, so a stale binding can never be
 // mistaken for a live one. 0 is invalid.
 using ModuleInstanceId = uint64_t;
-constexpr ModuleInstanceId INVALID_MODULE_INSTANCE = 0;
+inline constexpr ModuleInstanceId INVALID_MODULE_INSTANCE = 0;
 
 // The fixed export a provider exposes. The platform export table is only
 // consulted for this symbol.
-constexpr const char *module_query_symbol = ABIX_MODULE_QUERY_SYMBOL;
+inline constexpr const char *module_query_symbol = ABIX_MODULE_QUERY_SYMBOL;
 
 // Sanity bounds so a malformed manifest cannot drive an unbounded loop. They
 // are deliberately generous; the real limit is the provider's design.
-constexpr uint32_t max_manifest_interfaces = ABIX_MAX_MANIFEST_INTERFACES;
-constexpr uint32_t max_manifest_methods = ABIX_MAX_MANIFEST_METHODS;
+inline constexpr uint32_t max_manifest_interfaces = ABIX_MAX_MANIFEST_INTERFACES;
+inline constexpr uint32_t max_manifest_methods = ABIX_MAX_MANIFEST_METHODS;
 
 // One interface implementation advertised by a module. `methods` points at a
 // provider-owned adapter table; `entry` values in it must be non-null for

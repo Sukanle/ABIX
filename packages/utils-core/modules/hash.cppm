@@ -46,13 +46,13 @@ using ABIHash = Hash64;
 // FNV-1a 64 constants. `fnv1a_offset_basis` is the canonical `lo` seed shared
 // with AMC's `hash_text`; the `hi` lane uses the FNV prime + domain and XXH64's
 // PRIME64_2 as its multiplier.
-constexpr Hash64 FNV1A_OFFSET_BASIS = 0XCBF29CE484222325;
-constexpr Hash64 FNV1A_PRIME = 0X100000001B3;
-constexpr Hash64 CANONICAL_HI_PRIME = 0XC2B2AE3D27D4EB4F;
+inline constexpr Hash64 FNV1A_OFFSET_BASIS = 0XCBF29CE484222325;
+inline constexpr Hash64 FNV1A_PRIME = 0X100000001B3;
+inline constexpr Hash64 CANONICAL_HI_PRIME = 0XC2B2AE3D27D4EB4F;
 
-constexpr ABIHash ABI_FNV1A_OFFSET_BASIS = FNV1A_OFFSET_BASIS;
-constexpr ABIHash ABI_FNV1A_PRIME = FNV1A_PRIME;
-constexpr ABIHash ABI_FNV1A_MIX = CANONICAL_HI_PRIME;
+inline constexpr ABIHash ABI_FNV1A_OFFSET_BASIS = FNV1A_OFFSET_BASIS;
+inline constexpr ABIHash ABI_FNV1A_PRIME = FNV1A_PRIME;
+inline constexpr ABIHash ABI_FNV1A_MIX = CANONICAL_HI_PRIME;
 
 constexpr ABIHash cstr64(const char *s) noexcept {
     ABIHash h = ABI_FNV1A_OFFSET_BASIS;

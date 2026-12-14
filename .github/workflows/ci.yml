@@ -127,11 +127,26 @@ jobs:
             - name: Test
               shell: pwsh
               run: |
-                  $binDirs = Get-ChildItem target\x86_64-windows-msvc -Directory |
-                      ForEach-Object { Join-Path $_.FullName 'bin' } |
-                      Where-Object { Test-Path $_ }
-                  if ($binDirs) {
-                    $env:PATH = ($binDirs -join ';') + ';' + $env:PATH
+                  mcpp test --workspace --no-run
+                  # Windows has no run path, and mcpp does not stage workspace
+                  # DLLs beside test binaries. Link each configuration's own
+                  # output DLLs into its test directories so the loaded DLLs
+                  # match the feature set each test binary was linked against.
+                  Get-ChildItem target\x86_64-windows-msvc -Directory | ForEach-Object {
+                    $root = Join-Path $_.FullName 'bin'
+                    if (-not (Test-Path $root)) { return }
+                    $dlls = Get-ChildItem $root -Filter *.dll
+                    if (-not $dlls) { return }
+                    $exeDirs = Get-ChildItem $root -Recurse -Filter *.exe |
+                      Select-Object -ExpandProperty DirectoryName -Unique
+                    foreach ($dir in $exeDirs) {
+                      foreach ($dll in $dlls) {
+                        $dest = Join-Path $dir $dll.Name
+                        if (-not (Test-Path $dest)) {
+                          New-Item -ItemType HardLink -Path $dest -Target $dll.FullName | Out-Null
+                        }
+                      }
+                    }
                   }
                   mcpp test --workspace
 

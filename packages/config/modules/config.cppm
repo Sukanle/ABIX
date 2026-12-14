@@ -98,8 +98,8 @@ consteval uint32_t version_number(uint8_t major, uint8_t minor, uint8_t patch) n
     return (major % 100U) * 10'000'000U + (minor % 100U) * 100'000U + (patch % 100'000U);
 }
 
-constexpr std::string_view DLL_SUFFIX = SKL_ABIX_DLL_SUFFIX;
-constexpr char PATHSEPARATOR = SKL_ABIX_PATHSEPARATOR;
+inline constexpr std::string_view DLL_SUFFIX = SKL_ABIX_DLL_SUFFIX;
+inline constexpr char PATHSEPARATOR = SKL_ABIX_PATHSEPARATOR;
 
 // LoadOptions contract version.
 SKL_ABIX_VERSION(LOAD_OPTIONS, 0, 1, 0)
@@ -173,18 +173,18 @@ inline constexpr size_t RUNTIME_REGISTRY_CAPACITY = SKL_ABIX_RUNTIME_REGISTRY_CA
 // as an integer (`lo ^= domain`, `hi += domain`), so there is no endianness
 // choice to make. A cross-language implementation must use the same integer and
 // the same mixing, not a byte-array prefix.
-constexpr uint64_t INTERFACE_IDENTITY_DOMAIN = 0X494E544552464143ULL;
-constexpr uint16_t INTERFACE_IDENTITY_ENCODING_VERSION = 2;
-constexpr uint64_t SIGNATURE_DOMAIN = 0X5349474E41545552ULL;
-constexpr uint16_t SIGNATURE_ENCODING_VERSION = 2;
-constexpr bool RCU_ENABLE_STATS = SKL_ABIX_RCU_ENABLE_STATS;
+inline constexpr uint64_t INTERFACE_IDENTITY_DOMAIN = 0X494E544552464143ULL;
+inline constexpr uint16_t INTERFACE_IDENTITY_ENCODING_VERSION = 2;
+inline constexpr uint64_t SIGNATURE_DOMAIN = 0X5349474E41545552ULL;
+inline constexpr uint16_t SIGNATURE_ENCODING_VERSION = 2;
+inline constexpr bool RCU_ENABLE_STATS = SKL_ABIX_RCU_ENABLE_STATS;
 
 // FNV-1a 64 constants. `fnv1a_offset_basis` is the canonical `lo` seed shared
 // with AMC's `hash_text`; the `hi` lane uses the FNV prime + domain and XXH64's
 // PRIME64_2 as its multiplier.
-constexpr uint64_t FNV1A_OFFSET_BASIS = 14'695'981'039'346'656'037ULL;
-constexpr uint64_t FNV1A_PRIME = 1'099'511'628'211ULL;
-constexpr uint64_t FNV1A_MIX = 0X9E3779B97F4A7C15ULL;
-constexpr uint64_t CANONICAL_HI_PRIME = 0XC2B2AE3D27D4EB4;
+inline constexpr uint64_t FNV1A_OFFSET_BASIS = 14'695'981'039'346'656'037ULL;
+inline constexpr uint64_t FNV1A_PRIME = 1'099'511'628'211ULL;
+inline constexpr uint64_t FNV1A_MIX = 0X9E3779B97F4A7C15ULL;
+inline constexpr uint64_t CANONICAL_HI_PRIME = 0XC2B2AE3D27D4EB4;
 
 }   // namespace skl::abix

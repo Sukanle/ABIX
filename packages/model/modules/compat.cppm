@@ -42,7 +42,7 @@ enum class CompatResult : uint32_t {
 //                               identity: `poly::method_signature` is the logical
 //                               method identity and does not carry the calling
 //                               convention.
-constexpr uint64_t ABI_SIGNATURE_DOMAIN = 0X4142495349475F31ULL;   // "ABISIG_1"
+inline constexpr uint64_t ABI_SIGNATURE_DOMAIN = 0X4142495349475F31ULL;   // "ABISIG_1"
 
 // Canonical Layout Encoding v2 (CLE v2) — the versioned, structural byte
 // encoding shared by ABIX and AMC (ABI-SPEC §11.2). For the same target ABI and
@@ -55,8 +55,8 @@ struct LayoutContext {
     uint32_t compiler;
 };
 
-constexpr uint16_t CANONICAL_LAYOUT_VERSION = 2;
-constexpr uint64_t canonical_layout_domain = 0X4C41594F55545632ULL;   // "LAYOUTV2"
+inline constexpr uint16_t CANONICAL_LAYOUT_VERSION = 2;
+inline constexpr uint64_t canonical_layout_domain = 0X4C41594F55545632ULL;   // "LAYOUTV2"
 
 // Structural layout facts for CLE v2. The nominal TypeID is deliberately not
 // part of the encoding: a layout hash answers "what does this object look
