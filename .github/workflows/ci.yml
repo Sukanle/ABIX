@@ -40,6 +40,9 @@ jobs:
       - name: Build
         run: mcpp build --workspace
 
+      - name: Exclude benchmark programs from CI tests
+        run: python3 scripts/ci_skip_bench.py
+
       - name: Test
         run: mcpp test --workspace
 
@@ -90,6 +93,10 @@ jobs:
       - name: Build
         shell: pwsh
         run: mcpp build --workspace
+
+      - name: Exclude benchmark programs from CI tests
+        shell: pwsh
+        run: python scripts/ci_skip_bench.py
 
       - name: Test
         shell: pwsh
