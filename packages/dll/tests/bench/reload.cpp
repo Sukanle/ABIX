@@ -43,8 +43,6 @@ using abix::test::bench::require_plugin;
 #  ifndef NOMINMAX
 #    define NOMINMAX
 #  endif
-#  include <libloaderapi.h>
-#  include <stringapiset.h>
 #  include <windows.h>
 #endif
 

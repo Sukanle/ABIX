@@ -17,11 +17,7 @@
 module;
 
 #ifdef _WIN32
-#  include <errhandlingapi.h>
-#  include <libloaderapi.h>
-#  include <stringapiset.h>
-#  include <winnls.h>
-#  include <winnt.h>
+#  include <windows.h>
 #else
 #  include <dlfcn.h>
 #endif
