@@ -212,20 +212,20 @@ inline T load_seq_cst(const T *p) noexcept {
 }
 
 template<atomic_scalar T, std::convertible_to<T> V>
-inline void store_seq_cst(T *p, V v) noexcept {
-#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
-    store_release(p, v);
-#else
-    __atomic_store_n(p, static_cast<T>(v), __ATOMIC_SEQ_CST);
-#endif
-}
-
-template<atomic_scalar T, std::convertible_to<T> V>
 inline void store_release(T *p, V v) noexcept {
 #ifdef ABIX_ATOMIC_MSVC_INTRINSICS
     (void)detail::exchange_value(p, static_cast<T>(v));
 #else
     __atomic_store_n(p, static_cast<T>(v), __ATOMIC_RELEASE);
+#endif
+}
+
+template<atomic_scalar T, std::convertible_to<T> V>
+inline void store_seq_cst(T *p, V v) noexcept {
+#ifdef ABIX_ATOMIC_MSVC_INTRINSICS
+    store_release(p, v);
+#else
+    __atomic_store_n(p, static_cast<T>(v), __ATOMIC_SEQ_CST);
 #endif
 }
 
