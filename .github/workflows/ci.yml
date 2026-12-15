@@ -138,7 +138,7 @@ jobs:
                     $dlls = Get-ChildItem $root -Filter *.dll
                     $exeDirs = Get-ChildItem $root -Recurse -Filter *.exe |
                       Select-Object -ExpandProperty DirectoryName -Unique
-                    Write-Host "STAGE $root: $($dlls.Count) dlls -> $($exeDirs.Count) exe dirs"
+                    Write-Host "STAGE ${root}: $($dlls.Count) dlls -> $($exeDirs.Count) exe dirs"
                     foreach ($dir in $exeDirs) {
                       foreach ($dll in $dlls) {
                         $dest = Join-Path $dir $dll.Name
