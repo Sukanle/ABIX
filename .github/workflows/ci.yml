@@ -153,36 +153,6 @@ jobs:
                   }
                   mcpp test -p rcu-stats
 
-            - name: Diagnose Windows test failures
-              if: failure()
-              shell: pwsh
-              run: |
-                  $objdump = Get-ChildItem "$env:USERPROFILE\.mcpp\registry\data\xpkgs\xim-x-llvm\*\bin\llvm-objdump.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-                  $mem = Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter mem.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-                  $targets = @()
-                  if ($mem) { $targets += $mem }
-                  $alloc = Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter allocator.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-                  if ($alloc) { $targets += $alloc }
-                  foreach ($t in $targets) {
-                    Write-Host "TESTEXE: $($t.FullName)"
-                    Get-ChildItem $t.DirectoryName -Name
-                    if ($objdump) {
-                      $seen = @{}
-                      function Check-Imports($file) {
-                        if ($seen[$file.FullName]) { return }
-                        $seen[$file.FullName] = $true
-                        $deps = & $objdump.FullName -p $file.FullName | Select-String 'DLL Name: (.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
-                        Write-Host "== $($file.Name): $($deps -join ', ')"
-                        foreach ($d in $deps) {
-                          $p = Join-Path $file.DirectoryName $d
-                          if (Test-Path $p) { Check-Imports (Get-Item $p) } elseif ($d -match '^(?!api-ms-|ntdll|kernel32|shell32|user32|advapi32|bcrypt|msvcp|vcruntime|concrt|ucrt)' -or $d.StartsWith('abix')) { Write-Host "  MISSING beside $($file.Name): $d" }
-                        }
-                      }
-                      Check-Imports $t
-                    }
-                  }
-                  Get-ChildItem target\x86_64-windows-msvc -Recurse -Filter '*.dll' -ErrorAction SilentlyContinue | Select-Object -First 80 -ExpandProperty FullName
-
     status:
         name: CI status
         if: always()
