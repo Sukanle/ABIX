@@ -8,7 +8,6 @@ standard = "c++23"
 
 [build]
 cxx_runtime = { shared = "self-contained" }
-ldflags = ["-Wl,-Bsymbolic"]
 sources = ["reload_dll_a.cpp"]
 
 [targets.reload_dll_a]
@@ -19,3 +18,6 @@ cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
 abix.abix = { path = "../../abix" }
 abix.state = { path = "../../state" }
 mics.utils = { path = "../../../MICS/packages/utils" }
+
+[target.linux.build]
+ldflags = ["-Wl,-Bsymbolic"]

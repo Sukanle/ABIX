@@ -29,7 +29,9 @@ module;
 #  undef interface
 #else
 #  include <dlfcn.h>
-#  include <link.h>
+#  if defined(__linux__)
+#    include <link.h>
+#  endif
 #endif
 
 export module skl.abix.interface:discovery;

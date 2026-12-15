@@ -11,7 +11,7 @@ path = "modules/rcu.cppm"
 
 [build]
 include_dirs = ["../test-support/include"]
-sources = ["modules/*.cppm"]
+sources = ["modules/*.cppm", "src/*.cpp"]
 c_standard = "c23"
 
 [dependencies]

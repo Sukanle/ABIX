@@ -8,7 +8,6 @@ standard = "c++23"
 
 [build]
 cxx_runtime = { shared = "self-contained" }
-ldflags = ["-Wl,-Bsymbolic"]
 sources = ["runtime_dso_a.cpp"]
 
 [targets.runtime_dso_a]
@@ -20,3 +19,6 @@ abix.abix = { path = "../../abix" }
 abix.state = { path = "../../state" }
 abix.runtime-capi = { path = "../../runtime-capi" }
 mics.utils = { path = "../../../MICS/packages/utils" }
+
+[target.linux.build]
+ldflags = ["-Wl,-Bsymbolic"]

@@ -24,6 +24,9 @@ module;
 #if defined(_WIN32)
 #  include <windows.h>
 #  undef ERROR
+#elif defined(__APPLE__)
+#  include <mach-o/dyld.h>
+#  include <unistd.h>
 #else
 #  include <unistd.h>
 #endif

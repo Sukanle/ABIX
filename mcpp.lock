@@ -23,6 +23,12 @@ version = "0.28.1"
 source  = "index+mcpplibs@0.28.1"
 hash    = "fnv1a:93cb7c33502f4a3d"
 
+[package."openkal-macos"]
+namespace = "mcpplibs"
+version = "0.25.1"
+source  = "index+mcpplibs@0.25.1"
+hash    = "fnv1a:26e3b9a80f3bf423"
+
 [package."os"]
 namespace = "mcpplibs"
 version = "0.4.14"

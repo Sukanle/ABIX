@@ -43,6 +43,7 @@ using skl::abix::dll::Object;
 import skl.abix.utils;
 using skl::abix::utils::inc_acq_rel;
 using skl::abix::utils::load_acquire;
+using skl::abix::utils::load_relaxed;
 using skl::abix::utils::store_relaxed;
 using skl::abix::utils::store_release;
 #endif

@@ -324,10 +324,7 @@ private:
     size_t _depth = 0;
 };
 
-inline GuardLedger &guard_ledger() noexcept {
-    static thread_local GuardLedger ledger;
-    return ledger;
-}
+GuardLedger &guard_ledger() noexcept;
 
 }   // namespace detail
 
