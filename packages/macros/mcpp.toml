@@ -10,7 +10,9 @@ sources = ["src/anchor.c"]
 include_dirs = ["include"]
 c_standard = "c23"
 
+# Header-only package: keep the anchor as a static target. A shared target
+# named `macros` collides with skl.mics' `macros` target in mcpp's generated
+# `obj/macros.exports.gen`, which can leave this DLL with MICS' `*skl*`
+# export pattern and no exported symbols on Windows.
 [targets.macros]
-kind = "shared"
-exports = ["*abix*"]
-windows_auto_export = true
+kind = "lib"
