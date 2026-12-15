@@ -127,26 +127,28 @@ jobs:
             - name: Test
               shell: pwsh
               run: |
-                  mcpp test --workspace --no-run
-                  # Windows has no run path, and mcpp does not stage workspace
-                  # DLLs beside test binaries. Link each configuration's own
-                  # output DLLs into its test directories so the loaded DLLs
-                  # match the feature set each test binary was linked against.
-                  Get-ChildItem target\x86_64-windows-msvc -Directory | ForEach-Object {
-                    $root = Join-Path $_.FullName 'bin'
-                    if (-not (Test-Path $root)) { return }
-                    $dlls = Get-ChildItem $root -Filter *.dll
-                    $exeDirs = Get-ChildItem $root -Recurse -Filter *.exe |
-                      Select-Object -ExpandProperty DirectoryName -Unique
-                    Write-Host "STAGE ${root}: $($dlls.Count) dlls -> $($exeDirs.Count) exe dirs"
-                    foreach ($dir in $exeDirs) {
-                      foreach ($dll in $dlls) {
-                        $dest = Join-Path $dir $dll.Name
-                        if (-not (Test-Path $dest)) {
-                          New-Item -ItemType HardLink -Path $dest -Target $dll.FullName | Out-Null
-                        }
-                      }
-                    }
+                  # Windows has no run path. Put the default feature graph's
+                  # output directory on PATH for the test processes, and give
+                  # the rcu_stats test its own stats-enabled copy of the state
+                  # DLL (the loader searches the executable directory first).
+                  $bins = Get-ChildItem target\x86_64-windows-msvc -Directory |
+                      ForEach-Object { Join-Path $_.FullName 'bin' } |
+                      Where-Object { Test-Path $_ }
+                  $defaultBin = $bins | Sort-Object {
+                      (Get-ChildItem $_ -Filter *.dll).Count
+                  } -Descending | Select-Object -First 1
+                  $statsBin = $bins | Where-Object {
+                      $_ -ne $defaultBin -and (Test-Path (Join-Path $_ 'abix_state.dll'))
+                  } | Select-Object -First 1
+                  if ($defaultBin) {
+                    $env:PATH = "$defaultBin;$env:PATH"
+                  }
+                  if ($statsBin) {
+                    $statsDir = Join-Path $defaultBin 'rcu_stats'
+                    New-Item -ItemType Directory -Force -Path $statsDir | Out-Null
+                    $dest = Join-Path $statsDir 'abix_state.dll'
+                    if (Test-Path $dest) { Remove-Item $dest -Force }
+                    New-Item -ItemType HardLink -Path $dest -Target (Join-Path $statsBin 'abix_state.dll') | Out-Null
                   }
                   mcpp test --workspace
 
