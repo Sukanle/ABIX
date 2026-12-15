@@ -16,7 +16,7 @@ defines = ["ABIX_BINARY_BUILDING=1"]
 abix.macros = { path = "../macros" }
 abix.cabi = { path = "../cabi" }
 abix.binary = { path = "../binary" }
-skl.mics.workspace = true
+skl.mics = "0.1.2"
 
 
 [test]

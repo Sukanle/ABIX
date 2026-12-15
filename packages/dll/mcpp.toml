@@ -27,7 +27,7 @@ abix.runtime = { path = "../runtime" }
 abix.loader = { path = "../loader" }
 abix.loader-capi = { path = "../loader-capi" }
 abix.rcu = { path = "../rcu" }
-skl.mics.workspace = true
+skl.mics = "0.1.2"
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

@@ -26,7 +26,7 @@ abix.utils = { path = "../utils" }
 abix.error = { path = "../error" }
 abix.model = { path = "../model" }
 abix.dll = { path = "../dll" }
-skl.mics.workspace = true
+skl.mics = "0.1.2"
 
 [dev-dependencies]
 abix.std = { path = "../std" }

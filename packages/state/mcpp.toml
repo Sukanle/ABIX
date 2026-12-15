@@ -24,7 +24,7 @@ abix.utils-core = { path = "../utils-core" }
 abix.cabi = { path = "../cabi" }
 abix.macros = { path = "../macros" }
 abix.config = { path = "../config" }
-skl.mics.workspace = true
+skl.mics = "0.1.2"
 
 [dev-dependencies]
 mcpplibs.mtest = "0.11.3"

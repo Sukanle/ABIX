@@ -17,7 +17,7 @@ cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
 [dependencies]
 abix.abix = { path = "../../abix" }
 abix.state = { path = "../../state" }
-skl.mics.workspace = true
+skl.mics = "0.1.2"
 
 [target.linux.build]
 ldflags = ["-Wl,-Bsymbolic"]

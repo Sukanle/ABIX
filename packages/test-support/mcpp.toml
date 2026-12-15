@@ -13,7 +13,7 @@ path = "modules/support.cppm"
 sources = ["modules/*.cppm"]
 
 [dependencies]
-skl.mics.workspace = true
+skl.mics = "0.1.2"
 mcpplibs.mtest = "0.11.3"
 
 [targets.support]
