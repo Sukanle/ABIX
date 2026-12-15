@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "config"
 version = "0.7.0"
 description = "ABIX compile-time configuration constants"

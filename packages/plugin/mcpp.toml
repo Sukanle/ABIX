@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "plugin"
 version = "0.7.0"
 description = "ABIX plugin manifest, dependency graph, static registry and transactional reload"
@@ -15,11 +15,11 @@ include_dirs = ["include"]
 c_standard = "c23"
 
 [dependencies]
-abix.cabi = { path = "../cabi" }
-abix.error = { path = "../error" }
-abix.loader = { path = "../loader" }
-abix.dll = { path = "../dll" }
-abix.utils = { path = "../utils" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.error = { path = "../error" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.dll = { path = "../dll" }
+skl.abix.utils = { path = "../utils" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

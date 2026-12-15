@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "interface"
 version = "0.7.0"
 description = "ABIX non-intrusive interface layer"
@@ -17,19 +17,19 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.proxy = { path = "../proxy" }
-abix.runtime-capi = { path = "../runtime-capi" }
-abix.config = { path = "../config" }
-abix.cabi = { path = "../cabi" }
-abix.state = { path = "../state" }
-abix.utils = { path = "../utils" }
-abix.error = { path = "../error" }
-abix.model = { path = "../model" }
-abix.dll = { path = "../dll" }
+skl.abix.proxy = { path = "../proxy" }
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+skl.abix.config = { path = "../config" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.state = { path = "../state" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.error = { path = "../error" }
+skl.abix.model = { path = "../model" }
+skl.abix.dll = { path = "../dll" }
 skl.mics = "0.1.2"
 
 [dev-dependencies]
-abix.std = { path = "../std" }
+skl.abix.std = { path = "../std" }
 abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 
@@ -39,4 +39,4 @@ exports = ["*skl*"]
 windows_auto_export = true
 
 [test]
-discover = ["tests/**/*.cpp", "tests/**/*.c"]
+discover = ["tests/**/*.cpp", "tests/**/*.c", "!tests/bench/**"]

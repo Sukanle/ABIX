@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "runtime-capi"
 version = "0.7.0"
 description = "ABIX runtime search and slot-pool C ABI"
@@ -16,11 +16,11 @@ c_standard = "c23"
 defines = ["ABIX_RUNTIME_BUILDING=1"]
 
 [dependencies]
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
-abix.config = { path = "../config" }
-abix.utils = { path = "../utils" }
-abix.state = { path = "../state" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.config = { path = "../config" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.state = { path = "../state" }
 skl.mics = "0.1.2"
 
 # Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)

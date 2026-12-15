@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl"
 name = "abix"
 version = "0.7.0"
 description = "ABIX umbrella module"
@@ -15,23 +15,23 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.proxy = { path = "../proxy" }
-abix.runtime-capi = { path = "../runtime-capi" }
-abix.state = { path = "../state" }
-abix.utils = { path = "../utils" }
-abix.config = { path = "../config" }
-abix.error = { path = "../error" }
-abix.std = { path = "../std" }
-abix.model = { path = "../model" }
-abix.metadata = { path = "../metadata" }
-abix.runtime = { path = "../runtime" }
-abix.rcu = { path = "../rcu" }
-abix.lifetime = { path = "../lifetime" }
-abix.loader = { path = "../loader" }
-abix.dll = { path = "../dll" }
-abix.interface = { path = "../interface" }
-abix.bridge = { path = "../bridge" }
-abix.binary = { path = "../binary" }
+skl.abix.proxy = { path = "../proxy" }
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+skl.abix.state = { path = "../state" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.config = { path = "../config" }
+skl.abix.error = { path = "../error" }
+skl.abix.std = { path = "../std" }
+skl.abix.model = { path = "../model" }
+skl.abix.metadata = { path = "../metadata" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.rcu = { path = "../rcu" }
+skl.abix.lifetime = { path = "../lifetime" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.dll = { path = "../dll" }
+skl.abix.interface = { path = "../interface" }
+skl.abix.bridge = { path = "../bridge" }
+skl.abix.binary = { path = "../binary" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

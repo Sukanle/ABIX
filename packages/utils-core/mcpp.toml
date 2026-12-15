@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "utils-core"
 version = "0.7.0"
 description = "ABIX stateless utility primitives"
@@ -15,8 +15,8 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

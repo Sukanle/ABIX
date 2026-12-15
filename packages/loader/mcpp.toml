@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "loader"
 version = "0.7.0"
 description = "ABIX OS module loader"
@@ -15,8 +15,8 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.error = { path = "../error" }
-abix.utils-core = { path = "../utils-core" }
+skl.abix.error = { path = "../error" }
+skl.abix.utils-core = { path = "../utils-core" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

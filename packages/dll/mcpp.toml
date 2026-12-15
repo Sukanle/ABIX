@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "dll"
 version = "0.7.0"
 description = "ABIX dynamic library loader and function binding"
@@ -16,17 +16,17 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.proxy = { path = "../proxy" }
-abix.runtime-capi = { path = "../runtime-capi" }
-abix.state = { path = "../state" }
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
-abix.utils = { path = "../utils" }
-abix.error = { path = "../error" }
-abix.runtime = { path = "../runtime" }
-abix.loader = { path = "../loader" }
-abix.loader-capi = { path = "../loader-capi" }
-abix.rcu = { path = "../rcu" }
+skl.abix.proxy = { path = "../proxy" }
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+skl.abix.state = { path = "../state" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.error = { path = "../error" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.loader-capi = { path = "../loader-capi" }
+skl.abix.rcu = { path = "../rcu" }
 skl.mics = "0.1.2"
 
 [dev-dependencies]
@@ -37,3 +37,6 @@ mcpplibs.mtest = "0.11.3"
 kind = "shared"
 exports = ["*skl*"]
 windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "!tests/bench/**"]

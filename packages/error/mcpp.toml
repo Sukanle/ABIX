@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "error"
 version = "0.7.0"
 description = "ABIX error and status model"
@@ -14,8 +14,8 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
 
 [dev-dependencies]
 mcpplibs.mtest = "0.11.3"

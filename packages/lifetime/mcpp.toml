@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "lifetime"
 version = "0.7.0"
 description = "ABIX lifetime policies"
@@ -14,9 +14,9 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.state = { path = "../state" }
-abix.utils = { path = "../utils" }
-abix.rcu = { path = "../rcu" }
+skl.abix.state = { path = "../state" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.rcu = { path = "../rcu" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

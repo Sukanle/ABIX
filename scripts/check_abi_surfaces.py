@@ -82,9 +82,11 @@ def read_export_list(path: Path) -> set[str]:
 
 
 def logical_name(name: str) -> str:
-    """Map a consumer copy (libabix_interface.so) back to its artifact name."""
+    """Map a consumer copy (libskl_abix_interface.so) back to its artifact name."""
     if name.startswith("libabix_test_plugin_"):
         return name
+    if name.startswith("libskl_abix_"):
+        return "lib" + name[len("libskl_abix_") :]
     if name.startswith("libabix_"):
         return "lib" + name[len("libabix_") :]
     return name

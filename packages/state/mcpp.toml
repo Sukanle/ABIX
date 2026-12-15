@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "state"
 version = "0.7.0"
 description = "ABIX process-wide state: allocator and RCU domain"
@@ -20,10 +20,10 @@ defines = [
 ]
 
 [dependencies]
-abix.utils-core = { path = "../utils-core" }
-abix.cabi = { path = "../cabi" }
-abix.macros = { path = "../macros" }
-abix.config = { path = "../config" }
+skl.abix.utils-core = { path = "../utils-core" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.config = { path = "../config" }
 skl.mics = "0.1.2"
 
 [dev-dependencies]

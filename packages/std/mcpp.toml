@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "std"
 version = "0.7.0"
 description = "ABIX freestanding data types"
@@ -15,9 +15,9 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
-abix.utils = { path = "../utils" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.utils = { path = "../utils" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }
@@ -29,4 +29,4 @@ exports = ["*skl*"]
 windows_auto_export = true
 
 [test]
-discover = ["tests/**/*.cpp", "tests/**/*.c"]
+discover = ["tests/**/*.cpp", "tests/**/*.c", "!tests/bench/**"]

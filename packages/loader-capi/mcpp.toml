@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "loader-capi"
 version = "0.7.0"
 description = "ABIX loader C ABI: OS modules, backends, resolvers and integrity"
@@ -13,13 +13,13 @@ c_standard = "c23"
 defines = ["ABIX_LOADER_BUILDING=1"]
 
 [dependencies]
-abix.cabi = { path = "../cabi" }
-abix.loader = { path = "../loader" }
-abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.macros = { path = "../macros" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }
-abix.error = { path = "../error" }
+skl.abix.error = { path = "../error" }
 mcpplibs.mtest = "0.11.3"
 
 [test]

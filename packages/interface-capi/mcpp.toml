@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "interface-capi"
 version = "0.7.0"
 description = "ABIX Interface lifecycle C ABI"
@@ -13,16 +13,16 @@ c_standard = "c23"
 defines = ["ABIX_INTERFACE_BUILDING=1"]
 
 [dependencies]
-abix.cabi = { path = "../cabi" }
-abix.interface = { path = "../interface" }
-abix.error = { path = "../error" }
-abix.loader = { path = "../loader" }
-abix.runtime = { path = "../runtime" }
-abix.utils = { path = "../utils" }
-abix.state = { path = "../state" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.interface = { path = "../interface" }
+skl.abix.error = { path = "../error" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.state = { path = "../state" }
 
 [dev-dependencies]
-abix.dll = { path = "../dll" }
+skl.abix.dll = { path = "../dll" }
 abix.test.support = { path = "../test-support" }
 abix.test.plugin.interface_dll = { path = "../plugins/interface_dll" }
 mcpplibs.mtest = "0.11.3"

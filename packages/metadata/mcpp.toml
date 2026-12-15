@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "metadata"
 version = "0.7.0"
 description = "ABIX metadata descriptors"
@@ -14,8 +14,8 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.model = { path = "../model" }
-abix.config = { path = "../config" }
+skl.abix.model = { path = "../model" }
+skl.abix.config = { path = "../config" }
 
 [dev-dependencies]
 mcpplibs.mtest = "0.11.3"

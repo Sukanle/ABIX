@@ -13,8 +13,8 @@ path = "lib.cppm"
 sources = ["lib.cppm"]
 
 [dependencies]
-abix.rcu = { path = "../rcu" }
-abix.state = { path = "../state", features = ["stats"] }
+skl.abix.rcu = { path = "../rcu" }
+skl.abix.state = { path = "../state", features = ["stats"] }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

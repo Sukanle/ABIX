@@ -15,9 +15,9 @@ kind = "shared"
 cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
 
 [dependencies]
-abix.abix = { path = "../../abix" }
-abix.state = { path = "../../state" }
-abix.runtime-capi = { path = "../../runtime-capi" }
+"skl.abix" = { path = "../../abix" }
+skl.abix.state = { path = "../../state" }
+skl.abix.runtime-capi = { path = "../../runtime-capi" }
 skl.mics = "0.1.2"
 
 [target.linux.build]

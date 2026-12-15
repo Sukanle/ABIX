@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "binary-capi"
 version = "0.7.0"
 description = "ABIX binary parser C ABI"
@@ -13,9 +13,9 @@ c_standard = "c23"
 defines = ["ABIX_BINARY_BUILDING=1"]
 
 [dependencies]
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
-abix.binary = { path = "../binary" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.binary = { path = "../binary" }
 skl.mics = "0.1.2"
 
 

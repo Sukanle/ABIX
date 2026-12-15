@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "bridge"
 version = "0.7.0"
 description = "ABIX MICS reflection bridge"
@@ -15,16 +15,16 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.runtime-capi = { path = "../runtime-capi" }
-abix.state = { path = "../state" }
-abix.cabi = { path = "../cabi" }
-abix.model = { path = "../model" }
-abix.runtime = { path = "../runtime" }
-abix.dll = { path = "../dll" }
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+skl.abix.state = { path = "../state" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.model = { path = "../model" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.dll = { path = "../dll" }
 skl.mics = "0.1.2"
 
 [dev-dependencies]
-abix.interface = { path = "../interface" }
+skl.abix.interface = { path = "../interface" }
 abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 

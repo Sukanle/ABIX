@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "utils"
 version = "0.7.0"
 description = "ABIX utility primitives"
@@ -16,10 +16,10 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.utils-core = { path = "../utils-core" }
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
-abix.state = { path = "../state" }
+skl.abix.utils-core = { path = "../utils-core" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
+skl.abix.state = { path = "../state" }
 skl.mics = "0.1.2"
 
 [dev-dependencies]
@@ -30,3 +30,6 @@ mcpplibs.mtest = "0.11.3"
 kind = "shared"
 exports = ["*skl*"]
 windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "!tests/bench/**"]

@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "model"
 version = "0.7.0"
 description = "ABIX ABI model"
@@ -14,8 +14,8 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-abix.utils = { path = "../utils" }
-abix.config = { path = "../config" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.config = { path = "../config" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

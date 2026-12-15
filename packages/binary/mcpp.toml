@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "binary"
 version = "0.7.0"
 description = "ABIX binary image parser"
@@ -15,8 +15,8 @@ sources = ["modules/*.cppm", "src/*.cpp"]
 c_standard = "c23"
 
 [dependencies]
-abix.macros = { path = "../macros" }
-abix.cabi = { path = "../cabi" }
+skl.abix.macros = { path = "../macros" }
+skl.abix.cabi = { path = "../cabi" }
 skl.mics = "0.1.2"
 
 [dev-dependencies]

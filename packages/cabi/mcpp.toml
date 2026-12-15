@@ -1,5 +1,5 @@
 [package]
-namespace = "abix"
+namespace = "skl.abix"
 name = "cabi"
 version = "0.7.0"
 description = "ABIX C ABI headers (C23)"
@@ -12,7 +12,7 @@ c_standard = "c23"
 
 [targets.cabi]
 kind = "shared"
-exports = ["*abix*"]
+exports = ["abix_*"]
 windows_auto_export = true
 
 [test]
