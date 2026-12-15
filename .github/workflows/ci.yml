@@ -127,30 +127,31 @@ jobs:
             - name: Test
               shell: pwsh
               run: |
-                  # Windows has no run path. Put the default feature graph's
-                  # output directory on PATH for the test processes, and give
-                  # the rcu_stats test its own stats-enabled copy of the state
-                  # DLL (the loader searches the executable directory first).
-                  $bins = Get-ChildItem target\x86_64-windows-msvc -Directory |
+                  # Windows has no run path. Put the selected output directory
+                  # on PATH for the test processes: the default graph for the
+                  # workspace suite, and the stats feature graph for the
+                  # rcu_stats member (whose state DLL must report stats on).
+                  $bins = @(Get-ChildItem target\x86_64-windows-msvc -Directory |
                       ForEach-Object { Join-Path $_.FullName 'bin' } |
-                      Where-Object { Test-Path $_ }
-                  $defaultBin = $bins | Sort-Object {
-                      (Get-ChildItem $_ -Filter *.dll).Count
-                  } -Descending | Select-Object -First 1
+                      Where-Object { Test-Path $_ })
+                  $defaultBin = $bins | Where-Object {
+                      Get-ChildItem $_ -Filter '*math_dll.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+                  } | Select-Object -First 1
+                  if (-not $defaultBin) {
+                    $defaultBin = $bins | Sort-Object {
+                        (Get-ChildItem $_ -Filter *.dll).Count
+                    } -Descending | Select-Object -First 1
+                  }
                   $statsBin = $bins | Where-Object {
                       $_ -ne $defaultBin -and (Test-Path (Join-Path $_ 'abix_state.dll'))
                   } | Select-Object -First 1
-                  if ($defaultBin) {
-                    $env:PATH = "$defaultBin;$env:PATH"
-                  }
+                  Write-Host "TEST BINS: default=${defaultBin} stats=${statsBin}"
+                  $env:PATH = "$defaultBin;$env:PATH"
+                  mcpp test --workspace --exclude rcu-stats
                   if ($statsBin) {
-                    $statsDir = Join-Path $defaultBin 'rcu_stats'
-                    New-Item -ItemType Directory -Force -Path $statsDir | Out-Null
-                    $dest = Join-Path $statsDir 'abix_state.dll'
-                    if (Test-Path $dest) { Remove-Item $dest -Force }
-                    New-Item -ItemType HardLink -Path $dest -Target (Join-Path $statsBin 'abix_state.dll') | Out-Null
+                    $env:PATH = "$statsBin;$defaultBin;$env:PATH"
                   }
-                  mcpp test --workspace
+                  mcpp test -p rcu-stats
 
             - name: Diagnose Windows test failures
               if: failure()
