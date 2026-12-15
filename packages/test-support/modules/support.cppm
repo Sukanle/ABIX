@@ -16,20 +16,6 @@
 
 module;
 #include <cstddef>
-#include <cstdio>
-#include <filesystem>
-#include <string>
-#include <system_error>
-#include <vector>
-#if defined(_WIN32)
-#  include <windows.h>
-#  undef ERROR
-#elif defined(__APPLE__)
-#  include <mach-o/dyld.h>
-#  include <unistd.h>
-#else
-#  include <unistd.h>
-#endif
 
 export module abix.test.support;
 
@@ -78,94 +64,11 @@ static_assert(offsetof(PlayerPublic, health) == 16, "PlayerPublic::health offset
 static_assert(offsetof(PlayerPublic, x) == 20, "PlayerPublic::x offset must be 20");
 static_assert(offsetof(PlayerPublic, y) == 24, "PlayerPublic::y offset must be 24");
 
-namespace detail {
-inline std::string plugin_suffix() {
-#if defined(_WIN32)
-    return ".dll";
-#elif defined(__APPLE__)
-    return ".dylib";
-#else
-    return ".so";
-#endif
-}
-
-inline std::string executable_path() {
-#if defined(_WIN32)
-    std::vector<char> buffer(1'024);
-    DWORD length = GetModuleFileNameA(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    return length == 0 ? std::string{} : std::string(buffer.data(), length);
-#elif defined(__APPLE__)
-    uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::vector<char> buffer(size);
-    _NSGetExecutablePath(buffer.data(), &size);
-    return std::string(buffer.data());
-#else
-    size_t size = 256;
-    for (;;) {
-        std::vector<char> buffer(size);
-        const ssize_t length = readlink("/proc/self/exe", buffer.data(), size);
-        if (length < 0) return {};
-        if (static_cast<size_t>(length) < size) return std::string(buffer.data(), static_cast<size_t>(length));
-        size *= 2;
-    }
-#endif
-}
-}   // namespace detail
-
-inline bool file_exists(std::string_view path) {
-    const std::string text(path);
-    FILE *file = std::fopen(text.c_str(), "rb");
-    if (file == nullptr) return false;
-    std::fclose(file);
-    return true;
-}
-
-inline const char *hot_name(int index) {
-    static char buffer[16];
-    const auto out = std::format_to_n(buffer, sizeof(buffer) - 1, "h_{:02d}", index);
-    *out.out = '\0';
-    return buffer;
-}
-
-inline const char *cold_name(int index) {
-    static char buffer[16];
-    const auto out = std::format_to_n(buffer, sizeof(buffer) - 1, "e_{:04d}", index);
-    *out.out = '\0';
-    return buffer;
-}
-
-inline double ns() {
-    using namespace std::chrono;
-    return duration<double, std::nano>(steady_clock::now().time_since_epoch()).count();
-}
-
-// Locates a plugin built as an mcpp shared target. Tests run from
-// target/<triple>/<hash>/bin/<package>/..., while plugins land in
-// target/<triple>/<hash>/bin/lib<name>.so (or a per-target directory).
-inline std::string dll_path(std::string_view name) {
-    const std::string suffix = detail::plugin_suffix();
-    const std::filesystem::path executable = detail::executable_path();
-    std::filesystem::path directory = executable.parent_path();
-    for (int depth = 0; depth < 8 && !directory.empty(); ++depth) {
-        const std::string lib_name = "lib" + std::string(name) + suffix;
-        const std::string plain_name = std::string(name) + suffix;
-        const std::filesystem::path candidates[] = {
-            directory / lib_name,
-            directory / ("libabix_test_plugin_" + std::string(name) + suffix),
-            directory / plain_name,
-            directory / "lib" / lib_name,
-            directory / std::string(name) / lib_name,
-            directory / "bin" / lib_name,
-        };
-        for (const auto &candidate : candidates) {
-            std::error_code error;
-            if (std::filesystem::exists(candidate, error)) return candidate.string();
-        }
-        directory = directory.parent_path();
-    }
-    return (executable.parent_path() / ("lib" + std::string(name) + suffix)).string();
-}
+bool file_exists(std::string_view path);
+const char *hot_name(int index);
+const char *cold_name(int index);
+double ns();
+std::string dll_path(std::string_view name);
 
 // The object type is a template parameter so this header can stay free of the
 // dll module and be used by any package's tests.

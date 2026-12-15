@@ -10,7 +10,7 @@ standard = "c++23"
 path = "modules/support.cppm"
 
 [build]
-sources = ["modules/*.cppm"]
+sources = ["modules/*.cppm", "src/*.cpp"]
 
 [dependencies]
 skl.mics = "0.1.2"

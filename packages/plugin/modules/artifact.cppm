@@ -25,7 +25,6 @@
 
 module;
 #include "SKL/ABIX/Macros.h"
-#include <cstdio>
 
 export module skl.abix.plugin:artifact;
 import std.compat;
@@ -227,31 +226,7 @@ inline bool table_size_matches(const DirectoryEntry &entry) noexcept {
     return PluginError::OK;
 }
 
-[[nodiscard]] inline PluginError read_plugin_policy_file(const char *path, PluginPolicy &out) {
-    out = {};
-    if (path == nullptr || path[0] == '\0') return PluginError::INVALID_MANIFEST;
-    FILE *file = fopen(path, "rb");
-    if (file == nullptr) return PluginError::MANIFEST_MISSING;
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
-        return PluginError::PREPARE_FAILED;
-    }
-    const long length = ftell(file);
-    if (length < 0 || fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
-        return PluginError::PREPARE_FAILED;
-    }
-    try {
-        std::vector<uint8_t> bytes(static_cast<size_t>(length));
-        const size_t read = bytes.empty() ? 0 : fread(bytes.data(), 1, bytes.size(), file);
-        fclose(file);
-        if (read != bytes.size()) return PluginError::PREPARE_FAILED;
-        return read_plugin_policy(bytes.data(), bytes.size(), out);
-    } catch (...) {
-        fclose(file);
-        return PluginError::PREPARE_FAILED;
-    }
-}
+[[nodiscard]] PluginError read_plugin_policy_file(const char *path, PluginPolicy &out);
 
 // Offline fallback: the `[plugin]` block of the `.abix.meta` text mirror. The
 // parser is deliberately narrow (quoted strings, the six known keys) and fails
@@ -369,31 +344,7 @@ inline bool table_size_matches(const DirectoryEntry &entry) noexcept {
     return PluginError::OK;
 }
 
-[[nodiscard]] inline PluginError read_plugin_policy_meta_file(const char *path, PluginPolicy &out) {
-    out = {};
-    if (path == nullptr || path[0] == '\0') return PluginError::INVALID_MANIFEST;
-    FILE *file = fopen(path, "rb");
-    if (file == nullptr) return PluginError::MANIFEST_MISSING;
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
-        return PluginError::PREPARE_FAILED;
-    }
-    const long length = ftell(file);
-    if (length < 0 || fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
-        return PluginError::PREPARE_FAILED;
-    }
-    try {
-        std::string text(static_cast<size_t>(length), '\0');
-        const size_t read = text.empty() ? 0 : fread(text.data(), 1, text.size(), file);
-        fclose(file);
-        if (read != text.size()) return PluginError::PREPARE_FAILED;
-        return read_plugin_policy_text(text.data(), text.size(), out);
-    } catch (...) {
-        fclose(file);
-        return PluginError::PREPARE_FAILED;
-    }
-}
+[[nodiscard]] PluginError read_plugin_policy_meta_file(const char *path, PluginPolicy &out);
 
 // Maps the policy's loader string to the uint32_t id the host registers its
 // backend under (`abix_loader_id_from_name` / `loader::id_from_name`).

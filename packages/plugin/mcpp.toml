@@ -10,7 +10,7 @@ standard = "c++23"
 path = "modules/plugin.cppm"
 
 [build]
-sources = ["modules/*.cppm"]
+sources = ["modules/*.cppm", "src/*.cpp"]
 include_dirs = ["include"]
 c_standard = "c23"
 
