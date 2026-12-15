@@ -19,6 +19,7 @@
 ### Changed
 
 - `LoadOptions` still uses the extensible 0.6.0 layout, but the reserved loader fields are now interpreted; `load_options()` returns the canonical snapshot used by `reload()`.
+- MICS is consumed as the `skl.mics` 0.1.2 package from the mcpp index instead of a git submodule; local MICS development requires an explicit path override in `[workspace.dependencies]`.
 - The package version is `0.7.0` across the workspace, and the `abix.plugin` package ships with this release. `SKL_ABIX_PROJECT_VERSION` is `700000`.
 - Documentation now records the loader threat model, the `hash != encryption != signature` boundary, the plugin graph lifecycle and the macOS/Windows support state.
 
