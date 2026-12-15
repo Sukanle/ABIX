@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-23-00599C.svg" alt="C++23 modules">
   <img src="https://img.shields.io/badge/build-mcpp-4C8C4A.svg" alt="Built with mcpp">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.6.0-orange.svg" alt="Status: 0.6.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.7.0-orange.svg" alt="Status: 0.7.0 (unstable)">
 </p>
 
 <p align="center">
@@ -321,7 +321,7 @@ The core architectural rule:
 
 > **There should be one source of ABI truth.** The runtime may use a projection of the ABI model, but must not independently redefine ABI semantics.
 
-The mcpp branch keeps one process-wide state owner and four stable C ABI libraries:
+The current workspace keeps one process-wide state owner and five stable C ABI libraries:
 
 | C ABI artifact         | Package               | Owns                                                            |
 | ---------------------- | --------------------- | --------------------------------------------------------------- |
@@ -329,6 +329,7 @@ The mcpp branch keeps one process-wide state owner and four stable C ABI librari
 | `libruntime-capi.so`   | `abix.runtime-capi`   | hash-index build/lookup and the slot pool                       |
 | `libinterface-capi.so` | `abix.interface-capi` | interface catalog, lease and discovery                          |
 | `libbinary-capi.so`    | `abix.binary-capi`    | ELF / Mach-O / PE parser                                        |
+| `libloader-capi.so`    | `abix.loader-capi`    | OS module loader, backends, resolvers and integrity providers   |
 
 The C++ layer is a set of per-domain modules, not a second ABI: `abix.rcu` is a stateless `DomainProxy` handle, `abix.proxy` owns the pure View/Ref/Proxy and `find_expected` layer, and `abix.utils-core`/`abix.utils` separate stateless primitives from allocator-aware helpers. Types, templates and `constexpr` identities stay in modules; only the C ABI libraries cross a stable binary boundary. The AMC toolchain owns the `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` artifact libraries, so every AMC consumer shares exactly one `.abix` / Metadata Region parser.
 
@@ -388,7 +389,7 @@ For details see [docs/ecosystem/ecosystem.md](docs/ecosystem/ecosystem.md). For 
 ## Project Structure
 
 ```text
-ABIX (mcpp branch)
+ABIX (mcpp workspace)
 ├── packages/              C++23 module packages
 │   ├── cabi/              C23 C ABI headers
 │   ├── macros/            macro-only header
@@ -402,6 +403,8 @@ ABIX (mcpp branch)
 │   ├── model/             ABI model and canonical encodings
 │   ├── metadata/          metadata descriptors and registries
 │   ├── loader/            OS module loader
+│   ├── loader-capi/       loader, backend, resolver and integrity C ABI
+│   ├── plugin/            plugin manifest, dependency graph and transactional reload
 │   ├── lifetime/          lifetime policies
 │   ├── runtime/           runtime types and C++ wrappers
 │   ├── runtime-capi/      hash-index / lookup / slot-pool C ABI
@@ -470,7 +473,7 @@ This is ABIX's **no-extra-overhead / explicit-control-flow contract**: runtime f
 
 Set `ABIX_RUNTIME_NO_EXCEPTIONS=OFF` or `ABIX_RUNTIME_NO_RTTI=OFF` only when debugging or integrating a toolchain that requires those features; doing so intentionally weakens the ABIX runtime contract.
 
-### Package composition on the mcpp branch
+### Package composition
 
 ABIX is a workspace of C++23 module packages. A host links the modules it needs plus the C ABI libraries that own process state:
 
@@ -525,7 +528,7 @@ The `contract` package is gone; its types and tests moved into `abix.proxy`. Exi
 
 `RcuSlot` needs the RCU domain at link time; link `abix.state` (or use the umbrella). The other policies need no runtime state. `abix.dll` keeps the RCU-protected `dll::Object` / `dll::Function` semantics.
 
-> **Migration note:** the mcpp branch replaced the CMake target names with packages. `ABIX::runtime` / `libabix-runtime-rcu` / `libabix-runtime-pool` / `libabix-runtime-search` / `libabix-interface-abi` are historical; use `abix.state`, `abix.runtime-capi`, `abix.interface-capi` and `abix.binary-capi`. The `main` branch keeps the CMake package.
+> **Migration note:** the current workspace replaced the CMake target names with packages. `ABIX::runtime` / `libabix-runtime-rcu` / `libabix-runtime-pool` / `libabix-runtime-search` / `libabix-interface-abi` are historical; use `abix.state`, `abix.runtime-capi`, `abix.interface-capi`, `abix.binary-capi` and `abix.loader-capi`. The `v0.6.0` tag keeps the CMake package.
 
 ### Try it
 
@@ -600,7 +603,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 
 ## Current Status
 
-**ABIX 0.6.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
+**ABIX 0.7.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
 
 - **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` reader/writer (packed format version `400000`, CLE v2).
 - **ABI workflow**: inspection, query, context, diff, compatibility classification, verification, adapter generation and `.abic.toml` configuration.
@@ -611,7 +614,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.6.0` is the super-refactor release: it moves slow paths into versioned C ABI libraries, organizes the C surface under `SKL/ABIX/CABI/`, resets the internal ABI versions and keeps the hot paths module-based. On the `mcpp` branch the runtime is packaged as `abix.state` (allocator + RCU), `abix.runtime-capi` (hash-index/lookup/slot pool), `abix.interface-capi` and `abix.binary-capi`; the C++ layer is a stateless per-domain module set (`abix.rcu`, `abix.proxy`, `abix.runtime`, `abix.interface`). The `Function::call` / `LockGuard` fast paths remain inline. The `.abix` container remains `400000`; the runtime and table/manifest ABI versions are packed and require a rebuild. `ABIX 0.7.0` is additive: third-party loader backend, custom images, integrity and the plugin graph (manifest / static registry / transactional reload).
+`ABIX 0.7.0` is the loader-and-plugin release, additive on 0.6.0. It adds the C ABI loader (`abix_module_open` / `abix_module_symbol` / `abix_module_close` and `abix.loader-capi`), third-party loader backends, resolvers and integrity providers, custom and encrypted images with RCU-safe unmap and detached signature verification, and the plugin graph (manifest, dependency resolution, static registry, transactional reload and graph diff). The repository ships the C++23 `mcpp` module workspace: `abix.state` (allocator + RCU), `abix.runtime-capi`, `abix.interface-capi`, `abix.binary-capi`, `abix.loader-capi`, `abix.plugin`, and the stateless per-domain C++ module set (`abix.rcu`, `abix.proxy`, `abix.runtime`, `abix.interface`). The `Function::call` / `LockGuard` fast paths remain inline. Linux, macOS (verified on real Apple Silicon) and Windows (MSYS2 UCRT64) are supported. The `.abix` container remains `400000`; the 0.6.0 runtime/table/manifest layouts, sonames and hot paths are unchanged.
 
 Current focus:
 
@@ -637,8 +640,8 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.3.0 — Ecosystem** (AMC split into an independent project, Interface devirtualization, LSP, package management; advanced MCP/agent tools under discussion)
 - **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (RCU layout validation and caller-scoped call batches)
 - **ABIX 0.5.0 — Loader API cleanup and raw mode** (released; `Status` + `LoadOptions`, `find_symbol`, `resolve_raw`, explicit contract / raw / automatic modes)
-- **ABIX 0.6.0 — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset** (current; CABI organization, `abix.state` / `*-capi` packages on mcpp, P1 handles, `LoadOptions` layout, MICS 0.6.0 baseline)
-- **ABIX 0.7.0 — Third-party loader backend, custom images and plugin graph** (planned; additive on 0.6.0; the `mcpp` branch merges into `devel` for this release)
+- **ABIX 0.6.0 — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset** (released; CABI organization, `abix.state` / `*-capi` packages on mcpp, P1 handles, `LoadOptions` layout, MICS 0.6.0 baseline)
+- **ABIX 0.7.0 — Third-party loader backend, custom images and plugin graph** (current; released; additive on 0.6.0; loader C ABI, custom images and integrity, plugin graph; mcpp C++23 workspace on Linux, macOS and Windows)
 
 ```mermaid
 graph LR

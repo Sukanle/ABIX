@@ -4,7 +4,7 @@
 
 ## Foundation — ABIX 0.1.0 (released, self-hosting and toolchain)
 
-**Platform support:** Linux and macOS are supported today. Windows is **not available yet** — the PE/CRT paths, cross-DLL behaviour and platform-consistency tests are still being validated.
+**Platform support:** Linux, macOS (including Apple Silicon) and Windows (MSYS2 UCRT64) are supported.
 
 Established and maintained:
 

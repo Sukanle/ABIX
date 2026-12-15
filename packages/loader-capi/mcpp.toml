@@ -1,7 +1,7 @@
 [package]
 namespace = "abix"
 name = "loader-capi"
-version = "0.6.0"
+version = "0.7.0"
 description = "ABIX loader C ABI: OS modules, backends, resolvers and integrity"
 license = "Apache-2.0"
 standard = "c++23"

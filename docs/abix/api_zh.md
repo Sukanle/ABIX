@@ -351,7 +351,7 @@ Size 报告（Release，x86-64，当前主机）：
 | `libstate.so`        |            — |      — |             — |       — |
 | `libruntime-capi.so` |            — |      — |             — |       — |
 
-当前 mcpp 分支在 CI 中跟踪 freestanding size 与 ABI closure；旧的 CMake size probe 属于 `main` 分支。
+当前 mcpp 工作区在 CI 中跟踪 freestanding size 与 ABI closure；旧的 CMake size probe 属于 v0.6.0 线。
 
 ## 4. `SKL/ABIX/DLL/Object.h` — DLL 模块包装器
 

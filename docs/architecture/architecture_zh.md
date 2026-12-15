@@ -64,7 +64,7 @@ sequenceDiagram
 
 > 运行时虽然可以使用 ABI 模型的**投影版本**，但绝不得自行重新定义 ABI 的语义。
 
-所有消费者都基于同一模型运行。在 `mcpp` 分支中，ABIX 由一组 C++23 模块包以及四个稳定的 C ABI 库组成。各组件的职责被明确划分：无状态的 C++ 层会根据不同消费者进行独立编译，不会存在进程级 singleton。AMC 仓库负责管理自身的目标文件库，并在其所有工具之间仅共享一个解析器：
+所有消费者都基于同一模型运行。在当前工作区中，ABIX 由一组 C++23 模块包以及五个稳定的 C ABI 库组成。各组件的职责被明确划分：无状态的 C++ 层会根据不同消费者进行独立编译，不会存在进程级 singleton。AMC 仓库负责管理自身的目标文件库，并在其所有工具之间仅共享一个解析器：
 
 | Artifact / package                             | 负责方 | 职责                                                                       |
 | ---------------------------------------------- | ------ | -------------------------------------------------------------------------- |
@@ -72,6 +72,7 @@ sequenceDiagram
 | `libruntime-capi.so` / `abix.runtime-capi`     | ABIX   | hash-index 的构建与查询功能，以及 slot pool 管理                           |
 | `libinterface-capi.so` / `abix.interface-capi` | ABIX   | interface catalog 管理、lease 机制以及 discovery 功能                      |
 | `libbinary-capi.so` / `abix.binary-capi`       | ABIX   | ELF / Mach-O / PE 格式解析器                                               |
+| `libloader-capi.so` / `abix.loader-capi`       | ABIX   | OS 加载器、loader 后端、resolver 与完整性提供者                            |
 | `abix.rcu`                                     | ABIX   | 无状态的 `DomainProxy` / `DomainGuard` C++ handle 处理                     |
 | `abix.proxy`                                   | ABIX   | 无状态的 `View` / `Ref` / `Proxy` / `find_expected` 层                     |
 | `libabix-format`                               | AMC    | `.abix` v4 的读写操作、hashing、canonical form 转换，以及 ELF 文件读取功能 |
@@ -121,9 +122,10 @@ graph LR
 ## 代码库结构
 
 ```text
-ABIX (mcpp branch)
+ABIX (mcpp workspace)
 ├── packages/     C++23 module packages (cabi, macros, utils-core, utils, state, rcu, runtime,
-│                 runtime-capi, interface, interface-capi, binary, binary-capi, proxy, dll, ...)
+│                 runtime-capi, interface, interface-capi, binary, binary-capi, loader,
+│                 loader-capi, plugin, proxy, dll, ...)
 ├── docs/         specification, guides, API and architecture
 ├── scripts/      ABI surface checks and utilities
 ├── memory/       migration notes

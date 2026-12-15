@@ -1,6 +1,6 @@
-# C++23 modules on the mcpp branch
+# C++23 modules
 
-The `mcpp` branch builds ABIX as C++23 modules with [mcpp](https://github.com/mcpp-community/mcpp). The `main` branch keeps the C++17/CMake build; the two branches are independent.
+ABIX builds as C++23 modules with [mcpp](https://github.com/mcpp-community/mcpp). The `v0.6.0` tag and the earlier 0.6 line keep the C++17/CMake build.
 
 ## Layout
 

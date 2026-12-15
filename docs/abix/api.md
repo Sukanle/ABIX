@@ -351,7 +351,7 @@ Size report (Release, x86-64, current host):
 | `libstate.so`        |            — |      — |             — |       — |
 | `libruntime-capi.so` |            — |      — |             — |       — |
 
-The current mcpp branch tracks freestanding size and ABI closure in CI; the legacy CMake size probe belongs to the `main` branch.
+The current mcpp workspace tracks freestanding size and ABI closure in CI; the legacy CMake size probe belongs to the v0.6.0 line.
 
 ## 4. `SKL/ABIX/DLL/Object.h` — DLL Module Wrapper
 

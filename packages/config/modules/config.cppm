@@ -107,7 +107,7 @@ SKL_ABIX_VERSION(LOAD_OPTIONS, 0, 1, 0)
 // Project and artifact versions. These mirror the macro surface in
 // SKL/ABIX/Macros.h; C consumers still use the macros, C++ consumers may use
 // these constants.
-SKL_ABIX_VERSION(PROJECT, 0, 6, 0)
+SKL_ABIX_VERSION(PROJECT, 0, 7, 0)
 
 SKL_ABIX_VERSION(FORMAT, 0, 4, 0)
 

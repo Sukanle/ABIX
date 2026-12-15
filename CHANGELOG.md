@@ -1,21 +1,39 @@
-## v0.7.0 — Third-party loader backend, custom images and plugin graph (planned)
+## v0.7.0 — Third-party loader backend, custom images and plugin graph (2026-12-16)
 
 > 0.7.0 is additive on 0.6.0. The compiled slow paths / packed internal ABIs previously listed here were moved to 0.6.0; see `memory/break-v0.6.0.md`.
 
-### Planned
+### Added
 
-- C ABI loader: `abix_module_open` / `abix_module_symbol` / `abix_module_close` and `abix.loader-capi`; C consumers can load, resolve and close a module without C++ templates.
-- Third-party `abix_loader_backend`: open / map / run_initializers / unmap / metadata / image_digest; `abix_symbol_resolver`; `abix_integrity_provider`.
-- `LoadOptions` loader wiring: `loader_id` / backend / resolver / integrity, on top of the 0.6.0 extensible layout.
-- Encrypted / custom images: RCU grace before unmap, metadata transport and detached signature verification.
-- AMC lockstep for the optional `loader_id` / `metadata_transport` / `image_layout` artifact fields.
-- `abix_status` loader-specific error values (append-only).
-- Plugin graph: `PluginManifest` / dependency resolution / static registry / transactional reload / graph diff, released in the same 0.7.0 (the former 0.7.x and 0.8 scopes are merged here).
+- C ABI loader: `abix_module_open` / `abix_module_symbol` / `abix_module_close`, the `abix.loader-capi` package and the `ABIX_ERROR_LOADER_*` diagnostics. A C11 consumer can load, resolve and close a module without C++ templates or the runtime state library.
+- Third-party `abix_loader_backend` (`open` / `map` / `run_initializers` / `unmap` / `metadata` / `image_digest` / optional `symbol`), `abix_symbol_resolver` and `abix_integrity_provider`; every record is versioned by `abi_version` / `struct_size` and fails closed on mismatch.
+- Loader registry (`abix_loader_registry_*`) mapping a stable `loader_id` to backend, resolver and integrity provider, plus the built-in `DlResolver` and `abix_loader_resolver_dl`.
+- `LoadOptions` loader wiring: the 0.6.0-reserved `loader_id` / `resolver` / `integrity` fields are active; `dll::Object` selects the registered backend/resolver/integrity and inherits the snapshot on reload. An explicit custom `loader_id` never falls back to `dlopen`.
+- Custom and encrypted images: the built-in `ImageResolver` reads ELF dynsym, PE export and Mach-O symbol tables from a backend-provided `image_view`; `run_initializers` runs before publish and rolls back on failure; `unmap` runs only after the RCU grace period; `dll::Object::metadata()` / `metadata_region()` expose plaintext, encrypted and sidecar metadata with lazy ranges and fail closed with `METADATA_UNAVAILABLE`.
+- Detached signature verification: `LoadOptions::signature` carries the envelope; `dll::Object::load` calls `artifact_digest` and `verify` before the backend or OS loader sees the path, and a failed digest or signature returns `INTEGRITY_FAILED` without entering `open`.
+- AMC lockstep for the optional `loader_id` / `metadata_transport` / `image_layout` artifact fields, and `PLUGIN_POLICY` / `.abix.meta` `[plugin]` parsing with loader-name mapping (`abix_loader_id_from_name`). Unknown required sections/encodings fail closed.
+- `abix_status` loader-specific error values (append-only), sharing `LOADER_DOMAIN` identity with the C++ `CallError` loader diagnostics.
+- Plugin graph: `PluginManifest` / `abix_plugin_query`, dependency resolution (selection, ordering, cycle/missing/duplicate rejection), static registry, transactional reload over `GraphSnapshot` snapshots and graph diff / incremental node reuse. The former 0.7.x and 0.8 scopes are merged into this 0.7.0 release.
+- The repository now builds as a C++23 module workspace with `mcpp`, with Linux, macOS and Windows in the manual CI matrix. macOS support was verified on real Apple Silicon hardware (arm64 + macOS).
+- Windows support: inline exported module constants and anchors, MSVC atomic pointer casts, `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH`, and test DLL discovery including statically linked feature DLLs.
+
+### Changed
+
+- `LoadOptions` still uses the extensible 0.6.0 layout, but the reserved loader fields are now interpreted; `load_options()` returns the canonical snapshot used by `reload()`.
+- The package version is `0.7.0` across the workspace, and the `abix.plugin` package ships with this release. `SKL_ABIX_PROJECT_VERSION` is `700000`.
+- Documentation now records the loader threat model, the `hash != encryption != signature` boundary, the plugin graph lifecycle and the macOS/Windows support state.
+
+### Fixed
+
+- macOS build and test failures under mcpp: platform guards in discovery/test support, linker flags for plugin fixtures, and RCU TLS linkage in `abix.rcu`.
+- Windows build, DLL export and test failures: module declarations, exported symbols/anchors for inline-only module libraries, `ws2_32`/runtime C ABI fixture links, and DLL staging on the test `PATH`.
+- Loader error identities are shared between `CallError` and `abix_status` through `LOADER_DOMAIN` instead of diverging per layer.
 
 ### Compatibility
 
 - 0.7.0 adds C ABI surface; it does not change the 0.6.0 runtime/table/manifest layout, soname, or the `Function::call` / `LockGuard` fast paths.
-- `.abix` container remains `0.4.0` / `400000`.
+- `.abix` container remains `0.4.0` / `400000`. The new `loader_id` / `metadata_transport` / `image_layout` fields and `PLUGIN_POLICY` section are optional, so older readers skip them.
+- The package version compatibility rule remains `SameMinorVersion`: a 0.7.0 package accepts `0.7.x` requests and rejects `0.6.x` / other minor lines; rebuild consumers against the 0.7.0 workspace.
+- The release tree is the `mcpp` C++23 module workspace; the earlier CMake build remains available at the `v0.6.0` tag / 0.6 line.
 
 ## v0.6.0 — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset (2026-12-06)
 

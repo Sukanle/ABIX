@@ -4,7 +4,7 @@
   <a href="wasm-contract_zh.md">中文</a> · English
 </p>
 
-> **Status: ABIX 0.6.0.** The WASM profile and contract are v1 (`100000`); the sidecar is `abix.wasmcontract/1` and carries the feature mask and the feature records. ABIX owns the canonical bytes and `wasm_contract_id`; AMC owns the generator. The `.abix` format remains `400000`; the sidecar is not embedded.
+> **Status: ABIX 0.7.0.** The WASM profile and contract are v1 (`100000`); the sidecar is `abix.wasmcontract/1` and carries the feature mask and the feature records. ABIX owns the canonical bytes and `wasm_contract_id`; AMC owns the generator. The `.abix` format remains `400000`; the sidecar is not embedded.
 
 ## 1. Position
 

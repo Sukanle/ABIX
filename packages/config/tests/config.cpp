@@ -22,7 +22,7 @@ using mcpplibs::mtest::expect;
 using mcpplibs::mtest::UTest;
 
 UTest constants{"config constants", [] {
-                    expect(skl::abix::PROJECT_VERSION == 600'000);
+                    expect(skl::abix::PROJECT_VERSION == 700'000);
                     expect(skl::abix::TABLE_MAGIC == 0XAB1E7A81U);
                     expect(skl::abix::RCU_MAX_READERS == 4'096);
                 }};

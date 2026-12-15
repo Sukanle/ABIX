@@ -1,7 +1,7 @@
 [package]
 namespace = "abix.test"
 name = "anchor"
-version = "0.6.0"
+version = "0.7.0"
 description = "Build anchor for the shared plugin fixtures"
 license = "Apache-2.0"
 standard = "c++23"

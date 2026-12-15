@@ -64,7 +64,7 @@ This diagram only shows "who talks to whom"; implementation details live in the 
 
 > The runtime may use a **projection** of the ABI model, but must not independently redefine ABI semantics.
 
-The same model drives every consumer. On the `mcpp` branch ABIX is a set of C++23 module packages plus four stable C ABI libraries. The state owners are split by responsibility; the stateless C++ layer is compiled per consumer and owns no process-wide singleton. The AMC repository owns its artifact libraries and shares exactly one parser across its tools:
+The same model drives every consumer. In the current workspace ABIX is a set of C++23 module packages plus five stable C ABI libraries. The state owners are split by responsibility; the stateless C++ layer is compiled per consumer and owns no process-wide singleton. The AMC repository owns its artifact libraries and shares exactly one parser across its tools:
 
 | Artifact / package                             | Owner | Responsibility                                                            |
 | ---------------------------------------------- | ----- | ------------------------------------------------------------------------- |
@@ -72,6 +72,7 @@ The same model drives every consumer. On the `mcpp` branch ABIX is a set of C++2
 | `libruntime-capi.so` / `abix.runtime-capi`     | ABIX  | hash-index build/lookup and slot pool                                     |
 | `libinterface-capi.so` / `abix.interface-capi` | ABIX  | interface catalog, lease and discovery                                    |
 | `libbinary-capi.so` / `abix.binary-capi`       | ABIX  | ELF / Mach-O / PE parser                                                  |
+| `libloader-capi.so` / `abix.loader-capi`       | ABIX  | OS loader, loader backends, resolvers and integrity providers             |
 | `abix.rcu`                                     | ABIX  | stateless `DomainProxy` / `DomainGuard` C++ handle                        |
 | `abix.proxy`                                   | ABIX  | stateless `View` / `Ref` / `Proxy` / `find_expected` layer                |
 | `libabix-format`                               | AMC   | `.abix` v4 read/write, hashing, canonical form, ELF reader                |
@@ -121,9 +122,10 @@ graph LR
 ## Repository layout
 
 ```text
-ABIX (mcpp branch)
+ABIX (mcpp workspace)
 ├── packages/     C++23 module packages (cabi, macros, utils-core, utils, state, rcu, runtime,
-│                 runtime-capi, interface, interface-capi, binary, binary-capi, proxy, dll, ...)
+│                 runtime-capi, interface, interface-capi, binary, binary-capi, loader,
+│                 loader-capi, plugin, proxy, dll, ...)
 ├── docs/         specification, guides, API and architecture
 ├── scripts/      ABI surface checks and utilities
 ├── memory/       migration notes

@@ -4,7 +4,7 @@
   English · <a href="wasm-profile.md">中文</a>
 </p>
 
-> **状态：ABIX 0.6.0。** WASM **profile 与 contract 均为 v1**（`wasm_profile_version = 1`、`wasm_contract_version = 1`），sidecar 为 `abix.wasmcontract/1`。contract 用排序后的 `features` 表达 shared-memory、async-events、nested-records 与 wasm64。`.abix` 保持 `400000`，`target.pointer_bits` 保持 `64`，基础值布局不变；`ABIX::wasm` 仍不依赖 runtime/MICS。
+> **状态：ABIX 0.7.0。** WASM **profile 与 contract 均为 v1**（`wasm_profile_version = 1`、`wasm_contract_version = 1`），sidecar 为 `abix.wasmcontract/1`。contract 用排序后的 `features` 表达 shared-memory、async-events、nested-records 与 wasm64。`.abix` 保持 `400000`，`target.pointer_bits` 保持 `64`，基础值布局不变；`ABIX::wasm` 仍不依赖 runtime/MICS。
 
 ## 1. 定位：profile 不是 target
 

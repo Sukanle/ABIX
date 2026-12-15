@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-23-00599C.svg" alt="C++23 modules">
   <img src="https://img.shields.io/badge/build-mcpp-4C8C4A.svg" alt="Built with mcpp">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.6.0-orange.svg" alt="Status: 0.6.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.7.0-orange.svg" alt="Status: 0.7.0 (unstable)">
 </p>
 
 <p align="center">
@@ -311,7 +311,7 @@ graph TD
 
 > **必须存在唯一的 ABI 真实来源。** 运行时虽可使用 ABI 模型的投影版本，但绝不可自行重新定义 ABI 的语义。
 
-mcpp 分支维护一个进程级状态所有者以及四个稳定的 C ABI 库：
+当前工作区维护一个进程级状态所有者以及五个稳定的 C ABI 库：
 
 | C ABI 组件             | 所属包                | 管理对象                                                |
 | ---------------------- | --------------------- | ------------------------------------------------------- |
@@ -319,6 +319,7 @@ mcpp 分支维护一个进程级状态所有者以及四个稳定的 C ABI 库�
 | `libruntime-capi.so`   | `abix.runtime-capi`   | hash-index 的构建/查询功能以及 slot pool                |
 | `libinterface-capi.so` | `abix.interface-capi` | interface catalog、lease 管理及 discovery               |
 | `libbinary-capi.so`    | `abix.binary-capi`    | ELF / Mach-O / PE 解析器                                |
+| `libloader-capi.so`    | `abix.loader-capi`    | OS 模块加载器、后端、resolver 与完整性提供者            |
 
 C++ 层由多个按领域划分的模块组成，并非另一种 ABI：`abix.rcu` 是一个无状态的 `DomainProxy` handle，`abix.proxy` 负责管理纯粹的 View/Ref/Proxy 机制及 `find_expected` 层，而 `abix.utils-core` / `abix.utils` 则把无状态基础原语与 allocator 相关的 mem/owned text 分开。类型、模板以及 `constexpr` 标识符均保留在各个模块中；仅有 C ABI 库会跨越稳定的二进制边界。AMC 工具链负责管理 `libabix-format` / `libabix-abi` / `libabix-metadata` / `libabix-tools` 这些组件库，因此所有 AMC 用户都会共享同一个 `.abix` / Metadata Region 解析器。
 
@@ -370,7 +371,7 @@ AMC 为 ABIX 提供相关工具，而更高层次的应用程序则可在以下�
 ## 项目结构
 
 ```text
-ABIX (mcpp branch)
+ABIX (mcpp workspace)
 ├── packages/              C++23 module packages
 │   ├── cabi/              C23 C ABI headers
 │   ├── macros/            macro-only header
@@ -384,6 +385,8 @@ ABIX (mcpp branch)
 │   ├── model/             ABI model and canonical encodings
 │   ├── metadata/          metadata descriptors and registries
 │   ├── loader/            OS module loader
+│   ├── loader-capi/       loader, backend, resolver and integrity C ABI
+│   ├── plugin/            plugin manifest, dependency graph and transactional reload
 │   ├── lifetime/          lifetime policies
 │   ├── runtime/           runtime types and C++ wrappers
 │   ├── runtime-capi/      hash-index / lookup / slot-pool C ABI
@@ -452,7 +455,7 @@ ABIX 运行时被设计为**显式控制流层**：
 
 仅在调试或集成需要这些功能的工具链时才设置 `ABIX_RUNTIME_NO_EXCEPTIONS=OFF` 或 `ABIX_RUNTIME_NO_RTTI=OFF`；刻意这样做会削弱 ABIX 运行时契约的约束力。
 
-### mcpp 分支中的包结构
+### 包结构
 
 ABIX 由多个 C++23 模块包组成。宿主程序需要链接所需的模块，以及负责管理进程状态的 C ABI 库：
 
@@ -505,7 +508,7 @@ const auto index = skl::abix::proxy::find_expected(view, "add", sig, version);
 
 `RcuSlot` 在链接时需要 RCU 域；需链接 `abix.state`（或使用伞包）。其他策略则不需要任何运行时状态。`abix.dll` 保留了受 RCU 保护的 `dll::Object` / `dll::Function` 语义。
 
-> **迁移说明**：mcpp 分支已将 CMake 目标名称替换为包名。`ABIX::runtime` / `libabix-runtime-rcu` / `libabix-runtime-pool` / `libabix-runtime-search` / `libabix-interface-abi` 仅为历史遗留名称，应使用 `abix.state`、`abix.runtime-capi`、`abix.interface-capi` 和 `abix.binary-capi`。`main` 分支则仍保留 CMake 包结构。
+> **迁移说明**：当前工作区已将 CMake 目标名称替换为包名。`ABIX::runtime` / `libabix-runtime-rcu` / `libabix-runtime-pool` / `libabix-runtime-search` / `libabix-interface-abi` 仅为历史遗留名称，应使用 `abix.state`、`abix.runtime-capi`、`abix.interface-capi`、`abix.binary-capi` 和 `abix.loader-capi`。`v0.6.0` 标签仍保留 CMake 包结构。
 
 ### 尝试使用
 
@@ -578,7 +581,7 @@ amc context build/demo/build/amc_test.abix --format llm
 
 ## 当前状态
 
-**ABIX 0.6.0** —— 一个处于不稳定阶段的 1.0 版之前的跨语言预览版本。其 ABI 模型、标准化的 `.abix` 构件、AMC 工具链以及全进程运行的运行时支持库已可在实际工程中使用：
+**ABIX 0.7.0** —— 一个处于不稳定阶段的 1.0 版之前的跨语言预览版本。其 ABI 模型、标准化的 `.abix` 构件、AMC 工具链以及全进程运行的运行时支持库已可在实际工程中使用：
 
 - **ABI 模型与构件**：`TypeID` / `LayoutHash` / `ABIHash`，标准化哈希算法、标准化布局编码，以及 `.abix` 读写器（压缩格式版本为 `400000`，CLE v2）。
 - **ABI 工作流**：检查、查询、上下文分析、差异对比、兼容性分类、验证、适配器生成以及 `.abic.toml` 配置。
@@ -589,7 +592,7 @@ amc context build/demo/build/amc_test.abix --format llm
 - **语言提供方**：由 AMC 工具链提供的 C++ 前端/后端、Rust 前端/后端，以及仅后端的 Zig 实现。
 - **Aue**：一个带有差异一致性测试的实验性 Lua 边界层。
 
-`ABIX 0.6.0` 是一次重大重构版本：它将慢路径移入版本化 C ABI 库中，将 C 层功能整合在 `SKL/ABIX/CABI/` 下，重置内部 ABI 版本，并保持热路径采用模块化设计。在 `mcpp` 分支中，运行时被封装为 `abix.state`（分配器 + RCU）、`abix.runtime-capi`（hash-index/查找/slot pool）、`abix.interface-capi` 和 `abix.binary-capi`；C++ 层则由多个无状态的按域模块组成（`abix.rcu`、`abix.proxy`、`abix.runtime`、`abix.interface`）。而 `Function::call` / `LockGuard` 定义的热路径仍保持内联形式。`.abix` 容器结构保持不变，为 `400000`；运行时以及表/manifest 的 ABI 版本被打包，需要重新编译才能使用。`ABIX 0.7.0` 是补充功能：包括第三方 loader 后端、自定义镜像以及完整性校验功能。
+`ABIX 0.7.0` 是在 0.6.0 基础上增量扩展的 loader 与插件版本：它新增 C ABI loader（`abix_module_open` / `abix_module_symbol` / `abix_module_close` 及 `abix.loader-capi`）、第三方 loader 后端、resolver 与完整性提供者、支持 RCU 安全 unmap 与分离式验签的自定义/加密镜像，以及插件图（manifest、依赖解析、静态注册表、事务式 reload 与 graph diff）。仓库现已提供基于 C++23 `mcpp` 的模块工作区：`abix.state`（分配器 + RCU）、`abix.runtime-capi`、`abix.interface-capi`、`abix.binary-capi`、`abix.loader-capi`、`abix.plugin`，以及无状态的按域 C++ 模块集合（`abix.rcu`、`abix.proxy`、`abix.runtime`、`abix.interface`）。`Function::call` / `LockGuard` 定义的热路径仍保持内联形式。支持 Linux、macOS（已在真实 Apple Silicon 上验证）与 Windows（MSYS2 UCRT64）。`.abix` 容器结构保持 `400000`；0.6.0 的运行时/表/manifest 布局、soname 与热路径均不变。
 
 当前重点任务：
 
@@ -613,8 +616,8 @@ ABIX 的版本代表项目的不同阶段，而非功能列表：
 - **ABIX 0.3.0 — 生态系统建设**（AMC 分离为独立项目，实现接口去虚拟化，配套 LSP 与包管理功能；高级 MCP/agent 工具也在规划中）
 - **ABIX 0.4.0 — 全进程运行时，打破 ABIX-STD 布局及实现高级跨语言 contract**（包含 RCU 布局验证与调用者作用域内的调用批量处理功能）
 - **ABIX 0.5.0 — 加载器 API 优化及原始模式**（已发布；包含 `Status`、`LoadOptions`、`find_symbol`、`resolve_raw`，以及明确的 contract/原始/自动模式）
-- **ABIX 0.6.0 — 大规模重构：打包内部 ABI，优化编译慢路径，重置 C ABI**（当前版本；采用 CABI 组织结构，在 mcpp 上提供 `abix.state`、`*-capi` 包，支持 P1 handle，采用 `LoadOptions` 布局，以 MICS 0.6.0 作为基准）
-- **ABIX 0.7.0 — 第三方 loader 后端及自定义镜像**（计划中；在 0.6.0 的基础上进一步扩展）
+- **ABIX 0.6.0 — 大规模重构：打包内部 ABI，优化编译慢路径，重置 C ABI**（已发布；采用 CABI 组织结构，在 mcpp 上提供 `abix.state`、`*-capi` 包，支持 P1 handle，采用 `LoadOptions` 布局，以 MICS 0.6.0 作为基准）
+- **ABIX 0.7.0 — 第三方 loader 后端、自定义镜像与插件图**（当前版本；已发布；在 0.6.0 的基础上增量扩展；包含 loader C ABI、自定义镜像与完整性校验、插件图；基于 mcpp 的 C++23 工作区支持 Linux、macOS 与 Windows）
 
 ```mermaid
 graph LR

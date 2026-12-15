@@ -1,6 +1,6 @@
-# mcpp 分支的 C++23 模块
+# C++23 模块
 
-`mcpp` 分支使用 [mcpp](https://github.com/mcpp-community/mcpp) 构建 C++23 模块。`main` 分支保留 C++17/CMake 构建；两条线相互独立。
+ABIX 使用 [mcpp](https://github.com/mcpp-community/mcpp) 构建 C++23 模块。`v0.6.0` 标签及更早的 0.6 线保留 C++17/CMake 构建。
 
 ## 目录
 

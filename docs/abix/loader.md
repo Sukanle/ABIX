@@ -1,6 +1,6 @@
 # ABIX loader boundary and threat model
 
-> Status: ABIX 0.7.0 Phase B. The loader C ABI, custom backends, the built-in `ImageResolver`, metadata transport and the unmap ordering are implemented. Signature verification and AMC artifact fields are Phase C.
+> Status: ABIX 0.7.0 (released). The loader C ABI, custom backends, the built-in `ImageResolver`, metadata transport, unmap ordering, detached signature verification and the AMC artifact fields are implemented.
 
 ## 1. What ABIX guarantees
 
@@ -30,7 +30,7 @@ A missing layer is fail-closed. ABIX never silently falls back to `dlopen` when 
 - `abix_module_open/symbol/close` is the built-in OS loader.
 - `abix_loader_backend` is the `bytes -> image` injection point.
 - `abix_symbol_resolver` is the `image -> symbol` injection point.
-- `abix_integrity_provider` is the detached digest/signature hook (Phase C).
+- `abix_integrity_provider` is the detached digest/signature hook.
 - `abix_loader_registry_*` maps `loader_id` to backend / resolver / integrity.
 
 Every injected record carries `abi_version` and `struct_size`. A mismatch fails with `ABIX_ERROR_LOADER_ABI_MISMATCH`; an unregistered id fails with `ABIX_ERROR_LOADER_MISSING`.

@@ -55,7 +55,7 @@ python3 scripts/check_abi_surfaces.py
 
 On Windows use the MSYS2 UCRT64 toolchain (see [`CONTRIBUTING.md#windows-msys2-ucrt64`](../../CONTRIBUTING.md#windows-msys2-ucrt64)).
 
-The AMC tiers below are owned by the standalone AMC repository; on the `mcpp` branch they are reference material, not local `ctest` targets. The local gate is `mcpp test --workspace` plus the ABI surface check.
+The AMC tiers below are owned by the standalone AMC repository; in the current mcpp workspace they are reference material, not local `ctest` targets. The local gate is `mcpp test --workspace` plus the ABI surface check.
 
 ## Expected result
 

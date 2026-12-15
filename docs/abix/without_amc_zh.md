@@ -6,7 +6,7 @@
 
 ABIX 与 AMC 的职责各不相同：
 
-- **ABIX** (`packages/`) 是一个 C++23 模块 workspace，从不包含 `AMC/...`。在 `mcpp` 分支中，进程状态由 `abix.state`（`libstate.so`：分配器 + RCU 域）负责管理，而无状态 C ABI 则分布在 `abix.runtime-capi`（`libruntime-capi.so`）、`abix.interface-capi`（`libinterface-capi.so`）以及 `abix.binary-capi`（`libbinary-capi.so`）中。负责管理状态的 C ABI 位于 `CABI/Runtime.h`，而无状态层则使用 `CABI/Search.h` 和 `CABI/Binary.h`。若使用模块级静态变量，每个隐藏的 DSO 都会拥有独立的副本。消费者需要链接其使用的 C ABI 包以及 `abix.state`，而这些模块依然会提供所有的类型及 inline 热路径。
+- **ABIX** (`packages/`) 是一个 C++23 模块 workspace，从不包含 `AMC/...`。在当前工作区中，进程状态由 `abix.state`（`libstate.so`：分配器 + RCU 域）负责管理，而无状态 C ABI 则分布在 `abix.runtime-capi`（`libruntime-capi.so`）、`abix.interface-capi`（`libinterface-capi.so`）以及 `abix.binary-capi`（`libbinary-capi.so`）中；`abix.loader-capi`（`libloader-capi.so`）提供模块加载器与第三方 loader 后端 ABI。负责管理状态的 C ABI 位于 `CABI/Runtime.h`，而无状态层则使用 `CABI/Search.h` 和 `CABI/Binary.h`。若使用模块级静态变量，每个隐藏的 DSO 都会拥有独立的副本。消费者需要链接其使用的 C ABI 包以及 `abix.state`，而这些模块依然会提供所有的类型及 inline 热路径。
 - **AMC** 是一个构建时工具链（Clang/LLVM + `toml++`），用于提取 C++ 语义、计算标准的 ABI 标识、生成 `.abix` 类型的 artifact，并创建 thunk、适配器以及 C++ 投影代码。
 
 因此，仅使用 C++ 的项目完全可以仅依赖 ABIX。AMC 并非运行时依赖项——即便使用了它，生成的二进制文件也不会链接该组件——而且手写的 C++ contract 在构建阶段同样不需要它。

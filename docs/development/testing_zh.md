@@ -55,7 +55,7 @@ python3 scripts/check_abi_surfaces.py
 
 在 Windows 系统上，请使用 MSYS2 UCRT64 工具链（详见 [`CONTRIBUTING.md#windows-msys2-ucrt64`](../../CONTRIBUTING.md#windows-msys2-ucrt64)）。
 
-下述 AMC 层级由独立的 AMC 代码库管理；在 `mcpp` 分支中，它们仅作为参考资料，而非本地的 `ctest` 目标。本地的加载门禁为 `mcpp test --workspace`，此外还需进行 ABI surface check。
+下述 AMC 层级由独立的 AMC 代码库管理；在当前 mcpp 工作区中，它们仅作为参考资料，而非本地的 `ctest` 目标。本地的加载门禁为 `mcpp test --workspace`，此外还需进行 ABI surface check。
 
 ## 预期结果
 
