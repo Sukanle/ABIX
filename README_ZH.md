@@ -403,8 +403,7 @@ ABIX (mcpp workspace)
 │   └── test-anchor/       builds plugin fixtures for tests
 ├── docs/                  specification, guides, API, architecture
 ├── memory/                migration notes
-├── scripts/               ABI surface checks and utilities
-└── MICS/                  reflection submodule
+└── scripts/               ABI surface checks and utilities
 ```
 
 ---
@@ -434,6 +433,15 @@ mcpp test
 ```bash
 mcpp build -p abix.runtime
 mcpp test -p abix.dll
+```
+
+### MICS 依赖
+
+MICS 不再作为子模块内置。默认情况下 mcpp 从包索引解析 `skl.mics` 包（根 `[workspace.dependencies]` 中为 `skl.mics = "0.1.2"`）。本地 MICS 源码不会被自动使用；如需基于本地 MICS 开发，必须在根 `mcpp.toml` 的 `[workspace.dependencies]` 中显式覆盖：
+
+```toml
+[workspace.dependencies]
+skl.mics = { path = "../MICS/packages/mics", override = true }
 ```
 
 ### AMC

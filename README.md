@@ -421,8 +421,7 @@ ABIX (mcpp workspace)
 │   └── test-anchor/       builds plugin fixtures for tests
 ├── docs/                  specification, guides, API, architecture
 ├── memory/                migration notes
-├── scripts/               ABI surface checks and utilities
-└── MICS/                  reflection submodule
+└── scripts/               ABI surface checks and utilities
 ```
 
 ---
@@ -452,6 +451,15 @@ Single package:
 ```bash
 mcpp build -p abix.runtime
 mcpp test -p abix.dll
+```
+
+### MICS dependency
+
+MICS is not vendored as a submodule. By default mcpp resolves the `skl.mics` package from the package index (`skl.mics = "0.1.2"` in the root `[workspace.dependencies]`). A local MICS checkout is never picked up automatically; for local MICS development, explicitly override the workspace dependency in the root `mcpp.toml`:
+
+```toml
+[workspace.dependencies]
+skl.mics = { path = "../MICS/packages/mics", override = true }
 ```
 
 ### AMC

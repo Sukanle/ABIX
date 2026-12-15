@@ -43,14 +43,6 @@ jobs:
         steps:
             - name: Checkout
               uses: actions/checkout@v7
-              with:
-                  # The submodule URL is SSH; fetch it over HTTPS below instead.
-                  submodules: false
-
-            - name: Fetch submodules over HTTPS
-              run: |
-                  git config --global url."https://github.com/".insteadOf "git@github.com:"
-                  git submodule update --init --recursive
 
             - name: Install xlings
               run: |
@@ -85,14 +77,6 @@ jobs:
         steps:
             - name: Checkout
               uses: actions/checkout@v7
-              with:
-                  submodules: false
-
-            - name: Fetch submodules over HTTPS
-              shell: pwsh
-              run: |
-                  git config --global url."https://github.com/".insteadOf "git@github.com:"
-                  git submodule update --init --recursive
 
             - name: Install xlings
               shell: pwsh

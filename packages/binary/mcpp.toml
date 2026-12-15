@@ -17,7 +17,7 @@ c_standard = "c23"
 [dependencies]
 abix.macros = { path = "../macros" }
 abix.cabi = { path = "../cabi" }
-mics.utils = { path = "../../MICS/packages/utils" }
+skl.mics.workspace = true
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

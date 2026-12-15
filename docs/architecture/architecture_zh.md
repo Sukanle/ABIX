@@ -128,6 +128,5 @@ ABIX (mcpp workspace)
 │                 loader-capi, plugin, proxy, dll, ...)
 ├── docs/         specification, guides, API and architecture
 ├── scripts/      ABI surface checks and utilities
-├── memory/       migration notes
-└── MICS/         reflection submodule
+└── memory/       migration notes
 ```

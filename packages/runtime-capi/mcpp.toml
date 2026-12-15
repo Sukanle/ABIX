@@ -21,7 +21,7 @@ abix.cabi = { path = "../cabi" }
 abix.config = { path = "../config" }
 abix.utils = { path = "../utils" }
 abix.state = { path = "../state" }
-mics.utils = { path = "../../MICS/packages/utils" }
+skl.mics.workspace = true
 
 # Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
 # declarations are authoritative; mcpp reports that `exports` is ignored there.

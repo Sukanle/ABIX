@@ -20,7 +20,7 @@ abix.utils-core = { path = "../utils-core" }
 abix.macros = { path = "../macros" }
 abix.cabi = { path = "../cabi" }
 abix.state = { path = "../state" }
-mics.utils = { path = "../../MICS/packages/utils" }
+skl.mics.workspace = true
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

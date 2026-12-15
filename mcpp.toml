@@ -52,5 +52,11 @@ members = [
   "packages/utils-core",
 ]
 
+[workspace.dependencies]
+# MICS is resolved from the mcpp index by default. Local MICS development
+# must opt in explicitly: replace the line below with
+#   skl.mics = { path = "../MICS/packages/mics", override = true }
+skl.mics = "0.1.2"
+
 [build]
 compile_commands = "compile_commands.json"

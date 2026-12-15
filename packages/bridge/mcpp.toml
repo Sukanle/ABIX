@@ -21,9 +21,7 @@ abix.cabi = { path = "../cabi" }
 abix.model = { path = "../model" }
 abix.runtime = { path = "../runtime" }
 abix.dll = { path = "../dll" }
-mics.comptime = { path = "../../MICS/packages/comptime" }
-mics.runtime = { path = "../../MICS/packages/runtime" }
-mics.utils = { path = "../../MICS/packages/utils" }
+skl.mics.workspace = true
 
 [dev-dependencies]
 abix.interface = { path = "../interface" }
