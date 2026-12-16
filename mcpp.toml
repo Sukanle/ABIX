@@ -57,6 +57,10 @@ members = [
 # must opt in explicitly: replace the line below with
 #   skl.mics = { path = "../MICS/packages/mics", override = true }
 skl.mics = { version = "0.1.2", override = true }
+# ABIX packages request skl.abix.error by version so published packages share
+# one index extraction; the workspace redirects that identity to the local
+# member while developing this repository.
+skl.abix.error = { path = "packages/error", override = true }
 
 [build]
 compile_commands = "compile_commands.json"

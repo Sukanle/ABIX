@@ -17,7 +17,7 @@ c_standard = "c23"
 [dependencies]
 skl.abix.runtime-capi = { path = "../runtime-capi" }
 skl.abix.state = { path = "../state" }
-skl.abix.cabi = { path = "../cabi" }
+skl.abix.error = "0.7.0"
 skl.abix.model = { path = "../model" }
 skl.abix.runtime = { path = "../runtime" }
 skl.abix.dll = { path = "../dll" }

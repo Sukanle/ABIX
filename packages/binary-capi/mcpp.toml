@@ -13,8 +13,7 @@ c_standard = "c23"
 defines = ["ABIX_BINARY_BUILDING=1"]
 
 [dependencies]
-skl.abix.macros = { path = "../macros" }
-skl.abix.cabi = { path = "../cabi" }
+skl.abix.error = "0.7.0"
 skl.abix.binary = { path = "../binary" }
 skl.mics = "0.1.2"
 

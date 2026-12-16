@@ -15,8 +15,7 @@ include_dirs = ["include"]
 c_standard = "c23"
 
 [dependencies]
-skl.abix.cabi = { path = "../cabi" }
-skl.abix.error = { path = "../error" }
+skl.abix.error = "0.7.0"
 skl.abix.loader = { path = "../loader" }
 skl.abix.dll = { path = "../dll" }
 skl.abix.utils = { path = "../utils" }

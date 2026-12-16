@@ -16,8 +16,7 @@ c_standard = "c23"
 defines = ["ABIX_RUNTIME_BUILDING=1"]
 
 [dependencies]
-skl.abix.macros = { path = "../macros" }
-skl.abix.cabi = { path = "../cabi" }
+skl.abix.error = "0.7.0"
 skl.abix.config = { path = "../config" }
 skl.abix.utils = { path = "../utils" }
 skl.abix.state = { path = "../state" }

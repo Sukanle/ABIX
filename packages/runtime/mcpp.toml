@@ -18,7 +18,7 @@ c_standard = "c23"
 [dependencies]
 skl.abix.utils = { path = "../utils" }
 skl.abix.config = { path = "../config" }
-skl.abix.cabi = { path = "../cabi" }
+skl.abix.error = "0.7.0"
 skl.abix.state = { path = "../state" }
 skl.mics = "0.1.2"
 skl.abix.metadata = { path = "../metadata" }
