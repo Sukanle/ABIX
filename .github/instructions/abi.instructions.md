@@ -1,10 +1,10 @@
 ---
-applyTo: "{include/SKL/ABIX/**/*.h}"
+applyTo: "{packages/model/modules/**/*.cppm,packages/metadata/modules/**/*.cppm,packages/runtime/modules/**/*.cppm}"
 ---
 
 # ABI-semantic instructions
 
-These files define ABIX's ABI representation: the IR record definitions and hashing in `include/SKL/ABIX/Model/` and the metadata projection in `include/SKL/ABIX/Metadata/`. The `.abix` reader/writer and metadata region live in the separate AMC repository (<https://github.com/Sukanle/AMC>); changes there are **ABI semantic changes** too.
+These files define ABIX's ABI representation: the IR record definitions and hashing in `packages/model/modules/` and the metadata projection in `packages/metadata/modules/`. The `.abix` reader/writer and metadata region live in the separate AMC repository (<https://github.com/Sukanle/AMC>); changes there are **ABI semantic changes** too.
 
 Read first: [`ABI-SPEC.md`](../../.agents/ABI-SPEC.md) and [`ARCHITECTURE.md`](../../.agents/ARCHITECTURE.md).
 

@@ -26,6 +26,8 @@ The roadmap prioritises interoperability and real-world usage over adding runtim
 
 ABIX releases are project stages, not feature lists. Each release stage carries the product story; patch releases are for stabilization and preparation.
 
+> **Packaging note:** historical entries below use the legacy CMake target names from the 0.6.0 line. The current workspace (0.7.0) uses `abix.state` (allocator + RCU), `abix.runtime-capi`, `abix.interface-capi`, `abix.binary-capi`, `abix.loader-capi`, `abix.plugin`, and the stateless `abix.rcu` / `abix.proxy` modules.
+
 ```text
 ABIX 0.1.0 — Foundation + Toolchain  the ABI foundation exists and ABIX is usable in real engineering
 ABIX 0.2.0 — Cross-language          Rust / Zig frontends and cross-language bindings
@@ -186,7 +188,7 @@ Current and planned work:
 
 ## Delivered
 
-- **Bounded reader registry** — delivered as the fixed reader slot table (`SKL_ABIX_RCU_MAX_READERS`, default 4096). A slot is claimed on first `enter()` and released at thread exit, so `readers_passed()` scans only the claimed high-water range and thread churn neither grows memory nor extends the poll. The capacity is a build-time choice in every image; the runtime layout check rejects a DSO whose value differs from `libabix-runtime` instead of indexing the wrong table. `stats().registered_threads` reports the currently claimed slots.
+- **Bounded reader registry** — delivered as the fixed reader slot table (`SKL_ABIX_RCU_MAX_READERS`, default 4096). A slot is claimed on first `enter()` and released at thread exit, so `readers_passed()` scans only the claimed high-water range and thread churn neither grows memory nor extends the poll. The capacity is a build-time choice in every image; the runtime layout check rejects a DSO whose value differs from `libstate` instead of indexing the wrong table. `stats().registered_threads` reports the currently claimed slots.
 
 ## Release History
 
@@ -198,6 +200,16 @@ ABIX uses standard SemVer tags, starting from the unstable `v0.1.0` line. The pr
 - `v0.2.2` — Built-in type IDs (predefined canonical primitive TypeIds)
 - `v0.2.3` — Runtime-only package (ABIX::runtime without AMC/LLVM/fmt)
 - `v0.2.4` — No-exception runtime (ABIX runtime without exceptions or RTTI)
+- `v0.3.0` — AMC split, runtime-only ABIX and error ABI
+- `v0.3.1` — Cross-language lease C ABI
+- `v0.3.2` — STD conformance and language adapter rules
+- `v0.3.3` — v0.3.x surface freeze and v0.4.0 migration
+- `v0.3.4` — v0.4 lockstep documentation fix
+- `v0.4.0` — Breaking ABIX-STD layouts and advanced cross-language contracts
+- `v0.4.1` — Windows UTF-8 loader and documentation fixes
+- `v0.5.0` — Loader API cleanup and raw mode
+- `v0.6.0` — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset
+- `v0.7.0` — Third-party loader backend, custom images and plugin graph (current; mcpp C++23 workspace on Linux, macOS and Windows)
 
 ## Explicitly out of scope
 

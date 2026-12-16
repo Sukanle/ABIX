@@ -1,0 +1,38 @@
+[package]
+namespace = "skl.abix"
+name = "interface-capi"
+version = "0.7.0"
+description = "ABIX Interface lifecycle C ABI"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["src/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+defines = ["ABIX_INTERFACE_BUILDING=1"]
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.abix.interface = { path = "../interface" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.state = { path = "../state" }
+
+[dev-dependencies]
+skl.abix.dll = { path = "../dll" }
+abix.test.support = { path = "../test-support" }
+abix.test.plugin.interface_dll = { path = "../plugins/interface_dll" }
+mcpplibs.mtest = "0.11.3"
+
+
+[test]
+discover = ["tests/**/*.cpp", "tests/**/*.c"]
+
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
+[targets.interface-capi]
+kind = "shared"
+exports = "abi/exports.txt"
+windows_auto_export = true

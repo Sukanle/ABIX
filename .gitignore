@@ -1,8 +1,11 @@
 **build/
 __pycache__/
-hotcache_dll.cpp
 CMakePresets.json
 .cache/
 variants/
 tmp/
 test/wasm/**/*.bin
+compile_commands.json
+target/
+**/target/
+.mcpp/

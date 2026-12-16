@@ -1,0 +1,33 @@
+[package]
+namespace = "skl.abix"
+name = "rcu"
+version = "0.7.0"
+description = "ABIX RCU C++ projection"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/rcu.cppm"
+
+[build]
+include_dirs = ["../test-support/include"]
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.state = { path = "../state" }
+skl.abix.error = "0.7.0"
+skl.abix.config = { path = "../config" }
+
+[dev-dependencies]
+skl.abix.utils = { path = "../utils" }
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.rcu]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "!tests/bench/**"]

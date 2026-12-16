@@ -1,0 +1,35 @@
+[package]
+namespace = "skl.abix"
+name = "runtime"
+version = "0.7.0"
+description = "ABIX runtime types"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/runtime.cppm"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+include_dirs = ["../test-support/include"]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.utils = { path = "../utils" }
+skl.abix.config = { path = "../config" }
+skl.abix.error = "0.7.0"
+skl.abix.state = { path = "../state" }
+skl.mics = "0.1.2"
+skl.abix.metadata = { path = "../metadata" }
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+
+[dev-dependencies]
+skl.abix.rcu = { path = "../rcu" }
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.runtime]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true

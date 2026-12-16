@@ -28,10 +28,11 @@ This walkthrough builds ABIX, produces an `.abix` artifact from a small C++ ABI,
 
 > **Platform support:** Linux, macOS and Windows are supported; Windows builds use the MSYS2 UCRT64 toolchain (GCC or Clang). See [`../../CONTRIBUTING.md`](../../CONTRIBUTING.md#windows-msys2-ucrt64).
 
-- C++17 or later
-- CMake 3.20+
-- LLVM / Clang tooling only if you also build AMC (its C++ frontend links `clang-cpp`)
-- a native toolchain (gcc/clang, GNU or Ninja)
+- C++23 modules
+- [mcpp](https://github.com/mcpp-community/mcpp)
+- a supported native toolchain (GCC or Clang on Linux/macOS, MSVC or clang-cl on Windows)
+- Python 3 for the ABI surface check and generated fixtures
+- LLVM / Clang tooling only if you also build AMC
 
 Optional but used by parts of the toolchain and tests:
 
@@ -43,26 +44,19 @@ Optional but used by parts of the toolchain and tests:
 ```bash
 git clone <repository>
 cd ABIX
-cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
-cmake --build build/Release --parallel
+mcpp build
+mcpp test
+python3 scripts/check_abi_surfaces.py
 ```
 
-ABIX builds the runtime headers, the `libabix-runtime-*` state-owner support libraries, and the tests. AMC is a separate repository; its artifacts land in the AMC build's `bin/` directory:
-
-| Tool               | Purpose                                                                                         |
-| ------------------ | ----------------------------------------------------------------------------------------------- |
-| `amc`              | ABI toolchain driver (build / inspect / query / verify / generate / metadata / publish / fetch) |
-| `amc-cpp`          | C++ frontend/backend provider (JSON-lines IPC)                                                  |
-| `amc-rust`         | Rust frontend/backend provider (JSON-lines IPC); no Clang/LLVM dependency                       |
-| `amc-dump`         | raw `.abix` dump (text / JSON)                                                                  |
-| `amc-mcp`          | MCP server exposing ABIX tools to AI agents                                                     |
-| `abix-conformance` | Aue L0/L1 differential runner in the standalone AMC build (when Lua is present)                 |
-
-Run the test suite:
+Single package:
 
 ```bash
-ctest --test-dir build/Release --output-on-failure
+mcpp build -p abix.state
+mcpp test -p abix.rcu
 ```
+
+The mcpp workspace builds the C++23 modules and the four C ABI libraries (`libstate`, `libruntime-capi`, `libinterface-capi`, `libbinary-capi`). AMC is a separate repository; its artifacts land in the AMC build's `bin/` directory:
 
 ## 3. Describe an ABI
 

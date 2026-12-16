@@ -4,7 +4,7 @@
   <a href="wasm-profile_zh.md">中文</a> · English
 </p>
 
-> **Status: ABIX 0.6.0.** The WASM **profile and contract are v1** (`wasm_profile_version = 1`, `wasm_contract_version = 1`), and the sidecar is `abix.wasmcontract/1`. The contract carries a sorted `features` mask for shared-memory, async-events, nested-records and wasm64. `.abix` stays `400000`, `target.pointer_bits` stays `64`, and the base value layouts are unchanged. The header-only `ABIX::wasm` layer still has no runtime/MICS dependency.
+> **Status: ABIX 0.7.0.** The WASM **profile and contract are v1** (`wasm_profile_version = 1`, `wasm_contract_version = 1`), and the sidecar is `abix.wasmcontract/1`. The contract carries a sorted `features` mask for shared-memory, async-events, nested-records and wasm64. `.abix` stays `400000`, `target.pointer_bits` stays `64`, and the base value layouts are unchanged. The header-only `ABIX::wasm` layer still has no runtime/MICS dependency.
 
 ## 1. Position: a profile, not a target
 

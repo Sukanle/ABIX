@@ -1,0 +1,19 @@
+[package]
+namespace = "skl.abix"
+name = "macros"
+version = "0.7.0"
+description = "ABIX macro surface (C and C++)"
+license = "Apache-2.0"
+
+[build]
+sources = ["src/anchor.c"]
+include_dirs = ["include"]
+c_standard = "c23"
+
+# Keep the target name distinct from skl.mics' `macros` target: mcpp names
+# the generated export list `obj/<target>.exports.gen`, so two packages with
+# a target named `macros` can overwrite each other's export pattern.
+[targets.macros_anchor]
+kind = "shared"
+exports = ["abix_*"]
+windows_auto_export = true

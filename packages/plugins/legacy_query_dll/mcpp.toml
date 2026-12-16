@@ -1,0 +1,23 @@
+[package]
+namespace = "abix.test.plugin"
+name = "legacy_query_dll"
+version = "0.7.0"
+description = "ABIX test plugin: legacy_query_dll"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["legacy_query_dll.cpp"]
+
+[targets.legacy_query_dll]
+kind = "shared"
+cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
+
+[dependencies]
+"skl.abix" = { path = "../../abix" }
+skl.abix.state = { path = "../../state" }
+skl.mics = "0.1.2"
+
+[target.linux.build]
+ldflags = ["-Wl,-Bsymbolic"]

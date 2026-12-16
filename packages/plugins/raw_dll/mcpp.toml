@@ -1,0 +1,23 @@
+[package]
+namespace = "abix.test.plugin"
+name = "raw_dll"
+version = "0.7.0"
+description = "ABIX test plugin: raw_dll"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["raw_dll.cpp"]
+
+[targets.raw_dll]
+kind = "shared"
+cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
+
+[dependencies]
+"skl.abix" = { path = "../../abix" }
+skl.abix.state = { path = "../../state" }
+skl.mics = "0.1.2"
+
+[target.linux.build]
+ldflags = ["-Wl,-Bsymbolic"]

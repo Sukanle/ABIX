@@ -4,7 +4,7 @@
   中文 · <a href="wasm-contract.md">English</a>
 </p>
 
-> **状态：ABIX 0.6.0。** WASM profile 与 contract 均为 v1（`100000`）；sidecar 为 `abix.wasmcontract/1`，携带 feature mask 与 feature 记录。ABIX 拥有 profile 常量、canonical contract 字节格式与 `wasm_contract_id` 函数；AMC 拥有生成 body 的 generator。`.abix` 格式仍为 `400000`，sidecar 不嵌入 `.abix`。
+> **状态：ABIX 0.7.0。** WASM profile 与 contract 均为 v1（`100000`）；sidecar 为 `abix.wasmcontract/1`，携带 feature mask 与 feature 记录。ABIX 拥有 profile 常量、canonical contract 字节格式与 `wasm_contract_id` 函数；AMC 拥有生成 body 的 generator。`.abix` 格式仍为 `400000`，sidecar 不嵌入 `.abix`。
 
 ## 1. 定位
 

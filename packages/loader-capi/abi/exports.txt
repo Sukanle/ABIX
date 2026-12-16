@@ -1,0 +1,18 @@
+# ABIX loader C ABI: OS modules, registry, backends, resolvers and integrity.
+# Exact names: removing a symbol is a build error.
+abix_loader_api_version
+abix_loader_id_from_name
+abix_loader_registry_create
+abix_loader_registry_destroy
+abix_loader_registry_find_backend
+abix_loader_registry_find_integrity
+abix_loader_registry_find_resolver
+abix_loader_registry_process
+abix_loader_registry_register_backend
+abix_loader_registry_register_integrity
+abix_loader_registry_register_resolver
+abix_loader_resolver_dl
+abix_module_close
+abix_module_open
+abix_module_resolve
+abix_module_symbol

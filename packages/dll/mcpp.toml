@@ -1,0 +1,40 @@
+[package]
+namespace = "skl.abix"
+name = "dll"
+version = "0.7.0"
+description = "ABIX dynamic library loader and function binding"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/dll.cppm"
+
+[build]
+ldflags = ["-rdynamic"]
+include_dirs = ["../test-support/include"]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.proxy = { path = "../proxy" }
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+skl.abix.state = { path = "../state" }
+skl.abix.error = "0.7.0"
+skl.abix.utils = { path = "../utils" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.loader-capi = { path = "../loader-capi" }
+skl.abix.rcu = { path = "../rcu" }
+skl.mics = "0.1.2"
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.dll]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "!tests/bench/**"]

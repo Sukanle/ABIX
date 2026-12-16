@@ -26,6 +26,8 @@
 
 ABIX 的发布是项目阶段，而不是功能清单。每个发布阶段承载产品叙事，补丁版本只做稳定与准备。
 
+> **打包说明：** 下文历史条目使用 0.6.0 线的旧 CMake 目标名。当前工作区（0.7.0）使用 `abix.state`（分配器 + RCU）、`abix.runtime-capi`、`abix.interface-capi`、`abix.binary-capi`、`abix.loader-capi`、`abix.plugin`，以及无状态的 `abix.rcu` / `abix.proxy` 模块。
+
 ```text
 ABIX 0.1.0 — Foundation + Toolchain    建立 ABI 基础，且 ABIX 可用于真实工程
 ABIX 0.2.0 — Cross-language            跨语言支持：Rust / Zig 前端与跨语言绑定
@@ -186,7 +188,7 @@ ABIX 的发展方向之一是 AI-native ABI toolchain：显式 ABI 模型为 AI 
 
 ## 已交付
 
-- **有界的读者注册表** —— 以固定读者槽位表（`SKL_ABIX_RCU_MAX_READERS`，默认 4096）交付。槽位在首次 `enter()` 时认领、线程退出时释放，因此 `readers_passed()` 只扫描已认领的高水位范围，线程 churn 既不增长内存也不延长轮询。容量是每个镜像的构建期选择；运行时布局校验会拒绝与 `libabix-runtime` 不一致的 DSO，而不是索引错误的表。`stats().registered_threads` 报告当前认领的槽位数。
+- **有界的读者注册表** —— 以固定读者槽位表（`SKL_ABIX_RCU_MAX_READERS`，默认 4096）交付。槽位在首次 `enter()` 时认领、线程退出时释放，因此 `readers_passed()` 只扫描已认领的高水位范围，线程 churn 既不增长内存也不延长轮询。容量是每个镜像的构建期选择；运行时布局校验会拒绝与 `libstate` 不一致的 DSO，而不是索引错误的表。`stats().registered_threads` 报告当前认领的槽位数。
 
 ## 发布历史
 
@@ -198,6 +200,16 @@ ABIX 使用标准 SemVer tag，从非稳定的 `v0.1.0` 线开始。项目阶段
 - `v0.2.2` — Built-in type IDs（预定义 canonical primitive TypeId）
 - `v0.2.3` — Runtime-only package（不依赖 AMC/LLVM/fmt 的 `ABIX::runtime`）
 - `v0.2.4` — No-exception runtime（ABIX runtime 无异常、无 RTTI）
+- `v0.3.0` — AMC split, runtime-only ABIX and error ABI
+- `v0.3.1` — Cross-language lease C ABI
+- `v0.3.2` — STD conformance and language adapter rules
+- `v0.3.3` — v0.3.x surface freeze and v0.4.0 migration
+- `v0.3.4` — v0.4 lockstep documentation fix
+- `v0.4.0` — Breaking ABIX-STD layouts and advanced cross-language contracts
+- `v0.4.1` — Windows UTF-8 loader and documentation fixes
+- `v0.5.0` — Loader API cleanup and raw mode
+- `v0.6.0` — 大规模重构：打包内部 ABI，优化编译慢路径，重置 C ABI
+- `v0.7.0` — 第三方 loader 后端、自定义镜像与插件图（当前版本；基于 mcpp 的 C++23 工作区，支持 Linux、macOS 与 Windows）
 
 ## 明确不在范围内
 

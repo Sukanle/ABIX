@@ -1,0 +1,26 @@
+# ABIX state C ABI: allocator + RCU domain.
+# Exact names: removing a symbol is a build error.
+abix_allocator_alloc
+abix_allocator_alloc_temporary
+abix_allocator_free
+abix_allocator_free_temporary
+abix_allocator_get
+abix_allocator_set
+abix_runtime_abi_version
+abix_runtime_create
+abix_runtime_domain
+abix_runtime_domain_acquire_reader
+abix_runtime_domain_api
+abix_runtime_domain_global_epoch
+abix_runtime_domain_handle
+abix_runtime_domain_reclaimed_through
+abix_runtime_domain_release_reader
+abix_runtime_destroy
+abix_runtime_domain_thread_epoch
+abix_runtime_next_module_id
+abix_runtime_process
+abix_runtime_rcu_layout
+abix_runtime_rcu_stats_enabled
+abix_runtime_rcu_thread
+abix_runtime_set_enter_hook
+abix_runtime_set_rcu_layout_for_test

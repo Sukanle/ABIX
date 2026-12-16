@@ -71,20 +71,22 @@ flowchart TB
 
 v0.6.0 把 loader 栈拆开：宿主只想调用 `dlopen + dlsym` 时，不再被迫链接 ABIX 的私有 runtime。
 
-| 目标                   | 提供                                                           | 不依赖                                                            |
-| ---------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `ABIX::loader`         | `loader::Module`、`loader::Options`、`loader::AllocatorOps`    | RCU、ABIX 表、MICS、`libabix-runtime`                             |
-| `ABIX::contract`       | `contract::View`、`AbixTableView`、`NullContract`              | OS loader、RCU、`libabix-runtime`                                 |
-| `ABIX::lifetime`       | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`          | RCU/表/OS loader；RCU 用 `ABIX::lifetime_rcu`，其余不需要 runtime |
-| `ABIX::wasm`           | `CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h` | runtime、MICS、OS loader、ABIX 表                                 |
-| `ABIX::dll`            | `dll::Object`、`dll::Function`、RCU 生命周期                   | —                                                                 |
-| `ABIX::runtime`        | allocator、domain 与进程级状态                                 | OS loader、ABIX 表                                                |
-| `ABIX::capi_interface` | Interface catalog、module lease、discovery（C ABI）            | C++ 转发层；`InterfaceRef` / `Proxy` 调用路径                     |
-| `ABIX::ABIX`           | dll 层与 runtime 的伞形目标                                    | —                                                                 |
+| 包                    | 提供                                                                                       | 不依赖                                             |
+| --------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `abix.loader`         | `loader::Module`、`loader::Options`、`loader::AllocatorOps`                                | RCU 状态、ABIX 表、MICS                            |
+| `abix.proxy`          | `contract::View`、`NullContract`、`find_expected`、`InterfaceRef` / `Proxy`、`DomainProxy` | OS loader、RCU 状态                                |
+| `abix.lifetime`       | `RcuSlot`、`RwLockSlot`、`RefCountSlot`、`UnsafeSlot`                                      | RCU 状态/表/OS loader；`RcuSlot` 链接 `abix.state` |
+| `abix.wasm`           | `CABI/WASM/ABI.h`、`CABI/WASM/Codec.h`、`CABI/WASM/Contract.h`                             | runtime、MICS、OS loader、ABIX 表                  |
+| `abix.dll`            | `dll::Object`、`dll::Function`、RCU 生命周期                                               | —                                                  |
+| `abix.state`          | allocator 与 RCU 域（`libstate.so`）                                                       | OS loader、ABIX 表                                 |
+| `abix.runtime-capi`   | hash-index build/lookup 与 slot pool（`libruntime-capi.so`）                               | C++ 转发层                                         |
+| `abix.interface-capi` | interface catalog、module lease、discovery（`libinterface-capi.so`）                       | C++ 转发层                                         |
+| `abix.binary-capi`    | ELF / Mach-O / PE parser（`libbinary-capi.so`）                                            | C++ binary model                                   |
+| `abix.abix`           | dll、runtime、interface、proxy 的伞包                                                      | —                                                  |
 
 `loader::Module` 持有一个 OS 模块引用，复制路径用于诊断；默认使用 malloc/free，调用方可以注入 `AllocatorOps`。它等价于 boost::dll 层：**不承诺** reload 安全，`close()` 后符号失效。
 
-`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`；build/lookup 算法已编译进 `libabix-runtime-search`，通过 `CABI/Search.h` 供大表使用。
+`contract::View` 借用 `runtime::Table`，执行与 `runtime::find_linear` 相同的线性 name/hash/signature/version 查找。它刻意不 include `Runtime/Search.h`（因此也不会拉入 `Util/Mem.h` 或 runtime 支持库）。运行时仍然提供 `HashIndex` / `find_index`；build/lookup 算法已编译进 `libruntime-capi`，通过 `CABI/Search.h` 供大表使用。
 
 `ABIX::lifetime` 为每个 slot 发布一个对象，并显式选择策略。`RcuSlot`（`Lifetime/Rcu.h`）等待真正的 grace period，链接时需要 RCU domain，使用 `ABIX::lifetime_rcu`。`RwLockSlot`（`Lifetime/RwLock.h`）使用共享/独占锁，读者之间不串行，writer 等待。`RefCountSlot`（`Lifetime/RefCount.h`）在调用活跃时返回 `busy`，不等待。`UnsafeSlot`（`Lifetime/None.h`）没有保护，命名即提示风险。只有 `RcuSlot` 是 `ABIX::dll` 的默认路径。
 
@@ -344,20 +346,12 @@ smoke 可执行文件本身用 `-nostdlib++` 链接；运行时 DSO 仍需要 C+
 
 Size 报告（Release，x86-64，当前主机）：
 
-| 产物                      | default text | C text | default total | C total |
-| ------------------------- | -----------: | -----: | ------------: | ------: |
-| `libabix-runtime-rcu.so`  |         6639 |   6639 |          7563 |    7563 |
-| `libabix-runtime-pool.so` |         1684 |   1675 |          2372 |    2363 |
-| `abix_freestanding_smoke` |            — |   7920 |             — |    8848 |
+| 产物                 | default text | C text | default total | C total |
+| -------------------- | -----------: | -----: | ------------: | ------: |
+| `libstate.so`        |            — |      — |             — |       — |
+| `libruntime-capi.so` |            — |      — |             — |       — |
 
-本地生成：
-
-```bash
-cmake --build build/freestanding --target abix_freestanding_size
-# 或比较两棵构建树：
-python3 tools/freestanding_size.py \
-  --default-build-dir build/Release --c-build-dir build/freestanding
-```
+当前 mcpp 工作区在 CI 中跟踪 freestanding size 与 ABI closure；旧的 CMake size probe 属于 v0.6.0 线。
 
 ## 4. `SKL/ABIX/DLL/Object.h` — DLL 模块包装器
 
@@ -365,20 +359,26 @@ python3 tools/freestanding_size.py \
 
 ### `dll::CallError` 枚举
 
-| 值                    | 说明                                                                                         |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| `none`                | 无错误                                                                                       |
-| `not_loaded`          | DLL 未加载                                                                                   |
-| `not_found`           | 导出表中未找到函数名，或 raw 符号不存在                                                      |
-| `sig_mismatch`        | 签名哈希不匹配                                                                               |
-| `version_mismatch`    | 版本令牌不匹配                                                                               |
-| `stale_handle`        | 存在活跃句柄引用模块时无法卸载                                                               |
-| `table_changed`       | 句柄解析后表内容已变更                                                                       |
-| `invalid`             | 无效句柄或损坏的闭包                                                                         |
-| `load_failed`         | DLL 加载失败（文件缺失、表损坏等）                                                           |
-| `unloading`           | DLL 正在卸载中（RCU 宽限期）                                                                 |
-| `lock_timeout`        | 未能在配置的回收超时内取得 Control 写锁（仅在 `set_reclaim_timeout_ms()` 非零时可能）        |
-| `runtime_unavailable` | 无法取得读者槽位：进程读者表已满，或本镜像的 RCU 布局与 `libabix-runtime` 不一致。调用未发生 |
+| 值                     | 说明                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------- |
+| `none`                 | 无错误                                                                                |
+| `not_loaded`           | DLL 未加载                                                                            |
+| `not_found`            | 导出表中未找到函数名，或 raw 符号不存在                                               |
+| `sig_mismatch`         | 签名哈希不匹配                                                                        |
+| `version_mismatch`     | 版本令牌不匹配                                                                        |
+| `stale_handle`         | 存在活跃句柄引用模块时无法卸载                                                        |
+| `table_changed`        | 句柄解析后表内容已变更                                                                |
+| `invalid`              | 无效句柄或损坏的闭包                                                                  |
+| `load_failed`          | DLL 加载失败（文件缺失、表损坏等）                                                    |
+| `unloading`            | DLL 正在卸载中（RCU 宽限期）                                                          |
+| `lock_timeout`         | 未能在配置的回收超时内取得 Control 写锁（仅在 `set_reclaim_timeout_ms()` 非零时可能） |
+| `runtime_unavailable`  | 无法取得读者槽位：进程读者表已满，或本镜像的 RCU 布局与 `libstate` 不一致。调用未发生 |
+| `loader_missing`       | `LoadOptions::loader_id` 非零，但没有注册对应 backend；不回退 `dlopen`                |
+| `loader_abi_mismatch`  | 注入的 backend/resolver/integrity 记录 `abi_version` 错误或 `struct_size` 过小        |
+| `metadata_unavailable` | backend 没有可读的 ABIX metadata region                                               |
+| `image_invalid`        | 自定义 backend 返回不可用镜像，或其 map/初始化步骤失败                                |
+| `resolver_missing`     | 自定义镜像没有 resolver，backend 也没有 `symbol` 回调                                 |
+| `integrity_failed`     | artifact 摘要或签名校验失败                                                           |
 
 ### 显式错误上报
 
@@ -434,17 +434,17 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
-    // 可扩展布局：头部在前，0.7.0 字段已预留。
+    // 可扩展布局：头部在前，0.7.0 loader 字段随后。
     uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
     uint32_t struct_size = 0;                           // 由 Object 填为 sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY；Windows 无操作（/DELAYLOAD 是链接期）
     bool global = false;     // POSIX RTLD_GLOBAL；Windows 无操作
     bool nodelete = false;   // POSIX RTLD_NODELETE；Windows 固定模块
-    uint32_t loader_id = 0;  // 0.7.0 预留
+    uint32_t loader_id = 0;  // 0 = 内置 OS loader；否则为 registry id
     uint32_t reserved0 = 0;
-    uintptr_t resolver = 0;  // 0.7.0 预留
-    uintptr_t integrity = 0; // 0.7.0 预留
+    uintptr_t resolver = 0;  // 自定义 backend 的可选 abix_symbol_resolver*
+    uintptr_t integrity = 0; // 自定义 backend 的可选 abix_integrity_provider*
     uint64_t reserved1 = 0;
 };
 ```
@@ -454,7 +454,9 @@ struct LoadOptions {
 - `automatic` 有合法表时走 contract；getter 缺失时回退 raw 并令 `is_degraded() == true`。**表存在但损坏仍是硬失败**，不会把坏契约当成"无契约"。
 - `reload(path)` 继承 `Control` 上保存的规范 options 快照；`reload(path, options)` 替换它。`load_options()` 返回该快照。
 - 未知 `abi_version`、小于本库布局的 `struct_size`、越界的 `mode` 都以 `CallError::invalid` fail-closed，且不发布任何 image。
-- `loader_id`、`resolver`、`integrity` 为 0.7.0 预留；0.6.0 校验并继承，但不赋予语义。
+- `loader_id == 0` 选择内置 OS loader。非零 id 在进程 loader registry 中查找；未知 id 返回 `loader_missing`，绝不回退 `dlopen`。
+- 自定义 backend 下，`resolver` / `integrity` 是可选直连指针，指向 `abix_symbol_resolver` / `abix_integrity_provider`。resolver 优先于 backend 的可选 `symbol`；任一记录的 `abi_version`/`struct_size` 不匹配都以 `loader_abi_mismatch` 失败。
+- `loader_id == 0` 时设置 `resolver` 或 `integrity` 是配置错误（`invalid`）：内置 OS loader 已使用 `DlResolver`，且没有注入的签名信封。
 - `nodelete` 的语义是"释放引用但保持镜像 mapped"，不是泄漏：`unload()` 成功，但 OS 镜像固定到进程结束。
 
 **raw 模式。** `resolve_raw<Sig>(name)` 是 `dll::Function` 在无 ABIX 表模块上的类型化、带生命周期检查的对应物。`dlsym`/`GetProcAddress` 只保证名字，签名、版本与布局由调用方负责。句柄和 `Function` 一样持有 `SharedPtr<Control>`，因此存活期间 `unload()` 会被拒绝；reload 后旧句柄返回 `table_changed`。`Function::raw()` 返回 `RawPointer<Fn>`（指针 + image 快照，不可调用）；`RawFunction` 才是可调用句柄。
@@ -483,7 +485,7 @@ if (lib.load("my_plugin.dll")) {
 
 ### RCU 非阻塞卸载
 
-ABIX 使用全局 **`rcu::Domain`**（基于 Epoch-Based Reclamation）实现线程安全 DLL 卸载。`dll::Object` 通过 `rcu::Domain::instance()` 委托所有读写操作，自身不再维护独立的读者计数器。
+ABIX 使用全局 **`rcu::DomainProxy`**（基于 Epoch-Based Reclamation）实现线程安全 DLL 卸载。`dll::Object` 通过 `rcu::DomainProxy::process()` 委托所有读写操作，自身不再维护独立的读者计数器。
 
 **架构：**
 
@@ -577,8 +579,8 @@ unload() / force_unload() -> zombie （image 已摘除，稍后回收）
 
 | 方法                            | 返回值                  | 说明                                                                                                                                                                                                                                                                                                         |
 | ------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `instance()`                    | `rcu::Domain&`          | 由 `libabix-runtime-rcu` 持有的进程唯一 Domain（不是 header-local static），所有 DSO 共享。地址在每个镜像内通过 C ABI 解析一次后缓存；缓存只是指针，不是第二个 owner                                                                                                                                         |
-| `shared_layout_ok()`            | `bool`                  | `SKL_ABIX_RCU_MAX_READERS`、cache line 大小以及 reader/epoch 布局是否与 `libabix-runtime` 一致。不匹配时 `enter()` 返回 false，`dll::Function::call()` 报告 `runtime_unavailable`                                                                                                                            |
+| `process()`                     | `DomainProxy&`          | 由 `libstate` 持有的进程唯一 Domain（不是 module-local static），所有 DSO 共享。地址在每个镜像内通过 C ABI 解析一次后缓存；缓存只是指针，不是第二个 owner                                                                                                                                                    |
+| `shared_layout_ok()`            | `bool`                  | `SKL_ABIX_RCU_MAX_READERS`、cache line 大小以及 reader/epoch 布局是否与 `libstate` 一致。不匹配时 `enter()` 返回 false，`dll::Function::call()` 报告 `runtime_unavailable`                                                                                                                                   |
 | `enter()`                       | `bool`                  | 进入读侧临界区：发布当前全局 epoch 并复查写者是否在中间推进，无锁。无法取得读者槽位时返回 false（进程表已满，或运行时布局不匹配），此时没有进入任何保护区。返回 true 之前不要读取受保护指针——请使用 `LockGuard::load()`                                                                                      |
 | `exit()`                        | `void`                  | 退出读侧临界区：用 release store 发布静止态（epoch=0）；写者的 acquire 扫描建立"读者最后一次访问 happens-before 回收"。对应的 `enter()` 返回 false 时为空操作                                                                                                                                                |
 | `retire(obj, reclaim)`          | `void`                  | 将对象加入本地 retired 批次（**批量类**）；累积 64 个后自动发布到全局列表；由 `synchronize()` 每 `SKL_ABIX_RCU_EPOCH_BATCH` 次（默认 8）推进 epoch 时回收                                                                                                                                                    |
@@ -636,7 +638,7 @@ public:
 推进权（谁有权跑一次宽限期）是**抢占式、无公平性保证**的：抢不到的写者只能重试，没有任何队列阻止后来的写者插队。在为此设计机制之前，应先证明它确有需要，因此域可以报告实际发生了什么。诊断是**可选开启**的——定义 `SKL_ABIX_RCU_ENABLE_STATS`（CMake：`-DSKL_ABIX_RCU_ENABLE_STATS=ON`）——否则完全编译掉，读者路径与默认推进路径不受影响。
 
 ```cpp
-auto s = skl::abix::rcu::Domain::instance().stats();
+auto s = skl::abix::rcu::DomainProxy::process().stats();
 // s.advance_attempts, s.advance_contentions, s.advance_retries,
 // s.advance_timeouts, s.advance_max_wait_ns, s.grace_period_timeouts,
 // s.retired_backlog, s.retired_oldest_age_ns, s.registered_threads
@@ -661,7 +663,7 @@ auto s = skl::abix::rcu::Domain::instance().stats();
 **使用示例：**
 
 ```cpp
-rcu::Domain &domain = rcu::Domain::instance();
+rcu::DomainProxy &domain = rcu::DomainProxy::process();
 
 // 读者
 domain.enter();
@@ -711,6 +713,36 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 
 运行时过滤在 `vsnprintf` 之前执行；编译期级别关闭会完全移除调用。
 
+### Domain 注入与 MultiDomain
+
+`abix_runtime_create()` 返回一个独立 runtime，拥有自己的 RCU 域与 module-id 计数器；`abix_runtime_process()` 仍是进程默认 runtime。`DomainProxy` 是 runtime 上的 handle：`DomainProxy::process()` 是默认环境，`DomainProxy{runtime}` 绑定显式环境。
+
+`dll::LoadOptions::runtime` 把一个 `Object` 以及它解析出的所有 `Function` 绑定到指定 runtime。第一版 MultiDomain 隔离生命周期状态（epoch、reader slot、模块表、module id），但刻意共享 allocator、metadata 缓存与诊断。一个线程最多同时进入八个 runtime，第九个 fail-closed。`abix_runtime_destroy()` 要求该 runtime 没有存活 lease 或 reader。
+
+### Loader C ABI（0.7.0）
+
+`SKL/ABIX/CABI/Loader.h` 把内置 OS loader 暴露为纯 C ABI，不要求导入任何 C++ 模块。它是 C 消费者和插件图的稳定边界：
+
+```c
+#include <SKL/ABIX/CABI/Loader.h>
+
+abix_module *module = NULL;
+if (abix_module_open("libplugin.so", NULL, &module) == ABIX_SUCCESS) {
+    int (*add)(int, int) = (int (*)(int, int))abix_module_symbol(module, "add");
+    if (add != NULL) add(2, 3);
+    abix_module_close(module);
+}
+```
+
+- `abix_module_open/symbol/close` 对应 `loader::Module`；`abix_module` 是 opaque handle，符号指针只在 `close` 前有效。
+- `abix_loader_backend` 注入“字节 → 镜像”（open/map/run_initializers/unmap/ metadata/symbol/image_digest）。
+- `abix_symbol_resolver` 注入“镜像 → 符号”；`abix_integrity_provider` 注入 “artifact 摘要 → 验签”。
+- `abix_loader_registry_*` 把 `loader_id` 映射到 backend/resolver/integrity。`loader_id == 0` 是内置 OS loader，不可注册；缺失 id 返回 `ABIX_ERROR_LOADER_MISSING`，不回退 `dlopen`。
+- 每个注入记录都带自己的 `abi_version`/`struct_size`；不匹配返回 `ABIX_ERROR_LOADER_ABI_MISMATCH`。
+- `ABIX_ERROR_METADATA_UNAVAILABLE`、`ABIX_ERROR_IMAGE_INVALID`、`ABIX_ERROR_RESOLVER_MISSING`、`ABIX_ERROR_INTEGRITY_FAILED` 是后续管线的 fail-closed 诊断。
+
+`libloader-capi.so` 只链接 `abix.loader` 与 `abix.utils-core`，不链接 `libstate`/`libruntime-capi`。loader-only 消费者因此不会继承进程 allocator、 RCU 域或 hash-index pool。
+
 ## 5. `SKL/ABIX/DLL/Function.h` — 类型化函数句柄
 
 **命名空间：** `skl::abix`
@@ -722,22 +754,22 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 - `C` — 调用约定标签（`cc::tag::Cdecl` 或 `cc::tag::Stdcall`）
 - `Sig` — 函数签名（例如 `int(int, double)`）
 
-| 方法                            | 返回值              | 说明                                                                                                                |
-| ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`       | `Status`            | 按名称和可选版本解析函数                                                                                            |
-| `try_resolve(lib, name, ver)`   | `Status`            | 显式解析                                                                                                            |
-| `valid()`                       | `bool`              | 句柄是否有效且库已加载                                                                                              |
-| `operator bool()`               | `bool`              | 同 `valid()`                                                                                                        |
-| `index()`                       | `index_t`           | 表中的条目索引                                                                                                      |
-| `handle_id()`                   | `uint64_t`          | 不透明句柄 ID（在重载中保持稳定）                                                                                   |
-| `raw()`                         | `RawPointer<Fn>`    | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`                                           |
-| `bind()`                        | `BoundFunction<Fn>` | 一次性校验名称/哈希/签名，返回 bound 句柄；bound 调用跳过 `strcmp`，但仍检查 image 身份并进入 RCU 临界区            |
-| `call(Args...)`                 | `StatusOr<R>`       | 带检查的调用：返回 payload 或失败状态；`void` 签名返回 `Status`                                                     |
-| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded 调用：跳过内部 enter/exit，但保留每次调用的 image/entry 校验；`guard` 必须保护本线程的 `Domain::instance()` |
-| `try_call(out, Args...)`        | `Status`            | 显式调用：仅在成功时写入 `out` 并返回失败原因                                                                       |
-| `try_call(guard, out, Args...)` | `Status`            | Guarded 显式调用                                                                                                    |
-| `try_call(Args...)`             | `Status`            | 返回 `void` 的显式调用                                                                                              |
-| `try_call(guard, Args...)`      | `Status`            | Guarded 的 `void` 显式调用                                                                                          |
+| 方法                            | 返回值              | 说明                                                                                                                    |
+| ------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `resolve(lib, name, ver)`       | `Status`            | 按名称和可选版本解析函数                                                                                                |
+| `try_resolve(lib, name, ver)`   | `Status`            | 显式解析                                                                                                                |
+| `valid()`                       | `bool`              | 句柄是否有效且库已加载                                                                                                  |
+| `operator bool()`               | `bool`              | 同 `valid()`                                                                                                            |
+| `index()`                       | `index_t`           | 表中的条目索引                                                                                                          |
+| `handle_id()`                   | `uint64_t`          | 不透明句柄 ID（在重载中保持稳定）                                                                                       |
+| `raw()`                         | `RawPointer<Fn>`    | 原始指针 + 来源 image；reload 后 `valid()` 为 false；确认有效后再取 `.fn`                                               |
+| `bind()`                        | `BoundFunction<Fn>` | 一次性校验名称/哈希/签名，返回 bound 句柄；bound 调用跳过 `strcmp`，但仍检查 image 身份并进入 RCU 临界区                |
+| `call(Args...)`                 | `StatusOr<R>`       | 带检查的调用：返回 payload 或失败状态；`void` 签名返回 `Status`                                                         |
+| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded 调用：跳过内部 enter/exit，但保留每次调用的 image/entry 校验；`guard` 必须保护本线程的 `DomainProxy::process()` |
+| `try_call(out, Args...)`        | `Status`            | 显式调用：仅在成功时写入 `out` 并返回失败原因                                                                           |
+| `try_call(guard, out, Args...)` | `Status`            | Guarded 显式调用                                                                                                        |
+| `try_call(Args...)`             | `Status`            | 返回 `void` 的显式调用                                                                                                  |
+| `try_call(guard, Args...)`      | `Status`            | Guarded 的 `void` 显式调用                                                                                              |
 
 **`call()` 的行为：**
 
@@ -754,14 +786,14 @@ sink 只观察诊断事件：它在调用线程执行，ABIX 不持有锁；回�
 一个读侧临界区可以覆盖多次调用：
 
 ```cpp
-rcu::LockGuard guard(rcu::Domain::instance());
+rcu::LockGuard guard(rcu::DomainProxy::process());
 for (const auto &item : items) {
     const auto result = fn.call(guard, item);
     // ...
 }
 ```
 
-Guarded 重载只跳过内部的 `enter()`/`exit()`；image、entry、名字哈希与签名校验仍对每次调用执行。Guard 必须在本线程上为 `Domain::instance()` 构造，并在所有使用它的调用期间保持存活。只持有有界 batch，不要在 Guard 内阻塞：Guard 退出前 writer 无法证明宽限期，长持有或阻塞会拖慢进程内所有回收。
+Guarded 重载只跳过内部的 `enter()`/`exit()`；image、entry、名字哈希与签名校验仍对每次调用执行。Guard 必须在本线程上为 `DomainProxy::process()` 构造，并在所有使用它的调用期间保持存活。只持有有界 batch，不要在 Guard 内阻塞：Guard 退出前 writer 无法证明宽限期，长持有或阻塞会拖慢进程内所有回收。
 
 Debug 构建还会拒绝由其他线程构造的 Guard；Release 只检查 Domain，因此线程绑定在那里是文档化的前置条件，而不是运行时检查。每次 Guard 四到八次调用即可到达平台期；继续增加调用数不会降低单次成本，因为剩余成本是每次调用的校验而不是括号。单次 guarded 调用不会比普通 `call()` 更快。实测曲线见 [guarded-call 探针](../benchmark/benchmark_zh.md#59-guarded-call-探针)。
 
@@ -884,7 +916,7 @@ constexpr sig_t int_sig = type_sig<int>();
 
 **命名空间：** `skl::abix`
 
-> hash-index build 与 lookup 算法已编译进 `libabix-runtime-search`，通过 `CABI/Search.h` 导出（`abix_hash_index_build`、`abix_lookup_find_index`、`abix_lookup_find_entry`）。本头文件只保留共享布局、`constexpr` 辅助和 inline 包装。索引是 bind/reload 期结构；`dll::Function::call` 不经过该 ABI。C 消费者可以只 include `SearchABI.h`，不需要任何 C++ 头文件。
+> hash-index build 与 lookup 算法已编译进 `libruntime-capi`，通过 `CABI/Search.h` 导出（`abix_hash_index_build`、`abix_lookup_find_index`、`abix_lookup_find_entry`）。本头文件只保留共享布局、`constexpr` 辅助和 inline 包装。索引是 bind/reload 期结构；`dll::Function::call` 不经过该 ABI。C 消费者可以只 include `SearchABI.h`，不需要任何 C++ 头文件。
 
 > `LookupResult` 现在定义在 `SKL/ABIX/Contract/Result.h`（`skl::abix::contract::LookupResult`），contract 层无需 include 本头文件即可检查表。`runtime::LookupResult` 是兼容别名。
 
@@ -1234,15 +1266,17 @@ inline constexpr DomainId interface_domain = make_skl_domain(abix_module_id, 2);
 inline constexpr DomainId module_domain    = make_skl_domain(abix_module_id, 3);
 inline constexpr DomainId manifest_domain  = make_skl_domain(abix_module_id, 4);
 inline constexpr DomainId lifecycle_domain = make_skl_domain(abix_module_id, 5);
+inline constexpr DomainId loader_domain    = make_skl_domain(abix_module_id, 6);
 ```
 
-| 常量               | 值                   | 使用方                  |
-| ------------------ | -------------------- | ----------------------- |
-| `call_domain`      | `0x1002000000000001` | `dll::CallError`        |
-| `interface_domain` | `0x1002000000000002` | `poly::InterfaceStatus` |
-| `module_domain`    | `0x1002000000000003` | `poly::ModuleStatus`    |
-| `manifest_domain`  | `0x1002000000000004` | `poly::ManifestStatus`  |
-| `lifecycle_domain` | `0x1002000000000005` | 预留给生命周期专用失败  |
+| 常量               | 值                   | 使用方                      |
+| ------------------ | -------------------- | --------------------------- |
+| `call_domain`      | `0x1002000000000001` | `dll::CallError`            |
+| `interface_domain` | `0x1002000000000002` | `poly::InterfaceStatus`     |
+| `module_domain`    | `0x1002000000000003` | `poly::ModuleStatus`        |
+| `manifest_domain`  | `0x1002000000000004` | `poly::ManifestStatus`      |
+| `lifecycle_domain` | `0x1002000000000005` | 预留给生命周期专用失败      |
+| `loader_domain`    | `0x1002000000000006` | C `abix_status` loader 诊断 |
 
 Domain id 使用与 EPCD 兼容的 owner/module/local 布局 (`owner` 位 63..60、`module` 位 59..48、`local` 位 47..0)。ABIX 使用 SKL owner 和 module `0x002`。已发布的 id 永久有效。
 

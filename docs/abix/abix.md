@@ -135,7 +135,9 @@ The Header is 24 bytes and every Section Directory entry is 24 bytes. The requir
 
 `layout_encoding` (section id 28) is required by readers and carries a little-endian `u32` equal to `2` (Canonical Layout Encoding v2). An artifact without a supported layout encoding is rejected; a reader must recompute each `LayoutHash` from the type/field records before accepting it.
 
-The optional sections are `31 TypeElements` (sparse array element TypeIDs), `32 CallAbi` (call-ABI digests keyed by the full function identity), `33 FunctionSymbols` (per-function linker symbols), `34 TypeStrings` (type-level ABIX-STD string encodings) and `35 Validation` (one `u32`: `0` none, `1` boundary, `2` debug), plus the contract and projection tables described below (`10`–`12`, `14`–`27`, `29`–`30`).
+The optional sections are `31 TypeElements` (sparse array element TypeIDs), `32 CallAbi` (call-ABI digests keyed by the full function identity), `33 FunctionSymbols` (per-function linker symbols), `34 TypeStrings` (type-level ABIX-STD string encodings), `35 Validation` (one `u32`: `0` none, `1` boundary, `2` debug), and the distribution policy tables `36 PluginPolicy` (one 60-byte record: encoding version, tier, metadata transport, image layout, flags, host/loader string references, requirement/capability counts, optional 16-byte host build id), `37 PluginRequirements` and `38 PluginCapabilities`, plus the contract and projection tables described below (`10`–`12`, `14`–`27`, `29`–`30`).
+
+Plugin policy is distribution metadata, not an ABI fact: it is excluded from `ABIHash`. Readers validate the directory, reject unknown required sections, and fail closed on an unknown policy encoding version, enum value, flag or out-of-range name. A leaf artifact without `36 PluginPolicy` is valid.
 
 `Validation` is a code-generation policy, not an ABI fact: it is excluded from `TypeID`, `LayoutHash`, `CALL_ABI` and `ABIHash`. An artifact without it defaults to `boundary` (1).
 

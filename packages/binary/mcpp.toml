@@ -1,0 +1,28 @@
+[package]
+namespace = "skl.abix"
+name = "binary"
+version = "0.7.0"
+description = "ABIX binary image parser"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/binary.cppm"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.mics = "0.1.2"
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.binary]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true

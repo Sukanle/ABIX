@@ -1,0 +1,19 @@
+[package]
+namespace = "skl.abix"
+name = "cabi"
+version = "0.7.0"
+description = "ABIX C ABI headers (C23)"
+license = "Apache-2.0"
+
+[build]
+sources = ["src/anchor.c"]
+include_dirs = ["include", "../macros/include"]
+c_standard = "c23"
+
+[targets.cabi]
+kind = "shared"
+exports = ["abix_*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.c", "tests/**/*.cpp"]

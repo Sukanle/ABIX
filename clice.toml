@@ -1,0 +1,9 @@
+[workers]
+background = 16
+
+# The mcpp workspace publishes its combined database at the project root. It
+# must be named explicitly: any rule that declares a command source turns off
+# clice's automatic discovery, so without this the packages/** files (and the
+# modules they provide or import) get no command and no module unit.
+[[rules]]
+compile_commands = ["."]

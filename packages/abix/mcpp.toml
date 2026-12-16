@@ -1,0 +1,43 @@
+[package]
+namespace = "skl"
+name = "abix"
+version = "0.7.0"
+description = "ABIX umbrella module"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/ABIX.cppm"
+
+[build]
+ldflags = ["-rdynamic"]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.proxy = { path = "../proxy" }
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+skl.abix.state = { path = "../state" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.config = { path = "../config" }
+skl.abix.error = "0.7.0"
+skl.abix.std = { path = "../std" }
+skl.abix.model = { path = "../model" }
+skl.abix.metadata = { path = "../metadata" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.rcu = { path = "../rcu" }
+skl.abix.lifetime = { path = "../lifetime" }
+skl.abix.loader = { path = "../loader" }
+skl.abix.dll = { path = "../dll" }
+skl.abix.interface = { path = "../interface" }
+skl.abix.bridge = { path = "../bridge" }
+skl.abix.binary = { path = "../binary" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.abix]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true

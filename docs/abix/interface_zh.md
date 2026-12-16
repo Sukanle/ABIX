@@ -463,7 +463,7 @@ registry.unregister_module(control.id);           // 租约未释放前返回 bu
 
 ## C ABI 生命周期：catalog、lease、discovery
 
-`SKL/ABIX/CABI/InterfaceLifecycle.h` 是 Interface 层的编译期 C 半边；链接 `ABIX::capi_interface`（`libabix-interface-abi`）。它把注册表与 lease 状态集中在一个库里，因此 C、Rust、Zig 消费者以及多个 DSO 共享同一份 catalog。
+`SKL/ABIX/CABI/InterfaceLifecycle.h` 是 Interface 层的编译期 C 半边；链接 `abix.interface-capi`（`libinterface-capi`）。它把注册表与 lease 状态集中在一个库里，因此 C、Rust、Zig 消费者以及多个 DSO 共享同一份 catalog。
 
 - `abix_interface_catalog_create` / `_destroy`、`abix_interface_catalog_module_count` / `_interface_count`、`_module_capacity` / `_interface_capacity`；
 - `abix_module_control_create` / `_destroy`、`abix_module_control_instance`、`abix_module_control_set_name`；

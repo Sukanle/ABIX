@@ -1,0 +1,23 @@
+[package]
+namespace = "abix.test.plugin"
+name = "sigcheck_dll"
+version = "0.7.0"
+description = "ABIX test plugin: sigcheck_dll"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["sigcheck_dll.cpp"]
+
+[targets.sigcheck_dll]
+kind = "shared"
+cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
+
+[dependencies]
+"skl.abix" = { path = "../../abix" }
+skl.abix.state = { path = "../../state" }
+skl.mics = "0.1.2"
+
+[target.linux.build]
+ldflags = ["-Wl,-Bsymbolic"]

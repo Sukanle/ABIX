@@ -1,71 +1,68 @@
-# 快速上手
+# 入门指南
 
 <p align="center">
-  中文 · <a href="getting-started.md">English</a>
+  <a href="getting-started.md">English</a> · 中文
 </p>
 
 <details>
 
 <summary>目录</summary>
 
-- [1. 依赖](#1-依赖)
-- [2. 构建](#2-构建)
-- [3. 描述一个 ABI](#3-描述一个-abi)
-- [4. 查看与查询](#4-查看与查询)
-- [5. 对比与校验](#5-对比与校验)
-- [6. 代码生成](#6-代码生成)
-- [7. Metadata Region 与 symbol server](#7-metadata-region-与-symbol-server)
-- [8. AI Agent 集成](#8-ai-agent-集成)
-- [下一步](#下一步)
+- [1. 要求](#1-requirements)
+- [2. 构建](#2-build)
+- [3. 描述 ABI](#3-describe-an-abi)
+- [4. 检查与查询](#4-inspect-and-query)
+- [5. 比较与验证](#5-compare-and-verify)
+- [6. 生成](#6-generate)
+- [7. Metadata Region 与符号服务器](#7-metadata-region-and-symbol-server)
+- [8. AI 智能体集成](#8-ai-agent-integration)
+- [后续步骤](#next-steps)
 
 </details>
 
-本文用一个小的 C++ ABI 走完 ABIX 的核心流程：构建、inspect、query、diff、verify、 generate。
+本指南将指导您构建 ABIX，从简单的 C++ ABI 生成 `.abix` 形式的成果，并演示其核心操作：检查、查询、差异对比、验证以及生成。
 
-> ABIX 仍在积极开发中；以下命令与当前 CLI 一致。
+> ABIX 目前正处于积极开发阶段；此处展示的命令与当前的 CLI 版本一致。
 
-## 1. 依赖
+## 1. 要求
 
-> **平台支持：** 支持 Linux、macOS 与 Windows；Windows 上使用 MSYS2 UCRT64 工具链（GCC 或 Clang）。见 [`../../CONTRIBUTING.md`](../../CONTRIBUTING.md#windows-msys2-ucrt64)。
+> **平台支持：** 支持 Linux、macOS 和 Windows 平台；Windows 版本使用 MSYS2 UCRT64 工具链（GCC 或 Clang）。详情请参见 [`../../CONTRIBUTING.md`](../../CONTRIBUTING.md#windows-msys2-ucrt64)。
 
-- C++17 或更高
-- CMake 3.20+
-- 仅在同时构建 AMC 时需要 LLVM / Clang 工具链（AMC C++ 前端链接 `clang-cpp`）
-- 原生工具链（gcc/clang、GNU make 或 Ninja）
+- C++23 模块
+- [mcpp](https://github.com/mcpp-community/mcpp)
+- 一个受支持的 native toolchain（Linux/macOS 上为 GCC 或 Clang，Windows 上为 MSVC 或 clang-cl）
+- 用于 ABI surface check 及 generated fixtures 的 Python 3
+- 仅当同时构建 AMC 时才需要 LLVM / Clang 工具链
 
-可选：Lua 5.4（AMC 仓库中的 Aue 实验模块）、`readelf`/`strip`/`lldb`/`clang++`（集成测试）。
+部分工具链组件及测试会用到以下可选组件：
+
+- Lua 5.4 — 用于在 AMC 代码库中构建实验性的 Aue 边界层
+- `readelf`、`strip`、`lldb`、`clang++` — 用于集成测试
 
 ## 2. 构建
 
 ```bash
 git clone <repository>
 cd ABIX
-cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
-cmake --build build/Release --parallel
+mcpp build
+mcpp test
+python3 scripts/check_abi_surfaces.py
 ```
 
-ABIX 构建运行时头文件、`libabix-runtime-*` 状态所有者支持库及其测试。AMC 是独立仓库；其产物位于 AMC 构建目录的 `bin/`：
-
-| 工具               | 用途                                                                            |
-| ------------------ | ------------------------------------------------------------------------------- |
-| `amc`              | ABI 工具链 driver（build/inspect/query/verify/generate/metadata/publish/fetch） |
-| `amc-cpp`          | C++ 前端/后端 provider（JSON-lines IPC）                                        |
-| `amc-rust`         | Rust 前端/后端 provider（JSON-lines IPC）；不依赖 Clang/LLVM                    |
-| `amc-dump`         | `.abix` 原始 dump（text/JSON）                                                  |
-| `amc-mcp`          | 面向 AI Agent 的 MCP server                                                     |
-| `abix-conformance` | standalone AMC 构建中的 Aue L0/L1 差分运行器（有 Lua 时构建）                   |
-
-运行测试：
+单个包：
 
 ```bash
-ctest --test-dir build/Release --output-on-failure
+mcpp build -p abix.state
+mcpp test -p abix.rcu
 ```
 
-## 3. 描述一个 ABI
+mcpp 工作区用于编译 C++23 模块以及四个 C ABI 库（`libstate`、`libruntime-capi`、`libinterface-capi`、`libbinary-capi`）。AMC 为独立的代码仓库，其生成的构建产物会存放在 AMC 构建过程中的 `bin/` 目录中：
 
-AMC 是独立仓库：<https://github.com/Sukanle/AMC>。请在 AMC 仓库中构建并安装；下面的命令假定 `amc` 已在 `PATH` 中。
+## 3. ABI 的描述
 
-ABI 提取由 `.abic.toml` 驱动：
+AMC 是一个独立的代码仓库：<https://github.com/Sukanle/AMC>。请在该地址进行构建与安装；以下命令均假设 `amc` 已安装在 `PATH` 上。
+
+ABI 的提取工作由 `.abic.toml` 配置文件控制。以下是一个最简示例：
 
 ```toml
 [package]
@@ -90,70 +87,99 @@ int add(int a, int b);
 }
 ```
 
+接下来构建元数据：
+
 ```bash
 amc build -c math_api.abic.toml -B build
 # -> build/build/math_api.abix
 # -> build/build/math_api.abix.meta
 ```
 
-完整配置见 [`abic_zh.md`](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic_zh.md)。
+如需完整的配置参考信息，请参阅 [`abic.md`](https://github.com/Sukanle/AMC/blob/main/docs/abic/abic.md)。
 
-## 4. 查看与查询
+## 4. 检查与查询
 
 ```bash
+# one-line summary
 amc inspect build/build/math_api.abix
+
+# a single type, with its physical layout
 amc query build/build/math_api.abix --type math::Point --layout
+
+# a function signature
 amc query build/build/math_api.abix --function math::add --format json
+
+# an LLM-friendly ABI context (dense, index-addressable)
 amc context build/build/math_api.abix --format llm
 ```
 
-所有消费者也能直接吃编译产物（生成头文件把 ABI 内嵌为 `.abix.metadata` 段）：
+每个消费者还会收到一个编译后的二进制文件：生成的 C++ 头文件会将 ABI 作为 `.abix.metadata` 部分嵌入其中，因此即便没有 sidecar `.abix`，`amc inspect libfoo.so` 依然可以正常工作：
 
 ```bash
 amc query libfoo.so --type math::Point --layout
 ```
 
-## 5. 对比与校验
+## 5. 比较与验证
 
 ```bash
+# compare two artifacts (source -> target)
 amc diff v1.abix v2.abix
-amc compatibility v1.abix v2.abix          # 不兼容退出 1
-amc verify -c math_api.abic.toml -B build   # 契约 vs 当前实现
+
+# exit 1 when incompatible
+amc compatibility v1.abix v2.abix
+
+# verify that current sources still match the frozen contract
+amc verify -c math_api.abic.toml -B build
+
+# editor-consumable diagnostics
 amc verify v1.abix v2.abix --format diagnostics
 ```
 
-`amc verify` 把任何差异（包括新增类型/函数）都视为 drift。
+`amc verify` 会将任何差异——包括新增的类型或函数——视为漂移，因为扩大 ABI 接口范围必须是一个明确的决策。
 
-## 6. 代码生成
+## 6. 生成
 
 ```bash
+# native C++17 projection (descriptors for runtime::TypeRegistry)
 amc generate build/build/math_api.abix -l cpp -o generated.hpp
+
+# Aue (Lua) boundary contract
 amc generate build/build/math_api.abix -l lua -o aue_contract.hpp
 ```
 
-## 7. Metadata Region 与 symbol server
+## 7. Metadata Region 与符号服务器
 
 ```bash
+# emit and verify the self-describing Metadata Region
 amc metadata build/build/math_api.abix -o math_api.abixmeta
 amc metadata --verify math_api.abixmeta
+
+# scan the region embedded in a compiled binary
 amc metadata --from-elf libfoo.so --format json
+
+# local symbol server keyed by ELF GNU BuildID
 amc publish libfoo.so --root ~/.abix/symbols
 amc fetch libfoo.so -o libfoo.abixmeta
 ```
 
-## 8. AI Agent 集成
+## 8. AI 智能体集成
 
 ```bash
+# start the MCP server over stdio
 amc-mcp build/build/math_api.abix
+
+# or drive it from a script
 python3 path/to/AMC/tests/cli/mcp_compat_test.py --host host.abix --plugin plugin.abix \
         --amc-mcp amc-mcp
 ```
 
-工具目录见 AMC 仓库的 [`MCP_zh.md`](https://github.com/Sukanle/AMC/blob/main/docs/ai/MCP_zh.md)。
+工具目录详见 AMC 代码仓库中的 [`MCP.md`](https://github.com/Sukanle/AMC/blob/main/docs/ai/MCP.md)。
 
-## 下一步
+## 后续步骤
 
-- [`abix_zh.md`](../abix/abix_zh.md) — `.abix` artifact 格式
-- [`compatibility_zh.md`](../architecture/compatibility_zh.md) — ABI 身份与兼容性
-- [`amc_zh.md`](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc_zh.md) — AMC 工具链
-- [`architecture_zh.md`](../architecture/architecture_zh.md) — 整体架构
+- [`abix.md`](../abix/abix.md) — `.abix` artifact 格式
+- [`compatibility.md`](../architecture/compatibility.md) — ABI 的一致性及兼容性
+- [`amc.md`](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc.md) — AMC 工具链
+- [`architecture.md`](../architecture/architecture.md) — 各组件的协同工作方式
+- [`design-notes.md`](../development/design-notes.md) — 设计原则与历史沿革
+- [`bootstrap.md`](bootstrap.md) — 启动模型与关键里程碑

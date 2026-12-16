@@ -1,0 +1,15 @@
+[package]
+namespace = "abix.test.plugin"
+name = "plugin_app"
+version = "0.7.0"
+description = "ABIX test plugin: manifest app with a leaf dependency"
+license = "Apache-2.0"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["plugin_app.c"]
+include_dirs = ["../../plugin/include"]
+c_standard = "c23"
+
+[targets.plugin_app]
+kind = "shared"

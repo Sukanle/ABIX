@@ -1,12 +1,12 @@
 # Testing ABIX and AMC
 
-> **Repository split:** ABIX's root build tests the runtime (headers plus the `libabix-runtime-*` state-owner support libraries) only. The AMC tiers below are owned and run by the standalone AMC repository (<https://github.com/Sukanle/AMC>); they are kept here as reference for the toolchain contract. AMC-relative paths below resolve inside that checkout. The monorepo-only `amc-integration-test` and `amc-cmdly-interop-test` tiers were retired; the standalone suite covers core/e2e/package/feature/provider/ interop/expose/cancellation/CMake integration.
+> **Repository split:** ABIX's mcpp workspace tests the C++23 modules and the C ABI state-owner libraries (`abix.state`, `abix.runtime-capi`, `abix.interface-capi`, `abix.binary-capi`) only. The AMC tiers below are owned and run by the standalone AMC repository (<https://github.com/Sukanle/AMC>); they are kept here as reference for the toolchain contract. AMC-relative paths below resolve inside that checkout. The monorepo-only `amc-integration-test` and `amc-cmdly-interop-test` tiers were retired; the standalone suite covers core/e2e/package/feature/provider/ interop/expose/cancellation/CMake integration.
 
 <p align="center">
   <a href="testing_zh.md">中文</a> · English
 </p>
 
-This document is the complete test flow: how to build and run the suites, what each tier verifies, why it exists, and what a healthy run looks like. It is the practical companion to [`CONTRIBUTING.md`](../../CONTRIBUTING.md); when a change touches behaviour, run the tier it belongs to (at minimum `ctest`).
+This document is the complete test flow: how to build and run the suites, what each tier verifies, why it exists, and what a healthy run looks like. It is the practical companion to [`CONTRIBUTING.md`](../../CONTRIBUTING.md); when a change touches behaviour, run the tier it belongs to (at minimum `mcpp test --workspace`).
 
 > Rule of the repository: **do not claim a test passed unless it was actually run.** The expected strings below are the evidence to look for.
 
@@ -17,7 +17,7 @@ This document is the complete test flow: how to build and run the suites, what e
 - [Build and run](#build-and-run)
 - [Expected result](#expected-result)
 - [Test tiers](#test-tiers)
-  - [A. Runtime & unit (Catch2, `test/`)](#a-runtime--unit-catch2-test)
+  - [A. Runtime & unit (mtest, `packages/*/tests/`)](#a-runtime--unit-mtest-packagestests)
   - [B. AMC unit (`amc-core-test`)](#b-amc-unit-amc-core-test)
   - [C. AMC end-to-end (`amc-e2e-test`)](#c-amc-end-to-end-amc-e2e-test)
   - [D. AMC CLI integration (`amc-integration-test`)](#d-amc-cli-integration-amc-integration-test)
@@ -40,34 +40,26 @@ This document is the complete test flow: how to build and run the suites, what e
 ## Build and run
 
 ```bash
-# Release build
-cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S .
-cmake --build build/Release --parallel
+# Build every workspace member
+mcpp build --workspace
 
-# Run everything
-ctest --test-dir build/Release --output-on-failure
+# Run every test program
+mcpp test --workspace
 
-# Run one tier
-ctest --test-dir build/Release -R amc-feature-test --output-on-failure
+# Run one member
+mcpp test -p abix.rcu
+
+# Verify the ABI surfaces and shared-library closure
+python3 scripts/check_abi_surfaces.py
 ```
 
 On Windows use the MSYS2 UCRT64 toolchain (see [`CONTRIBUTING.md#windows-msys2-ucrt64`](../../CONTRIBUTING.md#windows-msys2-ucrt64)).
 
-Binaries are `*.exe`, the test scripts resolve `amc.exe` automatically, and public plugins are `*.dll` next to the executable.
-
-On macOS the Homebrew LLVM/Clang formulae are keg-only and are not on CMake's default search path, so point it at the prefix explicitly:
-
-```bash
-# use the installed version (see `brew list --versions llvm`)
-cmake -B build/Release -DCMAKE_BUILD_TYPE=Release -G Ninja -S . \
-    -DCMAKE_PREFIX_PATH="$(brew --prefix llvm)"
-```
-
-Substitute the versioned formula you have. Without it CMake reports `LLVM / Clang not found — AMC ... will not be built` and the AMC targets are skipped, so most of the named tiers are absent from `ctest`.
+The AMC tiers below are owned by the standalone AMC repository; in the current mcpp workspace they are reference material, not local `ctest` targets. The local gate is `mcpp test --workspace` plus the ABI surface check.
 
 ## Expected result
 
-A healthy checkout passes **all 138 registered tests**. The named tiers and their summary lines:
+A healthy mcpp checkout passes every discovered `mtest` program; the exact count is reported by `mcpp test --workspace`. The named tiers and their summary lines:
 
 | #   | Test                         | Summary line                                      |
 | --- | ---------------------------- | ------------------------------------------------- |
@@ -88,7 +80,7 @@ Tiers 5/8/9 print `[SKIP]` (still passing) when their optional toolchain is abse
 
 Each tier names what it exercises (**Functionality**), why it exists (**Purpose**) and the observable success (**Expected result**).
 
-### A. Runtime & unit (Catch2, `test/`)
+### A. Runtime & unit (mtest, `packages/*/tests/`)
 
 The suite sources are grouped by module (`test/model`, `test/dll`, `test/interface`, `test/rcu`, `test/error`, `test/logging`, `test/std`); `test_all` compiles the default-flag sources once, while compile-time variants keep their own small executables.
 

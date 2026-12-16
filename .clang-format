@@ -1,18 +1,14 @@
-Language: Cpp
 BasedOnStyle: LLVM
-Standard: Latest
 
 TabWidth: 4
 PPIndentWidth: 2
 UseTab: Never
 DisableFormat: false
 MaxEmptyLinesToKeep: 10
-AccessModifierOffset: -4
 
 ReflowComments: Always
 SortIncludes:
     Enabled: false
-SortUsingDeclarations: LexicographicNumeric
 PointerAlignment: Right
 QualifierAlignment: Left
 
@@ -20,7 +16,6 @@ AlignAfterOpenBracket: DontAlign
 AlignArrayOfStructures: Right
 AlignConsecutiveAssignments: None
 AlignConsecutiveDeclarations: None
-AllowBreakBeforeNoexceptSpecifier: OnlyWithParen
 AlignConsecutiveBitFields: AcrossEmptyLinesAndComments
 AlignConsecutiveMacros: None
 AlignEscapedNewlines: Left
@@ -39,16 +34,12 @@ AllowShortFunctionsOnASingleLine: All
 AllowShortEnumsOnASingleLine: false
 AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: false
-AllowShortCompoundRequirementOnASingleLine: true
-AllowShortLambdasOnASingleLine: All
 
 BreakAfterReturnType: None
 PackArguments:
     BinPack: BinPack
 PackParameters:
     BinPack: BinPack
-ConstructorInitializerIndentWidth: 4
-
 ContinuationIndentWidth: 4
 
 IndentCaseLabels: true
@@ -60,7 +51,6 @@ IndentWrappedFunctionNames: true
 
 KeepEmptyLines:
     AtStartOfBlock: true
-ObjCBlockIndentWidth: 4
 
 AllowAllArgumentsOnNextLine: true
 AllowAllParametersOfDeclarationOnNextLine: false
@@ -68,7 +58,6 @@ AlwaysBreakBeforeMultilineStrings: true
 
 BreakStringLiterals: true
 BreakAdjacentStringLiterals: true
-BreakTemplateDeclarations: Yes
 BraceWrapping:
     AfterCaseLabel: false
     AfterClass: false
@@ -89,23 +78,15 @@ BraceWrapping:
 BreakBeforeBinaryOperators: NonAssignment
 BreakBeforeBraces: Custom
 BreakBeforeTernaryOperators: true
-BreakConstructorInitializers: BeforeComma
 
-PackConstructorInitializers: BinPack
 BreakBinaryOperations: RespectPrecedence
 ColumnLimit: 120
 CommentPragmas: ""
-CompactNamespaces: false
 Cpp11BracedListStyle: true
 DerivePointerAlignment: false
 ExperimentalAutoDetectBinPacking: false
-FixNamespaceComments: true
-ForEachMacros: [foreach, Q_FOREACH, BOOST_FOREACH]
-ObjCSpaceAfterProperty: false
-ObjCSpaceBeforeProtocolList: true
 PenaltyBreakBeforeFirstCallParameter: 2
 PenaltyBreakComment: 300
-PenaltyBreakFirstLessLess: 120
 PenaltyBreakString: 1000
 PenaltyExcessCharacter: 1000000
 PenaltyIndentedWhitespace: 0
@@ -113,11 +94,9 @@ PenaltyReturnTypeOnItsOwnLine: 120
 
 SpaceAfterCStyleCast: false
 SpaceAfterLogicalNot: false
-SpaceAfterTemplateKeyword: false
 SpaceAroundPointerQualifiers: Before
 SpaceBeforeAssignmentOperators: true
 SpaceBeforeParens: ControlStatements
-SpaceBeforeRangeBasedForLoopColon: true
 SpaceBeforeSquareBrackets: false
 SpacesInParens: Never
 SpacesInParensOptions:
@@ -126,9 +105,39 @@ SpacesInParensOptions:
     InEmptyParentheses: false
     Other: false
 SpacesBeforeTrailingComments: 3
-SpacesInAngles: Never
 SpacesInContainerLiterals: false
 SpacesInSquareBrackets: false
+
+NumericLiteralCase:
+    Prefix: Upper
+    HexDigit: Upper
+    Suffix: Upper
+
+---
+Language: Cpp
+
+Standard: Latest
+
+AccessModifierOffset: -4
+SortUsingDeclarations: LexicographicNumeric
+
+AllowBreakBeforeNoexceptSpecifier: OnlyWithParen
+AllowShortCompoundRequirementOnASingleLine: true
+AllowShortLambdasOnASingleLine: All
+
+ConstructorInitializerIndentWidth: 4
+BreakConstructorInitializers: BeforeComma
+PackConstructorInitializers: BinPack
+
+BreakTemplateDeclarations: Yes
+SpacesInAngles: Never
+SpaceAfterTemplateKeyword: false
+SpaceBeforeRangeBasedForLoopColon: true
+
+FixNamespaceComments: true
+CompactNamespaces: false
+
+ForEachMacros: [foreach, Q_FOREACH, BOOST_FOREACH]
 
 IntegerLiteralSeparator:
     Binary: 0

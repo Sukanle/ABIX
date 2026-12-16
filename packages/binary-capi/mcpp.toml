@@ -1,0 +1,29 @@
+[package]
+namespace = "skl.abix"
+name = "binary-capi"
+version = "0.7.0"
+description = "ABIX binary parser C ABI"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["src/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+defines = ["ABIX_BINARY_BUILDING=1"]
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.abix.binary = { path = "../binary" }
+skl.mics = "0.1.2"
+
+
+[test]
+discover = ["tests/**/*.c", "tests/**/*.cpp"]
+
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
+[targets.binary-capi]
+kind = "shared"
+exports = "abi/exports.txt"
+windows_auto_export = true

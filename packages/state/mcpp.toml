@@ -1,0 +1,44 @@
+[package]
+namespace = "skl.abix"
+name = "state"
+version = "0.7.0"
+description = "ABIX process-wide state: allocator and RCU domain"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/RCU.cppm"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["modules/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+defines = [
+  "ABIX_ALLOCATOR_BUILDING=1",
+  "ABIX_RUNTIME_BUILDING=1",
+  "SKL_ABIX_RCU_TEST_HOOKS=1",
+]
+
+[dependencies]
+skl.abix.utils-core = { path = "../utils-core" }
+skl.abix.error = "0.7.0"
+skl.abix.config = { path = "../config" }
+skl.mics = "0.1.2"
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.3"
+
+[features]
+default = []
+stats = { defines = ["SKL_ABIX_RCU_ENABLE_STATS=1"] }
+
+
+[test]
+discover = ["tests/**/*.cpp"]
+
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
+[targets.state]
+kind = "shared"
+exports = "abi/exports.txt"
+windows_auto_export = true

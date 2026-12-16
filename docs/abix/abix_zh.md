@@ -135,7 +135,9 @@ Header 为 24 字节，Section Directory 每条记录 24 字节。required secti
 
 `layout_encoding`（section id 28）是 reader 必须理解的 section，携带一个 little-endian `u32`，值为 `2`（Canonical Layout Encoding v2）。缺少或版本不匹配的 artifact 会被拒绝；reader 在接受前必须从 type/field 记录复算每个 `LayoutHash`。
 
-optional sections 为 `31 TypeElements`（稀疏数组元素 TypeID）、`32 CallAbi`（按完整 function identity 索引的 call-ABI digest）、`33 FunctionSymbols`（每函数 linker symbol）、`34 TypeStrings`（类型级 ABIX-STD 字符串编码）、`35 Validation`（一个 `u32`：`0` none、`1` boundary、`2` debug），以及下面的 contract/projection 表（`10`–`12`、`14`–`27`、`29`–`30`）。
+optional sections 为 `31 TypeElements`（稀疏数组元素 TypeID）、`32 CallAbi`（按完整 function identity 索引的 call-ABI digest）、`33 FunctionSymbols`（每函数 linker symbol）、`34 TypeStrings`（类型级 ABIX-STD 字符串编码）、`35 Validation`（一个 `u32`：`0` none、`1` boundary、`2` debug），以及分发策略表 `36 PluginPolicy`（一条 60 字节记录：encoding 版本、tier、metadata transport、image layout、flags、host/loader 字符串引用、requirement/capability 计数、可选 16 字节 host build id）、`37 PluginRequirements`、`38 PluginCapabilities`，以及下面的 contract/projection 表（`10`–`12`、`14`–`27`、`29`–`30`）。
+
+Plugin policy 是分发元数据，不是 ABI 事实，不进入 `ABIHash`。reader 校验目录、拒绝未知 required section，并对未知 policy encoding 版本、枚举值、flag 或越界字符串 fail-closed；没有 `36 PluginPolicy` 的 leaf artifact 合法。
 
 `Validation` 是代码生成策略，不是 ABI 事实：不进入 `TypeID`、`LayoutHash`、`CALL_ABI` 与 `ABIHash`。缺少该 section 时默认 `boundary`（1）。
 

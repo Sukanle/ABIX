@@ -1,0 +1,31 @@
+[package]
+namespace = "skl.abix"
+name = "loader"
+version = "0.7.0"
+description = "ABIX OS module loader"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/loader.cppm"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.abix.utils-core = { path = "../utils-core" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[test]
+discover = ["tests/**/*.cpp"]
+
+[targets.loader]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true

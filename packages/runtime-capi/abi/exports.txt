@@ -1,0 +1,7 @@
+# ABIX runtime C ABI: tables, hash index and slot pool.
+abix_hash_index_build
+abix_hash_index_destroy
+abix_lookup_find_entry
+abix_lookup_find_index
+abix_runtime_slot_pool
+abix_search_abi_version

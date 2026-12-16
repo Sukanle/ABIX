@@ -1,0 +1,36 @@
+[package]
+namespace = "skl.abix"
+name = "proxy"
+version = "0.7.0"
+description = "ABIX stateless C++ projections and value-based lookups"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/proxy.cppm"
+
+[build]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.model = { path = "../model" }
+skl.abix.utils = { path = "../utils" }
+skl.abix.config = { path = "../config" }
+skl.mics = "0.1.2"
+skl.abix.rcu = { path = "../rcu" }
+
+[dev-dependencies]
+skl.abix.state = { path = "../state" }
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.proxy]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp"]

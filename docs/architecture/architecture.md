@@ -64,19 +64,21 @@ This diagram only shows "who talks to whom"; implementation details live in the 
 
 > The runtime may use a **projection** of the ABI model, but must not independently redefine ABI semantics.
 
-The same model drives every consumer. ABIX owns the runtime headers plus four small shared libraries; the state owners are split by what they own and the stateless slow paths are compiled separately. `libabix-runtime`/`ABIX::runtime` is the aggregate target consumers link. The AMC repository owns the artifact libraries and shares exactly one parser across its tools:
+The same model drives every consumer. In the current workspace ABIX is a set of C++23 module packages plus five stable C ABI libraries. The state owners are split by responsibility; the stateless C++ layer is compiled per consumer and owns no process-wide singleton. The AMC repository owns its artifact libraries and shares exactly one parser across its tools:
 
-| Library                  | Owner | Responsibility                                              |
-| ------------------------ | ----- | ----------------------------------------------------------- |
-| `libabix-runtime-rcu`    | ABIX  | one RCU domain, reader registry and module-instance counter |
-| `libabix-runtime-pool`   | ABIX  | one hash-index slot-buffer recycle pool                     |
-| `libabix-runtime-search` | ABIX  | compiled hash-index build and lookup                        |
-| `libabix-binary`         | ABIX  | compiled ELF / Mach-O / PE parser                           |
-| `libabix-runtime`        | ABIX  | aggregate INTERFACE target (`ABIX::runtime`)                |
-| `libabix-format`         | AMC   | `.abix` v4 read/write, hashing, canonical form, ELF reader  |
-| `libabix-abi`            | AMC   | `TypeID`/`LayoutHash` comparison, compatibility diff        |
-| `libabix-metadata`       | AMC   | Metadata Region serialize/parse/materialize, context, query |
-| `libabix-tools`          | AMC   | Lua contract generation, symbol store                       |
+| Artifact / package                             | Owner | Responsibility                                                            |
+| ---------------------------------------------- | ----- | ------------------------------------------------------------------------- |
+| `libstate.so` / `abix.state`                   | ABIX  | allocator table and one RCU domain (`abix_allocator_*`, `abix_runtime_*`) |
+| `libruntime-capi.so` / `abix.runtime-capi`     | ABIX  | hash-index build/lookup and slot pool                                     |
+| `libinterface-capi.so` / `abix.interface-capi` | ABIX  | interface catalog, lease and discovery                                    |
+| `libbinary-capi.so` / `abix.binary-capi`       | ABIX  | ELF / Mach-O / PE parser                                                  |
+| `libloader-capi.so` / `abix.loader-capi`       | ABIX  | OS loader, loader backends, resolvers and integrity providers             |
+| `abix.rcu`                                     | ABIX  | stateless `DomainProxy` / `DomainGuard` C++ handle                        |
+| `abix.proxy`                                   | ABIX  | stateless `View` / `Ref` / `Proxy` / `find_expected` layer                |
+| `libabix-format`                               | AMC   | `.abix` v4 read/write, hashing, canonical form, ELF reader                |
+| `libabix-abi`                                  | AMC   | `TypeID`/`LayoutHash` comparison, compatibility diff                      |
+| `libabix-metadata`                             | AMC   | Metadata Region serialize/parse/materialize, context, query               |
+| `libabix-tools`                                | AMC   | Lua contract generation, symbol store                                     |
 
 `amc-core` is an aggregate over the AMC libraries for the executables.
 
@@ -120,10 +122,11 @@ graph LR
 ## Repository layout
 
 ```text
-ABIX
-├── SKL/ABIX/      ABI model + runtime headers (process state in libabix-runtime-*)
-├── test/       Catch2 suites grouped by module (core/model/dll/interface/rcu/error/logging/std)
-├── bench/      Google Benchmark suites grouped by module (core/abix/ebr) + probes
-├── tools/      helper scripts (MCP demo, token cost, LLDB command)
-└── docs/       specification and design
+ABIX (mcpp workspace)
+├── packages/     C++23 module packages (cabi, macros, utils-core, utils, state, rcu, runtime,
+│                 runtime-capi, interface, interface-capi, binary, binary-capi, loader,
+│                 loader-capi, plugin, proxy, dll, ...)
+├── docs/         specification, guides, API and architecture
+├── scripts/      ABI surface checks and utilities
+└── memory/       migration notes
 ```

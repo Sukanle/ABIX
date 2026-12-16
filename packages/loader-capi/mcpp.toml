@@ -1,0 +1,31 @@
+[package]
+namespace = "skl.abix"
+name = "loader-capi"
+version = "0.7.0"
+description = "ABIX loader C ABI: OS modules, backends, resolvers and integrity"
+license = "Apache-2.0"
+standard = "c++23"
+
+[build]
+cxx_runtime = { shared = "self-contained" }
+sources = ["src/*.cppm", "src/*.cpp"]
+c_standard = "c23"
+defines = ["ABIX_LOADER_BUILDING=1"]
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.abix.loader = { path = "../loader" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[test]
+discover = ["tests/**/*.cpp", "tests/**/*.c"]
+
+# Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)
+# declarations are authoritative; mcpp reports that `exports` is ignored there.
+[targets.loader-capi]
+kind = "shared"
+exports = "abi/exports.txt"
+windows_auto_export = true

@@ -1,0 +1,33 @@
+[package]
+namespace = "skl.abix"
+name = "plugin"
+version = "0.7.0"
+description = "ABIX plugin manifest, dependency graph, static registry and transactional reload"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/plugin.cppm"
+
+[build]
+sources = ["modules/*.cppm", "src/*.cpp"]
+include_dirs = ["include"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.abix.loader = { path = "../loader" }
+skl.abix.dll = { path = "../dll" }
+skl.abix.utils = { path = "../utils" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+abix.test.plugin.plugin_leaf = { path = "../plugins/plugin_leaf" }
+abix.test.plugin.plugin_app = { path = "../plugins/plugin_app" }
+mcpplibs.mtest = "0.11.3"
+
+[test]
+discover = ["tests/**/*.cpp"]
+
+[targets.plugin]
+kind = "lib"

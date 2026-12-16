@@ -1,0 +1,34 @@
+[package]
+namespace = "skl.abix"
+name = "bridge"
+version = "0.7.0"
+description = "ABIX MICS reflection bridge"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/bridge.cppm"
+
+[build]
+ldflags = []
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.runtime-capi = { path = "../runtime-capi" }
+skl.abix.state = { path = "../state" }
+skl.abix.error = "0.7.0"
+skl.abix.model = { path = "../model" }
+skl.abix.runtime = { path = "../runtime" }
+skl.abix.dll = { path = "../dll" }
+skl.mics = "0.1.2"
+
+[dev-dependencies]
+skl.abix.interface = { path = "../interface" }
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.bridge]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true

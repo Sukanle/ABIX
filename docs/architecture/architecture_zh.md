@@ -1,54 +1,54 @@
 # 架构
 
 <p align="center">
-  中文 · <a href="architecture.md">English</a>
+  <a href="architecture.md">English</a> · 中文
 </p>
 
 <details>
 
 <summary>目录</summary>
 
-- [分层](#分层)
-- [唯一 ABI 事实来源](#唯一-abi-事实来源)
-- [身份](#身份)
-- [Metadata 三种模式](#metadata-三种模式)
-- [执行模型](#执行模型)
-- [仓库结构](#仓库结构)
+- [层次结构](#layers)
+- [ABI 真实性的唯一来源](#one-source-of-abi-truth)
+- [身份标识](#identity)
+- [元数据模式](#metadata-modes)
+- [执行模型](#execution-model)
+- [存储库布局](#repository-layout)
 
 </details>
 
-> 设计地图与不变量以 [`../../ARCHITECTURE.md`](../../.agents/ARCHITECTURE.md) 为权威。
+> 官方的设计图与约束条件均保存在 [`../../ARCHITECTURE.md`](../../.agents/ARCHITECTURE.md) 中。
 
-ABIX 把 ABI 变成显式、机器可读的对象，并在整个工具链与运行时中保持**唯一 ABI 事实来源**。
+ABIX 将 ABI 转换为结构明确、可供机器读取的对象，并在整个工具链及运行时中维护 ABI 真实性的唯一来源。
 
-## 分层
+## 层级结构
 
 ```mermaid
 graph TD
-    LE["语言生态<br/>C / C++ / Rust / Zig / ..."] --> AMC
-    AMC["AMC<br/>ABI 工具链 / Driver"] --> IR
-    IR["ABIX IR<br/>ABI 语义表示"] --> ART[".abix<br/>ABI Artifact"]
-    IR --> RT["ABIX Runtime<br/>原生绑定"]
-    ART --> CI["CI / 包管理 / 工具"]
-    RT --> NB["原生二进制"]
+    LE["Language Ecosystem<br/>C / C++ / Rust / Zig / ..."] --> AMC
+    AMC["AMC<br/>ABI Toolchain / Driver"] --> IR
+    IR["ABIX IR<br/>ABI Semantic Representation"] --> ART[".abix<br/>ABI Artifact"]
+    IR --> RT["ABIX Runtime<br/>Native Binding"]
+    ART --> CI["CI / Package / Tools"]
+    RT --> NB["Native Binary"]
 ```
 
-- **ABIX IR** — 语言无关的 ABI 模型：类型、字段、函数、参数、符号、hash、兼容性与映射。
-- **`.abix`** — 序列化的规范化 artifact，见 [`abix_zh.md`](../abix/abix_zh.md)。
-- **AMC** — 从语言 AST 提取 ABI，投影/比较模块并生成原生代码，见 [`amc_zh.md`](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc_zh.md) 与 [AMC 仓库](https://github.com/Sukanle/AMC)。
-- **ABIX Runtime** — 消费 ABI：注册、绑定、分派、适配，见 [`runtime_zh.md`](runtime_zh.md)。
+- **ABIX IR** — 一种与具体语言无关的 ABI 模型，包含类型、字段、函数、参数、符号、哈希值以及兼容性与映射记录。
+- **`.abix`** — 序列化后的标准格式化结果。详见 [`abix.md`](../abix/abix.md)。
+- **AMC** — 从语言的抽象语法树中提取 ABI，对模块进行投影或比较，并生成原生代码。详见 [`amc.md`](https://github.com/Sukanle/AMC/blob/main/docs/amc/amc.md) 以及 [AMC 代码仓库](https://github.com/Sukanle/AMC)。
+- **ABIX 运行时** — 负责处理 ABI 相关功能，包括注册表管理、绑定处理、调度以及适配操作。详见 [`runtime.md`](runtime.md)。
 
 ## 运行时交互
 
-以下时序展示了典型的 inspect/diff 操作如何流经各系统层：
+下图展示了典型的 inspect/diff 操作是如何在系统各层之间流转的：
 
 ```mermaid
 sequenceDiagram
-    participant User as 用户
+    participant User
     participant AMC
     participant ABIX
-    participant Binary as 二进制
-    participant Runtime as 运行时
+    participant Binary
+    participant Runtime
 
     User->>AMC: inspect / diff / generate
     AMC->>ABIX: parse / query metadata
@@ -58,65 +58,75 @@ sequenceDiagram
     AMC-->>User: result
 ```
 
-此图仅展示"谁和谁交互"；各层的实现细节参见对应的专题文档。
+该图仅说明了“哪些组件之间会进行通信”；具体实现细节则记载在对应各层的专用文档中。
 
-## 唯一 ABI 事实来源
+## 统一的 ABI 标准来源
 
-> 运行时可以使用 ABI 模型的**投影**，但不得自行重新定义 ABI 语义。
+> 运行时虽然可以使用 ABI 模型的**投影版本**，但绝不得自行重新定义 ABI 的语义。
 
-ABIX 拥有运行时头文件，以及四个小型共享库——状态所有者各持一类进程级状态，无状态的慢路径单独编译；`libabix-runtime`/`ABIX::runtime` 是消费者链接的聚合目标。AMC 仓库拥有 artifact 库，并在其工具之间共享唯一的 parser：
+所有消费者都基于同一模型运行。在当前工作区中，ABIX 由一组 C++23 模块包以及五个稳定的 C ABI 库组成。各组件的职责被明确划分：无状态的 C++ 层会根据不同消费者进行独立编译，不会存在进程级 singleton。AMC 仓库负责管理自身的目标文件库，并在其所有工具之间仅共享一个解析器：
 
-| 库                       | 所有者 | 职责                                                    |
-| ------------------------ | ------ | ------------------------------------------------------- |
-| `libabix-runtime-rcu`    | ABIX   | 唯一的 RCU Domain、读者注册表和模块实例计数器           |
-| `libabix-runtime-pool`   | ABIX   | 唯一的 hash-index slot buffer 回收池                    |
-| `libabix-runtime-search` | ABIX   | 编译期 hash-index build 与 lookup                       |
-| `libabix-binary`         | ABIX   | 编译期 ELF / Mach-O / PE parser                         |
-| `libabix-runtime`        | ABIX   | 聚合 INTERFACE 目标（`ABIX::runtime`）                  |
-| `libabix-format`         | AMC    | `.abix` v4 读写、hash、canonical 形式、ELF reader       |
-| `libabix-abi`            | AMC    | `TypeID`/`LayoutHash` 比较、兼容性 diff                 |
-| `libabix-metadata`       | AMC    | Metadata Region 序列化/解析/materialize、context、query |
-| `libabix-tools`          | AMC    | Lua 契约生成、symbol store                              |
+| Artifact / package                             | 负责方 | 职责                                                                       |
+| ---------------------------------------------- | ------ | -------------------------------------------------------------------------- |
+| `libstate.so` / `abix.state`                   | ABIX   | allocator table 以及一个 RCU 域（`abix_allocator_*`, `abix_runtime_*`）    |
+| `libruntime-capi.so` / `abix.runtime-capi`     | ABIX   | hash-index 的构建与查询功能，以及 slot pool 管理                           |
+| `libinterface-capi.so` / `abix.interface-capi` | ABIX   | interface catalog 管理、lease 机制以及 discovery 功能                      |
+| `libbinary-capi.so` / `abix.binary-capi`       | ABIX   | ELF / Mach-O / PE 格式解析器                                               |
+| `libloader-capi.so` / `abix.loader-capi`       | ABIX   | OS 加载器、loader 后端、resolver 与完整性提供者                            |
+| `abix.rcu`                                     | ABIX   | 无状态的 `DomainProxy` / `DomainGuard` C++ handle 处理                     |
+| `abix.proxy`                                   | ABIX   | 无状态的 `View` / `Ref` / `Proxy` / `find_expected` 层                     |
+| `libabix-format`                               | AMC    | `.abix` v4 的读写操作、hashing、canonical form 转换，以及 ELF 文件读取功能 |
+| `libabix-abi`                                  | AMC    | `TypeID`/`LayoutHash` 比较功能，以及兼容性差异分析                         |
+| `libabix-metadata`                             | AMC    | Metadata Region 的序列化/解析/materialize 处理，以及上下文与查询功能       |
+| `libabix-tools`                                | AMC    | Lua contract 生成，以及 symbol store 功能                                  |
 
-## 身份
+`amc-core` 是针对可执行文件所集成的 AMC 库的聚合体。
 
-ABIX 区分四种经常被混用的身份：
+## 身份标识
 
-| ID             | 含义              | 用途              |
-| -------------- | ----------------- | ----------------- |
-| **TypeID**     | 类型语义身份      | 是不是同一个类型  |
-| **LayoutHash** | 布局身份          | 内存布局是否兼容  |
-| **BuildID**    | 二进制构建身份    | 定位对应 artifact |
-| **MetadataID** | Metadata 内容身份 | 去重 / 完整性     |
+ABIX 区分了四种经常被混淆的身份标识：
 
-查找链条：`Binary → BuildID → .abix → MetadataID → TypeID → LayoutHash`。见 [`compatibility_zh.md`](compatibility_zh.md)。
+| ID             | 含义               | 用途                     |
+| -------------- | ------------------ | ------------------------ |
+| **TypeID**     | 语义类型身份标识   | 判断“这是不是同一类型？” |
+| **LayoutHash** | 物理布局身份标识   | 判断“内存布局是否兼容？” |
+| **BuildID**    | 二进制构建身份标识 | 定位对应的构建产物       |
+| **MetadataID** | 元数据内容身份标识 | 实现去重与完整性校验     |
 
-## Metadata 三种模式
+查询链路：`Binary → BuildID → .abix → MetadataID → TypeID → LayoutHash`。详见 [`compatibility.md`](compatibility.md)。
+
+## 元数据模式
+
+ABIX 元数据共有三种读取模式，从信息最丰富到最紧凑依次为：
 
 ```mermaid
 graph TD
-    A[".abix（完整 artifact）"] -->|投影| B["Metadata Region（内嵌、pointer-free、可 mmap）"]
-    B -->|materialize| C["Runtime Descriptor（pointer-rich，热路径）"]
+    A[".abix (full artifact)"] -->|projection| B["Metadata Region (embedded, pointer-free, mmap-able)"]
+    B -->|materialization| C["Runtime Descriptor (pointer-rich, hot path)"]
 ```
 
-Region 是 offset-based、无 relocation，可作为独立文件、嵌入 ELF 段或被离线 parser mmap；Runtime Descriptor 是初始化期的一次性物化，之后热路径接近纯静态 ABI。见 [`metadata_modes_zh.md`](../abix/metadata_modes_zh.md)。
+- **Region** 基于偏移量定义，无需重新定位；它可以作为独立文件传输，嵌入到 ELF 模块中的特定段中，也可由离线解析器通过 mmap 方式读取。
+- **Runtime Descriptor** 是在初始化时对 Region 的一次性固化表示；此后，高频调用的路径几乎等同于静态 ABI。
+
+详见 [`metadata_modes.md`](../abix/metadata_modes.md)。
 
 ## 执行模型
 
-ABIX **不是** VM、RPC 框架或通用对象运行时。对兼容的原生函数，ABIX 建立关系后走原生 ABI 执行：
+ABIX **并非**虚拟机、RPC 框架或通用对象运行时。对于兼容的本地函数，ABIX 会先建立对应关系，随后通过本地 ABI 进行执行：
 
 ```mermaid
 graph LR
     A[discover] --> B[verify] --> C[identify] --> D[bind] --> E[adapt] --> F["native call"]
 ```
 
-## 仓库结构
+## 代码库结构
 
 ```text
-ABIX
-├── SKL/ABIX/      ABI 模型 + 运行时头文件（进程状态在 libabix-runtime-*）
-├── test/      Catch2 测试，按模块分组（core/model/dll/interface/rcu/error/logging/std）
-├── bench/     Google Benchmark 基准，按模块分组（core/abix/ebr）+ 探针
-├── tools/     辅助脚本（MCP demo、token 成本、LLDB 命令）
-└── docs/      规范与设计
+ABIX (mcpp workspace)
+├── packages/     C++23 module packages (cabi, macros, utils-core, utils, state, rcu, runtime,
+│                 runtime-capi, interface, interface-capi, binary, binary-capi, loader,
+│                 loader-capi, plugin, proxy, dll, ...)
+├── docs/         specification, guides, API and architecture
+├── scripts/      ABI surface checks and utilities
+└── memory/       migration notes
 ```

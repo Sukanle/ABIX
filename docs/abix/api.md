@@ -71,20 +71,22 @@ flowchart TB
 
 v0.6.0 splits the loader stack so a host no longer has to link ABIX's private runtime just to call `dlopen + dlsym`:
 
-| Target                 | Provides                                                       | Does not depend on                                                                |
-| ---------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `ABIX::loader`         | `loader::Module`, `loader::Options`, `loader::AllocatorOps`    | RCU, ABIX table, MICS, `libabix-runtime`                                          |
-| `ABIX::contract`       | `contract::View`, `AbixTableView`, `NullContract`              | OS loader, RCU, `libabix-runtime`                                                 |
-| `ABIX::lifetime`       | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`          | RCU/table/OS loader; use `ABIX::lifetime_rcu` for RCU, the others need no runtime |
-| `ABIX::wasm`           | `CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h` | runtime, MICS, OS loader, ABIX table                                              |
-| `ABIX::dll`            | `dll::Object`, `dll::Function`, RCU lifetime                   | —                                                                                 |
-| `ABIX::runtime`        | allocator, domain and process-wide state                       | OS loader, ABIX table                                                             |
-| `ABIX::capi_interface` | Interface catalog, module lease and discovery (C ABI)          | C++ forwarding layer; the `InterfaceRef` / `Proxy` call path                      |
-| `ABIX::ABIX`           | umbrella over the dll layer and runtime                        | —                                                                                 |
+| Package               | Provides                                                                                   | Does not depend on                                      |
+| --------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `abix.loader`         | `loader::Module`, `loader::Options`, `loader::AllocatorOps`                                | RCU state, ABIX table, MICS                             |
+| `abix.proxy`          | `contract::View`, `NullContract`, `find_expected`, `InterfaceRef` / `Proxy`, `DomainProxy` | OS loader, RCU state                                    |
+| `abix.lifetime`       | `RcuSlot`, `RwLockSlot`, `RefCountSlot`, `UnsafeSlot`                                      | RCU state/table/OS loader; `RcuSlot` links `abix.state` |
+| `abix.wasm`           | `CABI/WASM/ABI.h`, `CABI/WASM/Codec.h`, `CABI/WASM/Contract.h`                             | runtime, MICS, OS loader, ABIX table                    |
+| `abix.dll`            | `dll::Object`, `dll::Function`, RCU lifetime                                               | —                                                       |
+| `abix.state`          | allocator and RCU domain (`libstate.so`)                                                   | OS loader, ABIX table                                   |
+| `abix.runtime-capi`   | hash-index build/lookup and slot pool (`libruntime-capi.so`)                               | C++ forwarding layer                                    |
+| `abix.interface-capi` | interface catalog, module lease and discovery (`libinterface-capi.so`)                     | C++ forwarding layer                                    |
+| `abix.binary-capi`    | ELF / Mach-O / PE parser (`libbinary-capi.so`)                                             | C++ binary model                                        |
+| `abix.abix`           | umbrella over the dll, runtime, interface and proxy layers                                 | —                                                       |
 
 `loader::Module` owns one OS module reference, copies its path for diagnostics and uses malloc/free unless the caller injects `AllocatorOps`. It is the boost::dll-equivalent layer: it does not promise reload safety, and a symbol is invalid after `close()`.
 
-`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; the build/lookup algorithm is compiled into `libabix-runtime-search` and called through `CABI/Search.h` for large tables.
+`contract::View` borrows a `runtime::Table` and performs the same linear name/hash/signature/version lookup as `runtime::find_linear`. It deliberately does not include `Runtime/Search.h` (and therefore not `Util/Mem.h` or the runtime support library). The runtime still exposes `HashIndex` / `find_index`; the build/lookup algorithm is compiled into `libruntime-capi` and called through `CABI/Search.h` for large tables.
 
 `ABIX::lifetime` publishes one object per slot with an explicit policy. `RcuSlot` (`Lifetime/Rcu.h`) waits for a real grace period and needs the RCU domain at link time; use `ABIX::lifetime_rcu` for it. `RwLockSlot` (`Lifetime/RwLock.h`) uses a shared/exclusive lock, so readers do not serialize and a writer waits. `RefCountSlot` (`Lifetime/RefCount.h`) returns `busy` instead of waiting while a call is active. `UnsafeSlot` (`Lifetime/None.h`) has no protection and is named to make that visible. Only `RcuSlot` is the default `ABIX::dll` path.
 
@@ -344,20 +346,12 @@ Public runtime headers use `SKL/ABIX/Util/Atomic.h` (compiler `__atomic` / MSVC 
 
 Size report (Release, x86-64, current host):
 
-| Artifact                  | default text | C text | default total | C total |
-| ------------------------- | -----------: | -----: | ------------: | ------: |
-| `libabix-runtime-rcu.so`  |         6639 |   6639 |          7563 |    7563 |
-| `libabix-runtime-pool.so` |         1684 |   1675 |          2372 |    2363 |
-| `abix_freestanding_smoke` |            — |   7920 |             — |    8848 |
+| Artifact             | default text | C text | default total | C total |
+| -------------------- | -----------: | -----: | ------------: | ------: |
+| `libstate.so`        |            — |      — |             — |       — |
+| `libruntime-capi.so` |            — |      — |             — |       — |
 
-Generate it locally with:
-
-```bash
-cmake --build build/freestanding --target abix_freestanding_size
-# or compare two build trees:
-python3 tools/freestanding_size.py \
-  --default-build-dir build/Release --c-build-dir build/freestanding
-```
+The current mcpp workspace tracks freestanding size and ABI closure in CI; the legacy CMake size probe belongs to the v0.6.0 line.
 
 ## 4. `SKL/ABIX/DLL/Object.h` — DLL Module Wrapper
 
@@ -367,20 +361,26 @@ python3 tools/freestanding_size.py \
 
 `CallError` is the detail vocabulary behind a `Status`. Public API returns `Status`; a `Status` converts from and compares with `CallError` when a caller needs the exact reason.
 
-| Value                 | Description                                                                                                                                         |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`                | No error                                                                                                                                            |
-| `not_loaded`          | DLL is not loaded                                                                                                                                   |
-| `not_found`           | Function name not found in the export table, or the raw symbol is absent                                                                            |
-| `sig_mismatch`        | Signature hash does not match                                                                                                                       |
-| `version_mismatch`    | Version token does not match                                                                                                                        |
-| `stale_handle`        | Cannot unload while live handles reference the module                                                                                               |
-| `table_changed`       | Table content changed after handle was resolved                                                                                                     |
-| `invalid`             | Invalid handle or corrupted closure                                                                                                                 |
-| `load_failed`         | DLL load failed (missing file, bad table, etc.)                                                                                                     |
-| `unloading`           | DLL is currently unloading (RCU grace period)                                                                                                       |
-| `lock_timeout`        | The Control writer lock was not acquired within the configured reclaim timeout (only possible when `set_reclaim_timeout_ms()` is non-zero)          |
-| `runtime_unavailable` | No reader slot could be taken: the process reader table is full, or this image's RCU layout does not match `libabix-runtime`. The call was not made |
+| Value                  | Description                                                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`                 | No error                                                                                                                                     |
+| `not_loaded`           | DLL is not loaded                                                                                                                            |
+| `not_found`            | Function name not found in the export table, or the raw symbol is absent                                                                     |
+| `sig_mismatch`         | Signature hash does not match                                                                                                                |
+| `version_mismatch`     | Version token does not match                                                                                                                 |
+| `stale_handle`         | Cannot unload while live handles reference the module                                                                                        |
+| `table_changed`        | Table content changed after handle was resolved                                                                                              |
+| `invalid`              | Invalid handle or corrupted closure                                                                                                          |
+| `load_failed`          | DLL load failed (missing file, bad table, etc.)                                                                                              |
+| `unloading`            | DLL is currently unloading (RCU grace period)                                                                                                |
+| `lock_timeout`         | The Control writer lock was not acquired within the configured reclaim timeout (only possible when `set_reclaim_timeout_ms()` is non-zero)   |
+| `runtime_unavailable`  | No reader slot could be taken: the process reader table is full, or this image's RCU layout does not match `libstate`. The call was not made |
+| `loader_missing`       | `LoadOptions::loader_id` is non-zero but no backend is registered for it; there is no `dlopen` fallback                                      |
+| `loader_abi_mismatch`  | An injected backend/resolver/integrity record has the wrong `abi_version` or a too-small `struct_size`                                       |
+| `metadata_unavailable` | The backend has no readable ABIX metadata region                                                                                             |
+| `image_invalid`        | A custom backend returned an unusable image, or its map/initializer step failed                                                              |
+| `resolver_missing`     | A custom image has no resolver and the backend has no `symbol` callback                                                                      |
+| `integrity_failed`     | Artifact digest or signature verification failed                                                                                             |
 
 ### Explicit error reporting
 
@@ -422,6 +422,8 @@ if (!unloaded) {
 | `module_path()`              | `const char*`                | Path this object was loaded from (POSIX takes a second OS reference with it)                                                                                                                                                                                          |
 | `find_symbol(name)`          | `void*`                      | Untyped, unprotected OS symbol lookup (fixed entry points such as `abi_get_table`); not the name+sig table, and no protection is held: valid only while the module stays loaded, so re-resolve after a reload instead of caching it                                   |
 | `resolve_raw<Sig>(name)`     | `StatusOr<RawFunction<Sig>>` | Typed raw lookup inside an RCU read-side section. Performs no signature/version/layout validation; the handle pins the Control and fails with `table_changed` after a reload                                                                                          |
+| `metadata()`                 | `MetadataRegion`             | Borrowed raw metadata region from a custom backend; empty for the OS loader. Valid until the next load/reload/unload; ABIX does not parse it                                                                                                                          |
+| `metadata_region(out)`       | `Status`                     | Fail-closed form: writes the view and returns `metadata_unavailable` when the image has no region                                                                                                                                                                     |
 | `image_acquire()`            | `Image*`                     | Current image pointer (used by the unload path)                                                                                                                                                                                                                       |
 | `ref_count()`                | `uint32_t`                   | Number of live `dll::Function` / `dll::RawFunction` handles (strong references to the shared `Control`)                                                                                                                                                               |
 | `enter_read()`               | `const runtime::Table*`      | Enter a read-side critical section and return the current table, or `nullptr` (setting `CallError::unloading`) when nothing is loaded                                                                                                                                 |
@@ -438,18 +440,20 @@ if (!unloaded) {
 enum class LoadMode : uint8_t { contract = 0, raw = 1, automatic = 2 };
 
 struct LoadOptions {
-    // Extensible layout: the header leads, the 0.7.0 fields are already reserved.
+    // Extensible layout: the header leads, the 0.7.0 loader fields follow.
     uint32_t abi_version = ABIX_LOAD_OPTIONS_VERSION;   // 0.1.0
     uint32_t struct_size = 0;                           // filled with sizeof(LoadOptions)
     LoadMode mode = LoadMode::contract;
     bool lazy = false;       // POSIX RTLD_LAZY; Windows no-op (/DELAYLOAD is link-time)
     bool global = false;     // POSIX RTLD_GLOBAL; Windows no-op
     bool nodelete = false;   // POSIX RTLD_NODELETE; Windows pins the module
-    uint32_t loader_id = 0;  // reserved for 0.7.0
+    uint32_t loader_id = 0;  // 0 = built-in OS loader; otherwise a registry id
     uint32_t reserved0 = 0;
-    uintptr_t resolver = 0;  // reserved for 0.7.0
-    uintptr_t integrity = 0; // reserved for 0.7.0
+    uintptr_t resolver = 0;  // optional abix_symbol_resolver* for a custom backend
+    uintptr_t integrity = 0; // optional abix_integrity_provider*
     uint64_t reserved1 = 0;
+    const uint8_t *signature = nullptr; // detached signature envelope
+    size_t signature_size = 0;
 };
 ```
 
@@ -458,7 +462,10 @@ struct LoadOptions {
 - `automatic` uses contract mode when a valid table is present; when the getter is absent it falls back to raw and reports `is_degraded() == true`. A present but malformed table is still a hard `load_failed`; a broken contract is never treated as "no contract".
 - `reload(path)` inherits the canonical options snapshot stored on `Control`; `reload(path, options)` replaces it. `load_options()` returns that snapshot.
 - An unknown `abi_version`, a `struct_size` smaller than this library's layout, or an out-of-range `mode` fails closed with `CallError::invalid`; nothing is published.
-- `loader_id`, `resolver` and `integrity` are reserved for 0.7.0. 0.6.0 validates and inherits them but assigns no meaning.
+- `loader_id == 0` selects the built-in OS loader. A non-zero id is looked up in the process loader registry; an unknown id fails with `loader_missing` and never falls back to `dlopen`.
+- For a custom backend, `resolver` / `integrity` are optional direct pointers to `abix_symbol_resolver` / `abix_integrity_provider`. The resolver wins over the backend's optional `symbol`; both records must match their `abi_version`/`struct_size` or the load fails with `loader_abi_mismatch`.
+- `integrity` may also be used with the built-in OS loader. When set, `load`/`reload` call `artifact_digest(path, digest)` and then `verify(digest, signature, signature_size)` **before** any backend `open` or OS load. A failed digest or signature returns `integrity_failed` and the loader never sees the path.
+- Setting `resolver` with `loader_id == 0` is a configuration error (`invalid`): the built-in OS loader already uses `DlResolver`.
 - `nodelete` means "release the reference, keep the image mapped". It is not a leak: `unload()` succeeds, but the OS image is pinned for process lifetime.
 
 **Raw mode.** `resolve_raw<Sig>(name)` is the typed, lifetime-checked counterpart of `dll::Function` for modules without an ABIX table. `dlsym`/`GetProcAddress` only guarantee the name; the caller owns the signature, version and layout. The handle holds `SharedPtr<Control>` like a `Function`, so `unload()` is refused while it is alive, and an old handle fails with `table_changed` after a reload. `Function::raw()` returns `RawPointer<Fn>`, a non-callable pointer-plus-image snapshot; `RawFunction` is the callable handle.
@@ -524,8 +531,8 @@ lib.unload();  // retires the old image -> synchronize -> reclaim
 
 | Member                          | Returns                 | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `instance()`                    | `rcu::Domain&`          | Process-wide domain owned by `libabix-runtime-rcu` (not a header-local static), so every DSO shares it. The address is resolved through the C ABI once per image and then cached; the cache is a pointer, not a second owner                                                                                                                                                                                                                                            |
-| `shared_layout_ok()`            | `bool`                  | Whether `SKL_ABIX_RCU_MAX_READERS`, the cache-line size and the reader/epoch layouts match `libabix-runtime`. A mismatch makes `enter()` return false and `dll::Function::call()` report `runtime_unavailable`                                                                                                                                                                                                                                                          |
+| `process()`                     | `DomainProxy&`          | Process-wide domain owned by `libstate` (not a module-local static), so every DSO shares it. The address is resolved through the C ABI once per image and then cached; the cache is a pointer, not a second owner                                                                                                                                                                                                                                                       |
+| `shared_layout_ok()`            | `bool`                  | Whether `SKL_ABIX_RCU_MAX_READERS`, the cache-line size and the reader/epoch layouts match `libstate`. A mismatch makes `enter()` return false and `dll::Function::call()` report `runtime_unavailable`                                                                                                                                                                                                                                                                 |
 | `enter()`                       | `bool`                  | Enter a read-side critical section: publishes the current global epoch and rechecks that a writer did not advance in between; lock-free. Returns false when this image cannot take a reader slot (process table full, or the runtime layout does not match), in which case no section was entered. Do not load the protected pointer before a true result — use `LockGuard::load()`                                                                                     |
 | `exit()`                        | `void`                  | Leave the critical section: publishes quiescence (epoch = 0) with a release store; the writer's acquire scan makes the reader's last access happen-before any reclaim. A no-op when the matching `enter()` returned false                                                                                                                                                                                                                                               |
 | `retire(obj, reclaim)`          | `void`                  | Adds the object to the thread-local retired batch (**batched class**), published after 64 entries; reclaimed when `synchronize()` advances the epoch (every `SKL_ABIX_RCU_EPOCH_BATCH` calls, default 8)                                                                                                                                                                                                                                                                |
@@ -583,7 +590,7 @@ public:
 Advancement (who gets to run a grace period) is **preemptive and has no fairness guarantee**: a writer that cannot take the right retries, and there is no queue that would stop a later writer from overtaking it. Before designing such a mechanism it should be shown to be needed, so the domain can report what actually happens. The diagnostics are opt-in — define `SKL_ABIX_RCU_ENABLE_STATS` (CMake: `-DSKL_ABIX_RCU_ENABLE_STATS=ON`) — and compiled out entirely otherwise, leaving the reader path and the default advancement path untouched.
 
 ```cpp
-auto s = skl::abix::rcu::Domain::instance().stats();
+auto s = skl::abix::rcu::DomainProxy::process().stats();
 // s.advance_attempts, s.advance_contentions, s.advance_retries,
 // s.advance_timeouts, s.advance_max_wait_ns, s.grace_period_timeouts,
 // s.retired_backlog, s.retired_oldest_age_ns, s.registered_threads
@@ -697,6 +704,36 @@ The convenience state is inline and therefore has one copy per DSO that compiles
 
 Runtime filtering happens before `vsnprintf`; compile-time level disabling removes the call entirely.
 
+### Domain injection and MultiDomain
+
+`abix_runtime_create()` returns an independent runtime with its own RCU domain and module-id counter; `abix_runtime_process()` remains the process-default runtime. `DomainProxy` is a handle over a runtime: `DomainProxy::process()` is the default, and `DomainProxy{runtime}` binds an explicit environment.
+
+`dll::LoadOptions::runtime` binds an `Object` and every `Function` resolved from it to that runtime. The first MultiDomain version isolates lifecycle state (epochs, reader slots, module table and module ids) but deliberately shares the allocator, the metadata cache and diagnostics. A thread may enter up to eight runtimes; a ninth fails closed. `abix_runtime_destroy()` requires no active lease or reader in that runtime.
+
+### Loader C ABI (0.7.0)
+
+`SKL/ABIX/CABI/Loader.h` exposes the built-in OS loader without importing any C++ module. It is the stable boundary for C consumers and for the plugin graph:
+
+```c
+#include <SKL/ABIX/CABI/Loader.h>
+
+abix_module *module = NULL;
+if (abix_module_open("libplugin.so", NULL, &module) == ABIX_SUCCESS) {
+    int (*add)(int, int) = (int (*)(int, int))abix_module_symbol(module, "add");
+    if (add != NULL) add(2, 3);
+    abix_module_close(module);
+}
+```
+
+- `abix_module_open/symbol/close` mirror `loader::Module`; `abix_module` is an opaque handle and a symbol pointer is valid only until `close`.
+- `abix_loader_backend` injects `bytes -> image` (open/map/run_initializers/unmap/metadata/symbol/image_digest/image_view). `image_view` supplies the mapped base and size to the built-in `ImageResolver` when the backend has neither `symbol` nor a registered resolver.
+- `abix_symbol_resolver` injects `image -> symbol`; `abix_integrity_provider` injects `artifact digest -> signature verify`.
+- `abix_loader_registry_*` maps `loader_id` to a backend/resolver/integrity. `loader_id == 0` is the built-in OS loader and is not registerable. A missing id fails with `ABIX_ERROR_LOADER_MISSING`; there is no `dlopen` fallback.
+- Every injected record carries its own `abi_version`/`struct_size`; a mismatch fails with `ABIX_ERROR_LOADER_ABI_MISMATCH`.
+- `ABIX_ERROR_METADATA_UNAVAILABLE`, `ABIX_ERROR_IMAGE_INVALID`, `ABIX_ERROR_RESOLVER_MISSING` and `ABIX_ERROR_INTEGRITY_FAILED` are the fail-closed diagnostics for the rest of the pipeline.
+
+`libloader-capi.so` links `abix.loader` and `abix.utils-core`, not `libstate` or `libruntime-capi`. That is deliberate: a loader-only consumer does not inherit the process allocator, RCU domain or hash-index pool.
+
 ## 5. `SKL/ABIX/DLL/Function.h` — Typed Function Handles
 
 **Namespace:** `skl::abix::dll`
@@ -708,22 +745,22 @@ The primary template for typed function handles. Template parameters:
 - `C` — Calling convention tag (`cc::tag::Cdecl` or `cc::tag::Stdcall`)
 - `Sig` — Function signature (e.g., `int(int, double)`)
 
-| Method                          | Returns             | Description                                                                                                                                           |
-| ------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve(lib, name, ver)`       | `Status`            | Resolve a function by name and optional version                                                                                                       |
-| `try_resolve(lib, name, ver)`   | `Status`            | Resolve explicitly                                                                                                                                    |
-| `valid()`                       | `bool`              | Whether the handle is valid and the library is loaded                                                                                                 |
-| `operator bool()`               | `bool`              | Same as `valid()`                                                                                                                                     |
-| `index()`                       | `index_t`           | Entry index in the table                                                                                                                              |
-| `handle_id()`                   | `uint64_t`          | Opaque handle ID (stable across reload)                                                                                                               |
-| `raw()`                         | `RawPointer<Fn>`    | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                  |
-| `bind()`                        | `BoundFunction<Fn>` | Validate name/hash/signature once and return a bound handle. The bound call skips `strcmp`; it still checks image identity and enters the RCU section |
-| `call(Args...)`                 | `StatusOr<R>`       | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                                          |
-| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded call: skips the internal enter/exit but keeps the per-call image/entry validation. `guard` must protect `Domain::instance()` on this thread   |
-| `try_call(out, Args...)`        | `Status`            | Explicit call: writes the payload to `out` only on success and returns the failure                                                                    |
-| `try_call(guard, out, Args...)` | `Status`            | Guarded explicit call                                                                                                                                 |
-| `try_call(Args...)`             | `Status`            | Void-returning explicit call                                                                                                                          |
-| `try_call(guard, Args...)`      | `Status`            | Guarded void-returning explicit call                                                                                                                  |
+| Method                          | Returns             | Description                                                                                                                                             |
+| ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolve(lib, name, ver)`       | `Status`            | Resolve a function by name and optional version                                                                                                         |
+| `try_resolve(lib, name, ver)`   | `Status`            | Resolve explicitly                                                                                                                                      |
+| `valid()`                       | `bool`              | Whether the handle is valid and the library is loaded                                                                                                   |
+| `operator bool()`               | `bool`              | Same as `valid()`                                                                                                                                       |
+| `index()`                       | `index_t`           | Entry index in the table                                                                                                                                |
+| `handle_id()`                   | `uint64_t`          | Opaque handle ID (stable across reload)                                                                                                                 |
+| `raw()`                         | `RawPointer<Fn>`    | Raw pointer plus the image it came from. `valid()` is false after a reload; take `.fn` only after checking `valid()`                                    |
+| `bind()`                        | `BoundFunction<Fn>` | Validate name/hash/signature once and return a bound handle. The bound call skips `strcmp`; it still checks image identity and enters the RCU section   |
+| `call(Args...)`                 | `StatusOr<R>`       | Checked call: returns the payload or a failure status. The `void` signature returns `Status`                                                            |
+| `call(guard, Args...)`          | `StatusOr<R>`       | Guarded call: skips the internal enter/exit but keeps the per-call image/entry validation. `guard` must protect `DomainProxy::process()` on this thread |
+| `try_call(out, Args...)`        | `Status`            | Explicit call: writes the payload to `out` only on success and returns the failure                                                                      |
+| `try_call(guard, out, Args...)` | `Status`            | Guarded explicit call                                                                                                                                   |
+| `try_call(Args...)`             | `Status`            | Void-returning explicit call                                                                                                                            |
+| `try_call(guard, Args...)`      | `Status`            | Guarded void-returning explicit call                                                                                                                    |
 
 **`call()` behavior:**
 
@@ -740,14 +777,14 @@ The primary template for typed function handles. Template parameters:
 One read-side section can cover several calls:
 
 ```cpp
-rcu::LockGuard guard(rcu::Domain::instance());
+rcu::LockGuard guard(rcu::DomainProxy::process());
 for (const auto &item : items) {
     const auto result = fn.call(guard, item);
     // ...
 }
 ```
 
-The guarded overload skips only the internal `enter()`/`exit()`; the image, entry, name-hash and signature validation still runs on every call. The guard must be constructed for `Domain::instance()` on the same thread and must stay alive for every call that uses it. Hold it for a bounded batch and do not block inside it: the writer's grace period cannot be proven until the guard exits, so a long or blocked guard delays every reclamation in the process.
+The guarded overload skips only the internal `enter()`/`exit()`; the image, entry, name-hash and signature validation still runs on every call. The guard must be constructed for `DomainProxy::process()` on the same thread and must stay alive for every call that uses it. Hold it for a bounded batch and do not block inside it: the writer's grace period cannot be proven until the guard exits, so a long or blocked guard delays every reclamation in the process.
 
 Debug builds also reject a guard constructed by another thread; Release checks the domain only, so thread affinity is a documented precondition there rather than a runtime check. Four to eight calls per guard reach the plateau; more calls do not reduce the per-call cost further, because the remaining cost is the per-call validation rather than the bracket. A single guarded call is not faster than the ordinary `call()`. See the [guarded-call probe](../benchmark/benchmark.md#59-guarded-call-probe) for the measured curve.
 
@@ -870,7 +907,7 @@ Register a custom type tag for user type `T`, enabling stable cross-compiler typ
 
 **Namespace:** `skl::abix::runtime`
 
-> The hash-index build and lookup algorithms are compiled into `libabix-runtime-search` and exported through `CABI/Search.h` (`abix_hash_index_build`, `abix_lookup_find_index`, `abix_lookup_find_entry`). This header keeps the shared layout, `constexpr` helpers and inline wrappers. The index is bind/reload-time work; `dll::Function::call` does not cross this ABI. A C consumer can include `SearchABI.h` without any C++ header.
+> The hash-index build and lookup algorithms are compiled into `libruntime-capi` and exported through `CABI/Search.h` (`abix_hash_index_build`, `abix_lookup_find_index`, `abix_lookup_find_entry`). This header keeps the shared layout, `constexpr` helpers and inline wrappers. The index is bind/reload-time work; `dll::Function::call` does not cross this ABI. A C consumer can include `SearchABI.h` without any C++ header.
 
 > `LookupResult` now lives in `SKL/ABIX/Contract/Result.h` (`skl::abix::contract::LookupResult`), so the contract layer can inspect a table without including this header. `runtime::LookupResult` is a compatibility alias.
 
@@ -1222,6 +1259,7 @@ inline constexpr DomainId interface_domain = make_skl_domain(abix_module_id, 2);
 inline constexpr DomainId module_domain    = make_skl_domain(abix_module_id, 3);
 inline constexpr DomainId manifest_domain  = make_skl_domain(abix_module_id, 4);
 inline constexpr DomainId lifecycle_domain = make_skl_domain(abix_module_id, 5);
+inline constexpr DomainId loader_domain    = make_skl_domain(abix_module_id, 6);
 ```
 
 | Constant           | Value                | Used by                                  |
@@ -1231,6 +1269,7 @@ inline constexpr DomainId lifecycle_domain = make_skl_domain(abix_module_id, 5);
 | `module_domain`    | `0x1002000000000003` | `poly::ModuleStatus`                     |
 | `manifest_domain`  | `0x1002000000000004` | `poly::ManifestStatus`                   |
 | `lifecycle_domain` | `0x1002000000000005` | Reserved for lifecycle-specific failures |
+| `loader_domain`    | `0x1002000000000006` | C `abix_status` loader diagnostics       |
 
 Domain ids use the EPCD-compatible owner/module/local layout (`owner` bits 63..60, `module` bits 59..48, `local` bits 47..0). ABIX uses the SKL owner and module `0x002`. Released ids are permanent.
 

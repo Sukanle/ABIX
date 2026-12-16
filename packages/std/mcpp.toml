@@ -1,0 +1,31 @@
+[package]
+namespace = "skl.abix"
+name = "std"
+version = "0.7.0"
+description = "ABIX freestanding data types"
+license = "Apache-2.0"
+standard = "c++23"
+
+[lib]
+path = "modules/std.cppm"
+
+[build]
+include_dirs = ["../test-support/include"]
+sources = ["modules/*.cppm"]
+c_standard = "c23"
+
+[dependencies]
+skl.abix.error = "0.7.0"
+skl.abix.utils = { path = "../utils" }
+
+[dev-dependencies]
+abix.test.support = { path = "../test-support" }
+mcpplibs.mtest = "0.11.3"
+
+[targets.std]
+kind = "shared"
+exports = ["*skl*"]
+windows_auto_export = true
+
+[test]
+discover = ["tests/**/*.cpp", "tests/**/*.c", "!tests/bench/**"]
