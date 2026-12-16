@@ -15,7 +15,7 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-skl.abix.error = "0.7.0"
+skl.abix.error = { path = "../error" }
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

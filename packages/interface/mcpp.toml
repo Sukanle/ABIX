@@ -20,7 +20,7 @@ c_standard = "c23"
 skl.abix.proxy = { path = "../proxy" }
 skl.abix.runtime-capi = { path = "../runtime-capi" }
 skl.abix.config = { path = "../config" }
-skl.abix.error = "0.7.0"
+skl.abix.error = { path = "../error" }
 skl.abix.state = { path = "../state" }
 skl.abix.utils = { path = "../utils" }
 skl.abix.model = { path = "../model" }

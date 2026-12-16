@@ -21,7 +21,7 @@ defines = [
 
 [dependencies]
 skl.abix.utils-core = { path = "../utils-core" }
-skl.abix.error = "0.7.0"
+skl.abix.error = { path = "../error" }
 skl.abix.config = { path = "../config" }
 skl.mics = "0.1.2"
 

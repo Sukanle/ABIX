@@ -16,7 +16,7 @@ c_standard = "c23"
 
 [dependencies]
 skl.abix.state = { path = "../state" }
-skl.abix.error = "0.7.0"
+skl.abix.error = { path = "../error" }
 skl.abix.config = { path = "../config" }
 
 [dev-dependencies]

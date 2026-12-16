@@ -15,7 +15,7 @@ sources = ["modules/*.cppm", "src/*.cpp"]
 c_standard = "c23"
 
 [dependencies]
-skl.abix.error = "0.7.0"
+skl.abix.error = { path = "../error" }
 skl.mics = "0.1.2"
 
 [dev-dependencies]

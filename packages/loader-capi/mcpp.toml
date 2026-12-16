@@ -13,7 +13,7 @@ c_standard = "c23"
 defines = ["ABIX_LOADER_BUILDING=1"]
 
 [dependencies]
-skl.abix.error = "0.7.0"
+skl.abix.error = { path = "../error" }
 skl.abix.loader = { path = "../loader" }
 
 [dev-dependencies]
