@@ -1,7 +1,7 @@
 [package]
 namespace = "skl.abix"
 name = "interface"
-version = "0.7.0"
+version = "0.7.1"
 description = "ABIX non-intrusive interface layer"
 license = "Apache-2.0"
 standard = "c++23"
@@ -17,18 +17,18 @@ sources = ["modules/*.cppm"]
 c_standard = "c23"
 
 [dependencies]
-skl.abix.proxy = { path = "../proxy" }
-skl.abix.runtime-capi = { path = "../runtime-capi" }
-skl.abix.config = { path = "../config" }
-skl.abix.error = "0.7.0"
-skl.abix.state = { path = "../state" }
-skl.abix.utils = { path = "../utils" }
-skl.abix.model = { path = "../model" }
-skl.abix.dll = { path = "../dll" }
+skl.abix.proxy = "0.7.1"
+skl.abix.runtime-capi = "0.7.1"
+skl.abix.config = "0.7.1"
+skl.abix.error = "0.7.1"
+skl.abix.state = "0.7.1"
+skl.abix.utils = "0.7.1"
+skl.abix.model = "0.7.1"
+skl.abix.dll = "0.7.1"
 skl.mics = "0.1.2"
 
 [dev-dependencies]
-skl.abix.std = { path = "../std" }
+skl.abix.std = "0.7.1"
 abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 

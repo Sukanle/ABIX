@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-23-00599C.svg" alt="C++23 modules">
   <img src="https://img.shields.io/badge/build-mcpp-4C8C4A.svg" alt="Built with mcpp">
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4C8C4A.svg" alt="Platforms: Linux | macOS | Windows">
-  <img src="https://img.shields.io/badge/status-0.7.0-orange.svg" alt="Status: 0.7.0 (unstable)">
+  <img src="https://img.shields.io/badge/status-0.7.1-orange.svg" alt="Status: 0.7.1 (unstable)">
 </p>
 
 <p align="center">
@@ -611,7 +611,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 
 ## Current Status
 
-**ABIX 0.7.0** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
+**ABIX 0.7.1** — an unstable, pre-1.0 cross-language preview. The ABI model, the canonical `.abix` artifact, the AMC toolchain and the process-wide runtime support library are usable in real engineering:
 
 - **ABI model and artifact**: `TypeID` / `LayoutHash` / `ABIHash`, canonical hashing, canonical layout encoding, and the `.abix` reader/writer (packed format version `400000`, CLE v2).
 - **ABI workflow**: inspection, query, context, diff, compatibility classification, verification, adapter generation and `.abic.toml` configuration.
@@ -622,7 +622,7 @@ For the first complete walkthrough see [`docs/getting-started/getting-started.md
 - **Language providers**: C++ frontend/backend, Rust frontend/backend, and a Zig backend-only projection, delivered by the AMC toolchain.
 - **Aue**: an experimental Lua boundary layer with differential conformance tests.
 
-`ABIX 0.7.0` is the loader-and-plugin release, additive on 0.6.0. It adds the C ABI loader (`abix_module_open` / `abix_module_symbol` / `abix_module_close` and `abix.loader-capi`), third-party loader backends, resolvers and integrity providers, custom and encrypted images with RCU-safe unmap and detached signature verification, and the plugin graph (manifest, dependency resolution, static registry, transactional reload and graph diff). The repository ships the C++23 `mcpp` module workspace: `abix.state` (allocator + RCU), `abix.runtime-capi`, `abix.interface-capi`, `abix.binary-capi`, `abix.loader-capi`, `abix.plugin`, and the stateless per-domain C++ module set (`abix.rcu`, `abix.proxy`, `abix.runtime`, `abix.interface`). The `Function::call` / `LockGuard` fast paths remain inline. Linux, macOS (verified on real Apple Silicon) and Windows (MSYS2 UCRT64) are supported. The `.abix` container remains `400000`; the 0.6.0 runtime/table/manifest layouts, sonames and hot paths are unchanged.
+`ABIX 0.7.1` is a packaging patch on `ABIX 0.7.0`, the loader-and-plugin release, additive on 0.6.0. It adds the C ABI loader (`abix_module_open` / `abix_module_symbol` / `abix_module_close` and `abix.loader-capi`), third-party loader backends, resolvers and integrity providers, custom and encrypted images with RCU-safe unmap and detached signature verification, and the plugin graph (manifest, dependency resolution, static registry, transactional reload and graph diff). The repository ships the C++23 `mcpp` module workspace: `abix.state` (allocator + RCU), `abix.runtime-capi`, `abix.interface-capi`, `abix.binary-capi`, `abix.loader-capi`, `abix.plugin`, and the stateless per-domain C++ module set (`abix.rcu`, `abix.proxy`, `abix.runtime`, `abix.interface`). The `Function::call` / `LockGuard` fast paths remain inline. Linux, macOS (verified on real Apple Silicon) and Windows (MSYS2 UCRT64) are supported. The `.abix` container remains `400000`; the 0.6.0 runtime/table/manifest layouts, sonames and hot paths are unchanged.
 
 Current focus:
 
@@ -649,7 +649,8 @@ ABIX releases are project stages, not feature lists:
 - **ABIX 0.4.0 — Process-wide runtime, breaking ABIX-STD layouts and advanced cross-language contracts** (RCU layout validation and caller-scoped call batches)
 - **ABIX 0.5.0 — Loader API cleanup and raw mode** (released; `Status` + `LoadOptions`, `find_symbol`, `resolve_raw`, explicit contract / raw / automatic modes)
 - **ABIX 0.6.0 — Super refactor: packed internal ABIs, compiled slow paths, C ABI reset** (released; CABI organization, `abix.state` / `*-capi` packages on mcpp, P1 handles, `LoadOptions` layout, MICS 0.6.0 baseline)
-- **ABIX 0.7.0 — Third-party loader backend, custom images and plugin graph** (current; released; additive on 0.6.0; loader C ABI, custom images and integrity, plugin graph; mcpp C++23 workspace on Linux, macOS and Windows)
+- **ABIX 0.7.0 — Third-party loader backend, custom images and plugin graph** (released; additive on 0.6.0; loader C ABI, custom images and integrity, plugin graph; mcpp C++23 workspace on Linux, macOS and Windows)
+- **ABIX 0.7.1 — Packaging patch** (current; released; package manifests use index version dependencies so Form A archives do not emit dependency source-override warnings; no API or ABI change)
 
 ```mermaid
 graph LR

@@ -1,7 +1,7 @@
 [package]
 namespace = "abix.test"
 name = "support"
-version = "0.7.0"
+version = "0.7.1"
 description = "Shared, dependency-free helpers for the ABIX mcpp test suite"
 license = "Apache-2.0"
 standard = "c++23"

@@ -1,7 +1,7 @@
 [package]
 namespace = "abix.test.plugin"
 name = "runtime_dso_a"
-version = "0.7.0"
+version = "0.7.1"
 description = "ABIX test plugin: runtime_dso_a"
 license = "Apache-2.0"
 standard = "c++23"
@@ -15,9 +15,9 @@ kind = "shared"
 cxxflags = ["-fvisibility=hidden", "-fvisibility-inlines-hidden"]
 
 [dependencies]
-"skl.abix" = { path = "../../abix" }
-skl.abix.state = { path = "../../state" }
-skl.abix.runtime-capi = { path = "../../runtime-capi" }
+"skl.abix" = "0.7.1"
+skl.abix.state = "0.7.1"
+skl.abix.runtime-capi = "0.7.1"
 skl.mics = "0.1.2"
 
 [target.linux.build]

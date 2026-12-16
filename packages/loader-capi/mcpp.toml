@@ -1,7 +1,7 @@
 [package]
 namespace = "skl.abix"
 name = "loader-capi"
-version = "0.7.0"
+version = "0.7.1"
 description = "ABIX loader C ABI: OS modules, backends, resolvers and integrity"
 license = "Apache-2.0"
 standard = "c++23"
@@ -13,8 +13,8 @@ c_standard = "c23"
 defines = ["ABIX_LOADER_BUILDING=1"]
 
 [dependencies]
-skl.abix.error = "0.7.0"
-skl.abix.loader = { path = "../loader" }
+skl.abix.error = "0.7.1"
+skl.abix.loader = "0.7.1"
 
 [dev-dependencies]
 abix.test.support = { path = "../test-support" }

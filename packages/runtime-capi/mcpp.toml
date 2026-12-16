@@ -1,7 +1,7 @@
 [package]
 namespace = "skl.abix"
 name = "runtime-capi"
-version = "0.7.0"
+version = "0.7.1"
 description = "ABIX runtime search and slot-pool C ABI"
 license = "Apache-2.0"
 standard = "c++23"
@@ -16,10 +16,10 @@ c_standard = "c23"
 defines = ["ABIX_RUNTIME_BUILDING=1"]
 
 [dependencies]
-skl.abix.error = "0.7.0"
-skl.abix.config = { path = "../config" }
-skl.abix.utils = { path = "../utils" }
-skl.abix.state = { path = "../state" }
+skl.abix.error = "0.7.1"
+skl.abix.config = "0.7.1"
+skl.abix.utils = "0.7.1"
+skl.abix.state = "0.7.1"
 skl.mics = "0.1.2"
 
 # Unix: exact exports file. On MSVC the C ABI headers' __declspec(dllexport)

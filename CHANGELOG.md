@@ -1,3 +1,12 @@
+## v0.7.1 — Packaging patch: version dependencies for archive members (2026-12-16)
+
+### Changed
+
+- Published package manifests now declare cross-package ABIX dependencies by version (`0.7.1`) instead of archive-relative `path` dependencies. Each Form A package is extracted under its own mcpp store directory, so archive-relative sibling paths used to point at different copies and triggered `dependency/source-override` warnings (and mixed path/version requests) in consumers that also requested ABIX packages by version.
+- The header-only `skl.abix.cabi` and `skl.abix.macros` members remain path dependencies of `skl.abix.error`, the single public package that owns their headers.
+- Local development manifests keep path dependencies to sibling members; the workspace root no longer declares an unused `[build]` table or a path override for `skl.abix.error`.
+- No public API or ABI changes. The `.abix` format, runtime/table/manifest layouts, soname and `SKL_ABIX_PROJECT_VERSION` remain on the 0.7.0 line.
+
 ## v0.7.0 — Third-party loader backend, custom images and plugin graph (2026-12-16)
 
 > 0.7.0 is additive on 0.6.0. The compiled slow paths / packed internal ABIs previously listed here were moved to 0.6.0; see `memory/break-v0.6.0.md`.

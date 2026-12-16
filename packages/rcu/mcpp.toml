@@ -1,7 +1,7 @@
 [package]
 namespace = "skl.abix"
 name = "rcu"
-version = "0.7.0"
+version = "0.7.1"
 description = "ABIX RCU C++ projection"
 license = "Apache-2.0"
 standard = "c++23"
@@ -15,12 +15,12 @@ sources = ["modules/*.cppm", "src/*.cpp"]
 c_standard = "c23"
 
 [dependencies]
-skl.abix.state = { path = "../state" }
-skl.abix.error = "0.7.0"
-skl.abix.config = { path = "../config" }
+skl.abix.state = "0.7.1"
+skl.abix.error = "0.7.1"
+skl.abix.config = "0.7.1"
 
 [dev-dependencies]
-skl.abix.utils = { path = "../utils" }
+skl.abix.utils = "0.7.1"
 abix.test.support = { path = "../test-support" }
 mcpplibs.mtest = "0.11.3"
 
